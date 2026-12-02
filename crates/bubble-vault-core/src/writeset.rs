@@ -205,7 +205,9 @@ mod tests {
             ],
             notes: [("dossiers/house/house.md".to_string(), "# H\n".to_string())].into(),
             today: Date::parse("2026-12-02").unwrap(),
+            time: None,
             base: None,
+            snippets: Default::default(),
         }
     }
 

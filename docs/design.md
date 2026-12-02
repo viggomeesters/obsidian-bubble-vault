@@ -170,6 +170,13 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `folder-out-of-place` | a folder directly in the contacts root that is not `people` or `companies` | move it to its contact group (from `contact_kind`) or to the dossiers |
 | `bubble-malformed` | a bubble without footer or day header, an invalid or out-of-order day, callouts without a blank line between them | insert the missing blank lines; report the rest |
 | `link-style` | aliased or path-qualified wikilinks where the profile wants bare `[[slug]]` | rewrite the link |
+| `internal-link-in-locations` | a wikilink inside a `[!navigation|locations]` block | move it into the note as a bare link under Relations |
+| `loose-activity-text` | text in the Activity section outside a bubble | wrap it into bubbles, as Note to Bubbles does |
+| `project-meta-format` | a `[!info|project-meta]` bar with bullets or more than one line | put the fields on one line, separated by ` · ` |
+| `index-missing-child` | a navigation page without a link to a direct subfolder or note (off by default) | add a row to its `[!navigation]` tile block |
+| `index-dead-link` | a navigation page linking to a note that does not exist (off by default) | remove the dead rows from the tile block |
+| `index-orphan` | a wiki or navigation page no folder note links to (off by default; needs every note) | report only |
+| `navigation-tile-style` | a CSS rule in an active snippet that styles one navigation tile (`a[data-href…]` under `.vault-dashboard`/`.vault-navigation`), on the page with the tile; rules for notes that no longer exist on the snippet | back up the snippet and remove only those rules |
 
 ## 7. Architecture
 

@@ -66,8 +66,12 @@ export interface Snapshot {
   entries: { path: string; kind: "file" | "folder" }[];
   notes: Record<string, string>;
   today: string;
+  /** Local time as YYYY-MM-DDTHH:MM, to stamp bubbles a fix writes. */
+  now?: string;
   /** The vault folder on disk, for Finder links. */
   base?: string;
+  /** The enabled CSS snippets, by vault path. */
+  snippets?: Record<string, string>;
 }
 
 export type AddTarget = "wiki" | "event" | "bubble";

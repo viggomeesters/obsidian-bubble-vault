@@ -122,7 +122,9 @@ pub(crate) fn fix_stdin(flags: &Flags) -> Result<Exit, String> {
             entries: Vec::new(),
             notes: BTreeMap::new(),
             today,
+            time: now().ok().map(|at| at.time),
             base: None,
+            snippets: Default::default(),
         };
         (Profile::default(), empty)
     };
@@ -270,12 +272,10 @@ pub(crate) fn today(flags: &Flags) -> Result<Date, String> {
 
 /// The tree below the vault and the text of every note the rules may read.
 pub(crate) fn snapshot(vault: &Path, profile: &Profile, today: Date) -> Result<Snapshot, String> {
-    Ok(bubble_vault_fs::snapshot_with(
-        vault,
-        profile,
-        today,
-        |w| eprintln!("bvault: {w}"),
-    )?)
+    let mut snapshot =
+        bubble_vault_fs::snapshot_with(vault, profile, today, |w| eprintln!("bvault: {w}"))?;
+    snapshot.time = crate::now().ok().map(|at| at.time);
+    Ok(snapshot)
 }
 
 /// The fix plus the link updates its renames need. Renaming something other

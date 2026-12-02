@@ -116,6 +116,8 @@ pub struct Layout {
     pub wiki_blocks: Vec<WikiBlock>,
     /// Frontmatter for a new wiki made with Add, per folder.
     pub add: Vec<AddTemplate>,
+    /// The one icon every navigation tile shows (a Lucide name).
+    pub navigation_tile_icon: String,
 }
 
 /// The frontmatter lines (without `---`) of a new wiki under `folder` or a
@@ -144,6 +146,7 @@ impl Default for Layout {
             navigation: Vec::new(),
             wiki_blocks: Vec::new(),
             add: Vec::new(),
+            navigation_tile_icon: "folder".into(),
         }
     }
 }
@@ -229,6 +232,8 @@ fn default_rule_mode(rule: &str) -> RuleMode {
         | "folder-note-missing"
         | "readme-instead-of-folder-note"
         | "event-package-mismatch" => RuleMode::Fix,
+        // The navigation group is opt-in.
+        "index-missing-child" | "index-dead-link" | "index-orphan" => RuleMode::Off,
         _ => RuleMode::Report,
     }
 }

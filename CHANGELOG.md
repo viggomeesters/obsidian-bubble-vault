@@ -13,6 +13,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Profile key `engine` (for example `">=1.1, <2"`): the engine versions a vault expects. Another version refuses the profile (exit 2) instead of checking with different rules. `bvault version --require <range>` does the same check for scripts.
 - `scripts/release-bvault.sh`: builds the `bvault` binary for macOS arm64 as `dist/bvault-<version>-<target>` with a `.sha256` file to pin; `bvault version --json` now also prints the `commit`, `profile_version` and `schemas`. See `RELEASING.md`.
 - `--json` for `fix`, `version`, `profile check`, `event path`, `bubble`, `capture`, `task` and `move`; with `--json` an error is printed as JSON too.
+- Rule `internal-link-in-locations`: a wikilink in a `[!navigation|locations]` block is reported; the fix moves it into the note as a bare link under the relations heading. With this rule off, `link-style` checks the links in that block.
+- Rule `loose-activity-text`: text in the Activity section outside a bubble is reported; the fix wraps it into bubbles stamped with the current time, as Note to Bubbles does.
+- Rule `project-meta-format`: a `[!info|project-meta]` bar with bullets or several lines is reported; the fix puts its fields on one line, separated by ` · `.
+- Navigation rules `index-missing-child`, `index-dead-link` and `index-orphan` (off by default): a navigation page that does not list a direct subfolder or note (the fix adds a tile row), links to a note that does not exist (the fix removes dead tile rows), or a wiki no folder note links to.
+- `navigation-tile-style` reports CSS that styles one navigation tile on its own (or points at no note) and removes it after a backup; `layout.navigation_tile_icon` (default `folder`) names the one tile icon.
 
 ### Changed
 

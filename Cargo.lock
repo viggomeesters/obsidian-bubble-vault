@@ -17,6 +17,7 @@ name = "bubble-vault-fs"
 version = "1.1.0"
 dependencies = [
  "bubble-vault-core",
+ "serde_json",
 ]
 
 [[package]]

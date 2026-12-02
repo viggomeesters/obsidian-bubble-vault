@@ -5,11 +5,15 @@ pub mod empty_folder;
 pub mod events;
 pub mod folders;
 pub mod layout;
+pub mod navigation;
 pub mod notes;
+pub mod tiles;
+
+mod css;
 
 use std::collections::BTreeMap;
 
-use crate::date::Date;
+use crate::date::{Date, Time};
 use crate::profile::{Profile, RuleMode};
 use crate::writeset::WriteSet;
 
@@ -34,8 +38,12 @@ pub struct Snapshot {
     pub entries: Vec<Entry>,
     pub notes: BTreeMap<String, String>,
     pub today: Date,
+    /// The local time, to stamp bubbles a fix writes; `None` when unknown.
+    pub time: Option<Time>,
     /// The vault's folder on disk, for Finder links; `None` when unknown.
     pub base: Option<String>,
+    /// The active CSS snippets by vault path (`.obsidian/snippets/x.css`).
+    pub snippets: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +77,8 @@ pub fn check_all(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out.extend(notes::check(profile, snapshot));
     out.extend(layout::check(profile, snapshot));
     out.extend(events::check(profile, snapshot));
+    out.extend(navigation::check(profile, snapshot));
+    out.extend(tiles::check(profile, snapshot));
     out.sort_by(|a, b| (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule)));
     out
 }
@@ -112,4 +122,32 @@ pub(crate) fn join(folder: &str, name: &str) -> String {
     } else {
         format!("{folder}/{name}")
     }
+}
+
+/// The type and metadata of a callout header line (`> [!type|meta]`, also
+/// folded or titled), both lowercase; the metadata is `""` when absent.
+pub(crate) fn callout_head(line: &str) -> Option<(String, String)> {
+    let inner = line.strip_prefix('>')?.trim_start().strip_prefix("[!")?;
+    let (head, _) = inner.split_once(']')?;
+    let head = head.trim().to_ascii_lowercase();
+    Some(match head.split_once('|') {
+        Some((kind, meta)) => (kind.trim().to_string(), meta.trim().to_string()),
+        None => (head, String::new()),
+    })
+}
+
+/// For every line of `text` (split on `\n`), the head of the callout it
+/// belongs to: the header line and the `>` lines after it.
+pub(crate) fn callout_lines(text: &str) -> Vec<Option<(String, String)>> {
+    let mut current: Option<(String, String)> = None;
+    text.split('\n')
+        .map(|line| {
+            if let Some(head) = callout_head(line) {
+                current = Some(head);
+            } else if !line.starts_with('>') {
+                current = None;
+            }
+            current.clone()
+        })
+        .collect()
 }

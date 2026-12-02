@@ -103,6 +103,8 @@ mod tests {
             }],
             notes: BTreeMap::from([(path.to_string(), text.to_string())]),
             today: Date::new(2026, 12, 2).unwrap(),
+            time: None,
+            snippets: BTreeMap::new(),
             base: None,
         };
         check(&Profile::default(), &snap)
