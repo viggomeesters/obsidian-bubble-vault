@@ -149,8 +149,9 @@ pub fn plan_in(
         .ok_or_else(|| CaptureError::NoFreeName(base.clone()))?;
 
     let mut header = format!(
-        "---\ntype: {}\ncreated: {}\ncaptured: \"{}T{}\"\nsource: {}\n",
+        "---\ntype: {}\ncreated: {}\nevent_date: {}\ncaptured: \"{}T{}\"\nsource: {}\n",
         capture.kind.as_str(),
+        capture.at.date,
         capture.at.date,
         capture.at.date,
         capture.at.time,
@@ -248,7 +249,7 @@ mod tests {
         );
         assert_eq!(
             content,
-            "---\ntype: note\ncreated: 2026-12-02\ncaptured: \"2026-12-02T14:05\"\nsource: \"Quick Note\"\n---\n\n# Call supplier\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> Call supplier\n> Delivery moves to Friday.\n>\n> *14:05 · Alex · Quick Note*\n"
+            "---\ntype: note\ncreated: 2026-12-02\nevent_date: 2026-12-02\ncaptured: \"2026-12-02T14:05\"\nsource: \"Quick Note\"\n---\n\n# Call supplier\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> Call supplier\n> Delivery moves to Friday.\n>\n> *14:05 · Alex · Quick Note*\n"
         );
     }
 

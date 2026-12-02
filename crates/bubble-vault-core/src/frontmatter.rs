@@ -79,6 +79,12 @@ fn find(lines: &[(usize, &str)], close: usize, key: &str) -> Option<(usize, usiz
     Some((index, more))
 }
 
+/// True when the key is in the frontmatter, whatever its value.
+pub fn has(note: &str, key: &str) -> bool {
+    let lines = lines(note);
+    matches!(closing(&lines), Ok(Some(close)) if find(&lines, close, key).is_some())
+}
+
 /// The value of a key as a plain string: quotes removed, a trailing
 /// comment dropped. `None` when the key is missing or its value is empty or
 /// spans several lines.

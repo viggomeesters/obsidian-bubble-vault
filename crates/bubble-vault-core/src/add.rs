@@ -73,9 +73,15 @@ pub fn plan(
                 at,
                 author: &profile.author,
             };
-            capture::plan_in(profile, &capture, &here, &profile.capture.note_source, taken)
-                .map_err(AddError::Capture)
-                .and_then(create)
+            capture::plan_in(
+                profile,
+                &capture,
+                &here,
+                &profile.capture.note_source,
+                taken,
+            )
+            .map_err(AddError::Capture)
+            .and_then(create)
         }
         _ => wiki(profile, &here, text, at, id, taken).map_err(AddError::Capture),
     }
@@ -174,7 +180,15 @@ mod tests {
         )
         .unwrap();
         let (path, content) = created(
-            plan(&p, "contacts/people/people.md", "Ada Lane", at(), "c-7", |_| false).unwrap(),
+            plan(
+                &p,
+                "contacts/people/people.md",
+                "Ada Lane",
+                at(),
+                "c-7",
+                |_| false,
+            )
+            .unwrap(),
         );
         assert_eq!(path, "contacts/people/ada-lane/ada-lane.md");
         assert_eq!(
@@ -185,10 +199,20 @@ mod tests {
 
     #[test]
     fn title_placeholders_are_not_filled_twice() {
-        let p = Profile::from_toml("[[layout.add]]\nfolder = \"dossiers\"\nfrontmatter = \"name: {title}\"").unwrap();
-        let (_, content) =
-            created(plan(&p, "dossiers/dossiers.md", "Plan {date}", at(), "x", |_| false).unwrap());
-        assert!(content.starts_with("---\nname: \"Plan {date}\"\n"), "{content}");
+        let p = Profile::from_toml(
+            "[[layout.add]]\nfolder = \"dossiers\"\nfrontmatter = \"name: {title}\"",
+        )
+        .unwrap();
+        let (_, content) = created(
+            plan(&p, "dossiers/dossiers.md", "Plan {date}", at(), "x", |_| {
+                false
+            })
+            .unwrap(),
+        );
+        assert!(
+            content.starts_with("---\nname: \"Plan {date}\"\n"),
+            "{content}"
+        );
     }
 
     #[test]
@@ -206,9 +230,21 @@ mod tests {
     #[test]
     fn wiki_gets_an_event_package() {
         let p = Profile::default();
-        let (path, content) =
-            created(plan(&p, "dossiers/garden/garden.md", "Cut hedge", at(), "", |_| false).unwrap());
-        assert_eq!(path, "dossiers/garden/20261202-cut-hedge/20261202-cut-hedge.md");
+        let (path, content) = created(
+            plan(
+                &p,
+                "dossiers/garden/garden.md",
+                "Cut hedge",
+                at(),
+                "",
+                |_| false,
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            path,
+            "dossiers/garden/20261202-cut-hedge/20261202-cut-hedge.md"
+        );
         assert!(content.contains("# Cut hedge"));
     }
 
@@ -217,7 +253,14 @@ mod tests {
         let p = Profile::default();
         assert_eq!(target(&p, "inbox/inbox.md"), Some("event"));
         assert_eq!(
-            plan(&p, "dossiers/garden/20261202-cut-hedge/20261202-cut-hedge.md", "x", at(), "", |_| false),
+            plan(
+                &p,
+                "dossiers/garden/20261202-cut-hedge/20261202-cut-hedge.md",
+                "x",
+                at(),
+                "",
+                |_| false
+            ),
             Ok(Plan::Bubble)
         );
         assert_eq!(target(&p, "dossiers/garden/notes.md"), None);

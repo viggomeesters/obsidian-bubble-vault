@@ -185,7 +185,11 @@ fn shortcuts(
                 new.push(String::new());
             }
             new.extend(rest.iter().map(|l| l.to_string()));
-            ("Navigation buttons are missing.".to_string(), at + 1, new.join("\n"))
+            (
+                "Navigation buttons are missing.".to_string(),
+                at + 1,
+                new.join("\n"),
+            )
         }
         Some((start, end)) => {
             let items = &lines[start + 1..end];
@@ -208,7 +212,10 @@ fn shortcuts(
             }
             let message = if items.first().map(|l| l.trim_end()) == Some(back.as_str()) {
                 "Finder button is missing or out of date.".to_string()
-            } else if items.iter().any(|l| is_back(l.trim_start_matches(['>', ' ']), &target, label)) {
+            } else if items
+                .iter()
+                .any(|l| is_back(l.trim_start_matches(['>', ' ']), &target, label))
+            {
                 format!("Back button should be [[{target}|{label}]].")
             } else {
                 "Back button is missing.".to_string()
@@ -270,7 +277,11 @@ fn blocks(profile: &Profile, path: &str, folder: &str, text: &str, out: &mut Vec
         format!(
             "{} wiki {} missing.",
             missing.len(),
-            if missing.len() == 1 { "block is" } else { "blocks are" }
+            if missing.len() == 1 {
+                "block is"
+            } else {
+                "blocks are"
+            }
         ),
         Some(WriteSet::single(Change::Replace {
             path: path.to_string(),
@@ -309,7 +320,10 @@ mod tests {
     #[test]
     fn kinds_follow_folder_and_name() {
         let p = Profile::default();
-        assert_eq!(note_kind(&p, "dossiers/dossiers.md"), Some(NoteKind::Navigation));
+        assert_eq!(
+            note_kind(&p, "dossiers/dossiers.md"),
+            Some(NoteKind::Navigation)
+        );
         assert_eq!(note_kind(&p, "dossiers/x/x.md"), Some(NoteKind::Wiki));
         assert_eq!(
             note_kind(&p, "dossiers/x/20261202-a/20261202-a.md"),
@@ -317,17 +331,26 @@ mod tests {
         );
         assert_eq!(note_kind(&p, "dossiers/x/other.md"), None);
         assert_eq!(note_kind(&p, "HOME.md"), None);
-        assert_eq!(note_kind(&p, "20261202-a/20261202-a.md"), Some(NoteKind::Event));
+        assert_eq!(
+            note_kind(&p, "20261202-a/20261202-a.md"),
+            Some(NoteKind::Event)
+        );
         assert_eq!(note_kind(&p, "system/system.md"), None);
         let mut p = Profile::default();
         p.layout.navigation = vec!["contacts/people".into()];
-        assert_eq!(note_kind(&p, "contacts/people/people.md"), Some(NoteKind::Navigation));
+        assert_eq!(
+            note_kind(&p, "contacts/people/people.md"),
+            Some(NoteKind::Navigation)
+        );
     }
 
     #[test]
     fn wrong_back_button_is_replaced_and_other_items_kept() {
         let text = "---\na: 1\n---\n\n# X\n\n> [!navigation|shortcuts]\n> - [[dossiers]]\n> - [Finder](file:///v/dossiers/x)\n> - [[x-taken.base#Alle|Taken →]]\n\nBody\n";
-        let out = check(&Profile::default(), &snap("dossiers/x/x.md", text, Some("/v")));
+        let out = check(
+            &Profile::default(),
+            &snap("dossiers/x/x.md", text, Some("/v")),
+        );
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].rule, SHORTCUTS);
         assert!(out[0].message.starts_with("Back button should be"));
@@ -360,7 +383,10 @@ mod tests {
     #[test]
     fn missing_callout_is_inserted_after_the_title() {
         let text = "---\na: 1\n---\n\n# Inbox\n\nBody\n";
-        let out = check(&Profile::default(), &snap("inbox/inbox.md", text, Some("/my vault")));
+        let out = check(
+            &Profile::default(),
+            &snap("inbox/inbox.md", text, Some("/my vault")),
+        );
         assert_eq!(out[0].message, "Navigation buttons are missing.");
         assert_eq!(
             fixed(&out[0]),
@@ -381,7 +407,9 @@ mod tests {
         p.layout.wiki_blocks = vec![
             WikiBlock {
                 find: "events.base".into(),
-                text: "> [!info|event-summary] Event notes\n>\n> ![[vault-events.base#Event notes]]\n".into(),
+                text:
+                    "> [!info|event-summary] Event notes\n>\n> ![[vault-events.base#Event notes]]\n"
+                        .into(),
             },
             WikiBlock {
                 find: "tasks.base".into(),

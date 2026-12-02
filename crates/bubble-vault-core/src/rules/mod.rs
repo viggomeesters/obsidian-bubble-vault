@@ -2,6 +2,7 @@
 //! may carry a planned fix.
 
 pub mod empty_folder;
+pub mod events;
 pub mod folders;
 pub mod layout;
 pub mod notes;
@@ -67,6 +68,7 @@ pub fn check_all(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out.extend(folders::check(profile, snapshot));
     out.extend(notes::check(profile, snapshot));
     out.extend(layout::check(profile, snapshot));
+    out.extend(events::check(profile, snapshot));
     out.sort_by(|a, b| (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule)));
     out
 }
