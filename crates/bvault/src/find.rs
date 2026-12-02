@@ -16,7 +16,13 @@ pub(crate) fn find(flags: &Flags, question: &str) -> Result<(), String> {
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let scope = flags
         .get("scope")
-        .map(|s| s.trim_matches('/').to_string())
+        .map(|s| {
+            // `./dossiers/` and `dossiers//house` mean the same folder.
+            s.split(['/', '\\'])
+                .filter(|part| !part.is_empty() && *part != ".")
+                .collect::<Vec<_>>()
+                .join("/")
+        })
         .filter(|s| !s.is_empty());
     if let Some(scope) = &scope {
         let dir = bubble_vault_fs::inside(&root, scope)?;

@@ -126,8 +126,52 @@ fn ignored_folders_and_scope_limit_the_search() {
     ));
     assert_eq!(out["status"], "no_evidence");
     assert_eq!(out["scope"], "dossiers/tuin");
+    let out = json(&bvault(
+        &v,
+        &[
+            "find",
+            "reparatie",
+            "--scope",
+            "./dossiers/ketel/",
+            "--json",
+        ],
+    ));
+    assert_eq!(out["scope"], "dossiers/ketel");
+    assert_eq!(out["status"], "found");
     let bad = bvault(&v, &["find", "x", "--scope", "../elders"]);
     assert_eq!(bad.status.code(), Some(2));
+}
+
+#[test]
+fn folder_names_do_not_make_every_note_match() {
+    let v = home("folders");
+    let out = json(&bvault(&v, &["find", "dossier over het zwembad", "--json"]));
+    assert_eq!(out["status"], "no_evidence", "{out}");
+}
+
+#[test]
+fn a_secret_line_is_withheld_from_the_quote() {
+    let v = vault(
+        "withheld",
+        &[(
+            "dossiers/thuisnetwerk/thuisnetwerk.md",
+            "# Thuisnetwerk\n\nRouter wifi wachtwoord: hunter2-geheim\n",
+        )],
+    );
+    let out = bvault(&v, &["find", "router wifi", "--json"]);
+    let body = json(&out);
+    assert_eq!(
+        body["hits"][0]["quote"],
+        "[line withheld: looks like a secret]"
+    );
+    assert_eq!(body["hits"][0]["line"], 3);
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("hunter2"));
+}
+
+#[test]
+fn a_question_of_only_common_words_is_an_error() {
+    let v = home("stopwords");
+    assert_eq!(bvault(&v, &["find", "wat is het?"]).status.code(), Some(2));
 }
 
 #[test]

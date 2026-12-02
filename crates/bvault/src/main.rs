@@ -122,7 +122,8 @@ its path, line, heading and a quote as source. It searches words locally
 (common words of the profile's locale dropped, simple word forms and
 compounds joined); no network, no embeddings, no index. An empty result is
 no_evidence: no note matched these words, which does not mean the fact is
-absent. Questions about passwords, tokens or keys are refused.
+absent. Questions about passwords, tokens or keys are refused, and a line
+that looks like a secret is never quoted.
 prompt prints the AI prompt for a wiki (its unprocessed events) or an event
 ([ai] wiki_prompt / event_prompt); with nothing to process it fails.
 check lists findings as `<id>  <message>`; [fix] marks a fix you can apply
