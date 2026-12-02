@@ -1,0 +1,12 @@
+[package]
+name = "bvault"
+description = "Bubble Vault command-line interface for launchers and agents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+bubble-vault-core = { path = "../bubble-vault-core" }

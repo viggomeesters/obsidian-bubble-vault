@@ -1,0 +1,16 @@
+//! Bubble Vault core: profile, rules and write planning.
+//!
+//! The core is pure. Callers pass in text and snapshots and get back
+//! findings or a [`WriteSet`]. Applying a write set is the job of the CLI
+//! or the Obsidian plugin.
+
+pub mod activity;
+pub mod date;
+pub mod event;
+pub mod profile;
+pub mod rules;
+pub mod slug;
+pub mod writeset;
+
+pub use profile::Profile;
+pub use writeset::{Change, WriteSet};

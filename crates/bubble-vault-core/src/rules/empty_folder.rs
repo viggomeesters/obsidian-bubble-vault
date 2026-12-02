@@ -1,0 +1,134 @@
+//! `empty-folder`: folders that hold no notes or attachments.
+
+use std::collections::BTreeSet;
+
+use super::{Entry, EntryKind, Finding, is_skipped};
+use crate::profile::{Profile, RuleMode};
+use crate::writeset::{Change, WriteSet};
+
+pub const RULE: &str = "empty-folder";
+
+/// Operating-system files that do not make a folder "used".
+const SYSTEM_FILES: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
+
+/// Report the top-most empty folders. A folder whose only contents are
+/// other empty folders is reported once, at the top.
+pub fn check(profile: &Profile, entries: &[Entry]) -> Vec<Finding> {
+    let mode = profile.rule_mode(RULE);
+    if mode == RuleMode::Off {
+        return Vec::new();
+    }
+
+    let mut used: BTreeSet<&str> = BTreeSet::new();
+    for entry in entries {
+        if entry.kind != EntryKind::File {
+            continue;
+        }
+        let name = entry.path.rsplit('/').next().unwrap_or("");
+        if SYSTEM_FILES.contains(&name) {
+            continue;
+        }
+        let mut path = entry.path.as_str();
+        while let Some((parent, _)) = path.rsplit_once('/') {
+            used.insert(parent);
+            path = parent;
+        }
+    }
+
+    let mut empty: Vec<&str> = entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::Folder)
+        .map(|e| e.path.as_str())
+        .filter(|p| !p.is_empty() && !used.contains(p) && !is_skipped(p, &profile.folders.ignore))
+        .collect();
+    empty.sort_unstable();
+
+    let mut findings = Vec::new();
+    let mut last_reported: Option<&str> = None;
+    for path in empty {
+        if let Some(top) = last_reported
+            && path
+                .strip_prefix(top)
+                .is_some_and(|rest| rest.starts_with('/'))
+        {
+            continue;
+        }
+        last_reported = Some(path);
+        findings.push(Finding {
+            rule: RULE,
+            path: path.to_string(),
+            line: None,
+            message: "Folder holds no notes or attachments.".into(),
+            fix: (mode == RuleMode::Fix).then(|| {
+                WriteSet::single(Change::DeleteEmptyFolder {
+                    path: path.to_string(),
+                })
+            }),
+        });
+    }
+    findings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(p: &str) -> Entry {
+        Entry {
+            path: p.into(),
+            kind: EntryKind::Folder,
+        }
+    }
+    fn file(p: &str) -> Entry {
+        Entry {
+            path: p.into(),
+            kind: EntryKind::File,
+        }
+    }
+
+    #[test]
+    fn reports_top_most_empty_folder_with_fix() {
+        let entries = [
+            folder("dossiers"),
+            folder("dossiers/a"),
+            file("dossiers/a/a.md"),
+            folder("dossiers/b"),
+            folder("dossiers/b/c"),
+            file("dossiers/b/c/.DS_Store"),
+            folder("dossiers/bb"),
+        ];
+        let findings = check(&Profile::default(), &entries);
+        let paths: Vec<_> = findings.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["dossiers/b", "dossiers/bb"]);
+        assert_eq!(
+            findings[0].fix,
+            Some(WriteSet::single(Change::DeleteEmptyFolder {
+                path: "dossiers/b".into()
+            }))
+        );
+    }
+
+    #[test]
+    fn skips_hidden_and_ignored_folders() {
+        let entries = [
+            folder(".obsidian"),
+            folder("archive"),
+            folder("archive/old"),
+            folder("x"),
+            folder("x/.git"),
+        ];
+        let paths: Vec<_> = check(&Profile::default(), &entries)
+            .into_iter()
+            .map(|f| f.path)
+            .collect();
+        assert_eq!(paths, ["x"]);
+    }
+
+    #[test]
+    fn respects_rule_mode() {
+        let report = Profile::from_toml("[rules]\nempty-folder = \"report\"").unwrap();
+        assert_eq!(check(&report, &[folder("e")])[0].fix, None);
+        let off = Profile::from_toml("[rules]\nempty-folder = \"off\"").unwrap();
+        assert!(check(&off, &[folder("e")]).is_empty());
+    }
+}

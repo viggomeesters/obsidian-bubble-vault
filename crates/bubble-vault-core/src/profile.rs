@@ -1,0 +1,280 @@
+//! The vault profile: one description of a vault's conventions, read by
+//! every surface. Missing keys fall back to the built-in defaults.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+
+/// Highest profile version this engine understands.
+pub const PROFILE_VERSION: u32 = 1;
+
+/// Path of the profile file, relative to the vault root.
+pub const PROFILE_PATH: &str = ".bubble-vault/profile.toml";
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Profile {
+    pub version: u32,
+    pub locale: Locale,
+    pub author: String,
+    pub folders: Folders,
+    pub naming: Naming,
+    pub activity: Activity,
+    pub tasks: Tasks,
+    pub rules: BTreeMap<String, RuleMode>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Locale {
+    #[default]
+    En,
+    Nl,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Folders {
+    pub inbox: String,
+    pub dossiers: String,
+    pub daily: String,
+    pub contacts: String,
+    pub system: String,
+    pub ignore: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NameCase {
+    Kebab,
+    Any,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Naming {
+    pub case: NameCase,
+    pub event_package: bool,
+    pub folder_notes: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Activity {
+    pub heading: String,
+    pub day_callout: String,
+    pub message_callout: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Tasks {
+    pub field: String,
+    pub states: Vec<TaskState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskState {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuleMode {
+    Off,
+    Report,
+    Fix,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProfileError {
+    Parse(String),
+    UnsupportedVersion(u32),
+}
+
+impl std::fmt::Display for ProfileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Parse(message) => write!(f, "profile could not be read: {message}"),
+            Self::UnsupportedVersion(version) => write!(
+                f,
+                "profile version {version} is newer than this engine supports ({PROFILE_VERSION}); update Bubble Vault"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ProfileError {}
+
+impl Profile {
+    /// Parse a profile, filling every missing key from the defaults.
+    pub fn from_toml(text: &str) -> Result<Self, ProfileError> {
+        let profile: Self = toml::from_str(text).map_err(|e| ProfileError::Parse(e.to_string()))?;
+        if profile.version > PROFILE_VERSION {
+            return Err(ProfileError::UnsupportedVersion(profile.version));
+        }
+        Ok(profile)
+    }
+
+    /// The mode for a rule; rules not named in the profile use their default.
+    pub fn rule_mode(&self, rule: &str) -> RuleMode {
+        self.rules
+            .get(rule)
+            .copied()
+            .unwrap_or_else(|| default_rule_mode(rule))
+    }
+
+    /// The label written to the status field for a task state id.
+    pub fn task_label(&self, state: &str) -> Option<&str> {
+        self.tasks
+            .states
+            .iter()
+            .find(|s| s.id == state)
+            .map(|s| s.label.as_str())
+    }
+}
+
+fn default_rule_mode(rule: &str) -> RuleMode {
+    match rule {
+        "empty-folder"
+        | "folder-note-missing"
+        | "readme-instead-of-folder-note"
+        | "event-package-mismatch" => RuleMode::Fix,
+        _ => RuleMode::Report,
+    }
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            version: PROFILE_VERSION,
+            locale: Locale::En,
+            author: "Me".into(),
+            folders: Folders::default(),
+            naming: Naming::default(),
+            activity: Activity::default(),
+            tasks: Tasks::default(),
+            rules: BTreeMap::new(),
+        }
+    }
+}
+
+impl Default for Folders {
+    fn default() -> Self {
+        Self {
+            inbox: "inbox".into(),
+            dossiers: "dossiers".into(),
+            daily: "daily".into(),
+            contacts: "contacts".into(),
+            system: "system".into(),
+            ignore: vec!["archive".into(), ".trash".into()],
+        }
+    }
+}
+
+impl Default for Naming {
+    fn default() -> Self {
+        Self {
+            case: NameCase::Kebab,
+            event_package: true,
+            folder_notes: true,
+        }
+    }
+}
+
+impl Default for Activity {
+    fn default() -> Self {
+        Self {
+            heading: "Activity".into(),
+            day_callout: "activity-day".into(),
+            message_callout: "activity-message".into(),
+        }
+    }
+}
+
+impl Default for Tasks {
+    fn default() -> Self {
+        let state = |id: &str, label: &str| TaskState {
+            id: id.into(),
+            label: label.into(),
+        };
+        Self {
+            field: "status".into(),
+            states: vec![
+                state("backlog", "🟣 backlog"),
+                state("todo", "🔴 to-do"),
+                state("in-progress", "🟠 in progress"),
+                state("waiting", "🔵 waiting"),
+                state("done", "🟢 done"),
+                state("cancelled", "⚫ cancelled"),
+            ],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn example_profile_equals_the_defaults() {
+        let example = Profile::from_toml(include_str!("../../../examples/profile.toml")).unwrap();
+        let defaults = Profile::default();
+        for (rule, mode) in &example.rules {
+            assert_eq!(*mode, defaults.rule_mode(rule), "rule {rule}");
+        }
+        assert_eq!(
+            Profile {
+                rules: BTreeMap::new(),
+                ..example
+            },
+            defaults
+        );
+    }
+
+    #[test]
+    fn empty_profile_is_the_default() {
+        assert_eq!(Profile::from_toml("").unwrap(), Profile::default());
+    }
+
+    #[test]
+    fn partial_profile_keeps_other_defaults() {
+        let p = Profile::from_toml("locale = \"nl\"\n[folders]\ninbox = \"00-inbox\"\n").unwrap();
+        assert_eq!(p.locale, Locale::Nl);
+        assert_eq!(p.folders.inbox, "00-inbox");
+        assert_eq!(p.folders.dossiers, "dossiers");
+        assert_eq!(p.activity.heading, "Activity");
+    }
+
+    #[test]
+    fn newer_version_is_refused() {
+        assert_eq!(
+            Profile::from_toml("version = 2").unwrap_err(),
+            ProfileError::UnsupportedVersion(2)
+        );
+    }
+
+    #[test]
+    fn unknown_keys_are_refused() {
+        assert!(matches!(
+            Profile::from_toml("colour = \"red\""),
+            Err(ProfileError::Parse(_))
+        ));
+    }
+
+    #[test]
+    fn rule_modes_default_and_override() {
+        let p = Profile::from_toml("[rules]\nempty-folder = \"report\"\n").unwrap();
+        assert_eq!(p.rule_mode("empty-folder"), RuleMode::Report);
+        assert_eq!(p.rule_mode("folder-note-missing"), RuleMode::Fix);
+        assert_eq!(p.rule_mode("name-case"), RuleMode::Report);
+    }
+
+    #[test]
+    fn task_labels_come_from_the_profile() {
+        assert_eq!(Profile::default().task_label("done"), Some("🟢 done"));
+        assert_eq!(Profile::default().task_label("nope"), None);
+    }
+}
