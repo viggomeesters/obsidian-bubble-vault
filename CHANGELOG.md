@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Rule `internal-link-in-locations`: a wikilink in a `[!navigation|locations]` block is reported; the fix moves it into the note as a bare link under the relations heading. With this rule off, `link-style` checks the links in that block.
 - Rule `loose-activity-text`: text in the Activity section outside a bubble is reported; the fix wraps it into bubbles stamped with the current time, as Note to Bubbles does.
 - Rule `project-meta-format`: a `[!info|project-meta]` bar with bullets or several lines is reported; the fix puts its fields on one line, separated by ` · `.
+- Navigation rules `index-missing-child`, `index-dead-link` and `index-orphan` (off by default): a navigation page that does not list a direct subfolder or note (the fix adds a tile row), links to a note that does not exist (the fix removes dead tile rows), or a wiki no folder note links to.
 
 ### Changed
 

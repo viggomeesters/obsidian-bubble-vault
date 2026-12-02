@@ -229,6 +229,8 @@ fn default_rule_mode(rule: &str) -> RuleMode {
         | "folder-note-missing"
         | "readme-instead-of-folder-note"
         | "event-package-mismatch" => RuleMode::Fix,
+        // The navigation group is opt-in.
+        "index-missing-child" | "index-dead-link" | "index-orphan" => RuleMode::Off,
         _ => RuleMode::Report,
     }
 }

@@ -58,6 +58,9 @@ export const RULES: Record<string, [string, string]> = {
 	"internal-link-in-locations": ["Internal links in locations", "The locations block holds Finder, GitHub and website links only."],
 	"loose-activity-text": ["Loose text in Activity", "Text in the Activity section outside a bubble; the fix wraps it into bubbles."],
 	"project-meta-format": ["Project data bar", "The project-meta bar holds its fields on one line, without bullets."],
+	"index-missing-child": ["Index: missing children", "A navigation page lists every direct subfolder and note (off by default)."],
+	"index-dead-link": ["Index: dead links", "A navigation page links to a note that does not exist (off by default)."],
+	"index-orphan": ["Index: orphans", "A wiki or navigation page no folder note links to (off by default)."],
 };
 
 export class BubbleVaultSettingTab extends PluginSettingTab {

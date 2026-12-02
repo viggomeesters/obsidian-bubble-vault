@@ -153,6 +153,12 @@ fn body_start(lines: &[&str]) -> usize {
 }
 
 /// The shortcuts callout as (first line, one past the last line).
+/// Where blocks below the buttons go: after the shortcuts callout, or
+/// after the title when there is none.
+pub(crate) fn after_buttons(lines: &[&str]) -> usize {
+    shortcuts_span(lines).map_or_else(|| body_start(lines), |(_, end)| end)
+}
+
 fn shortcuts_span(lines: &[&str]) -> Option<(usize, usize)> {
     let start = lines
         .iter()
@@ -279,7 +285,7 @@ fn blocks(profile: &Profile, path: &str, folder: &str, text: &str, out: &mut Vec
         return;
     }
     let lines: Vec<&str> = text.split('\n').collect();
-    let at = shortcuts_span(&lines).map_or_else(|| body_start(&lines), |(_, end)| end);
+    let at = after_buttons(&lines);
     let mut new: Vec<String> = lines[..at].iter().map(|l| l.to_string()).collect();
     for block in &missing {
         new.push(String::new());

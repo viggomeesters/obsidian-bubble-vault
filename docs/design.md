@@ -173,6 +173,9 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `internal-link-in-locations` | a wikilink inside a `[!navigation|locations]` block | move it into the note as a bare link under Relations |
 | `loose-activity-text` | text in the Activity section outside a bubble | wrap it into bubbles, as Note to Bubbles does |
 | `project-meta-format` | a `[!info|project-meta]` bar with bullets or more than one line | put the fields on one line, separated by ` · ` |
+| `index-missing-child` | a navigation page without a link to a direct subfolder or note (off by default) | add a row to its `[!navigation]` tile block |
+| `index-dead-link` | a navigation page linking to a note that does not exist (off by default) | remove the dead rows from the tile block |
+| `index-orphan` | a wiki or navigation page no folder note links to (off by default; needs every note) | report only |
 
 ## 7. Architecture
 

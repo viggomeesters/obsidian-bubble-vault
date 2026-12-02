@@ -5,6 +5,7 @@ pub mod empty_folder;
 pub mod events;
 pub mod folders;
 pub mod layout;
+pub mod navigation;
 pub mod notes;
 
 use std::collections::BTreeMap;
@@ -71,6 +72,7 @@ pub fn check_all(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out.extend(notes::check(profile, snapshot));
     out.extend(layout::check(profile, snapshot));
     out.extend(events::check(profile, snapshot));
+    out.extend(navigation::check(profile, snapshot));
     out.sort_by(|a, b| (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule)));
     out
 }
