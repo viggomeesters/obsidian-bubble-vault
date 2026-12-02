@@ -143,8 +143,9 @@ fn finder_points_at(line: &str, folder: &str) -> bool {
         }
     };
     let lower = rest.to_ascii_lowercase();
-    !lower.contains("%2e")
-        && !lower.contains('\\')
+    !["%2e", "%2f", "%5c", "\\", "?", "#"]
+        .iter()
+        .any(|bad| lower.contains(bad))
         && rest
             .split('/')
             .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
@@ -893,6 +894,9 @@ mod tests {
             "file:///home/a/./vault/dossiers/x",
             "file:///home/a/%2E%2E/dossiers/x",
             "file:///home//dossiers/x",
+            "file:///home/a#/dossiers/x",
+            "file:///home/a?q/dossiers/x",
+            "file:///home/a%2Fb/dossiers/x",
             "file://relative/dossiers/x",
             "file://dossiers/x",
             "https://example.org/dossiers/x",
