@@ -13,6 +13,7 @@ pub mod links;
 pub mod move_note;
 pub mod profile;
 pub mod rules;
+pub mod settings;
 pub mod slug;
 pub mod task;
 pub mod to_bubbles;

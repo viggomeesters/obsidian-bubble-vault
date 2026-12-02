@@ -20,9 +20,9 @@ import {
 import { CHECKER_VIEW, CheckerView, type Scope } from "./checker.ts";
 import { core, type ProfileInfo } from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
+import { BubbleVaultSettingTab, PROFILE_PATH } from "./settings.ts";
 
 const VIEW_TYPE = "bubble-vault-actions";
-const PROFILE_PATH = ".bubble-vault/profile.toml";
 const SOURCE_ADD = "Add Bubble";
 const SOURCE_TO_BUBBLES = "Note to Bubbles";
 
@@ -64,25 +64,25 @@ export default class BubbleVaultPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: "bubble.add",
-			name: "Add Bubble",
+			name: "Add bubble",
 			icon: "message-square-plus",
 			callback: () => void this.addBubble(),
 		});
 		this.addCommand({
 			id: "note.to-bubbles",
-			name: "Note to Bubbles",
+			name: "Note to bubbles",
 			icon: "messages-square",
 			callback: () => void this.noteToBubbles(),
 		});
 		this.addCommand({
 			id: "capture.note",
-			name: "Quick Note",
+			name: "Quick note",
 			icon: "sticky-note",
 			callback: () => void this.capture(false),
 		});
 		this.addCommand({
 			id: "capture.task",
-			name: "Quick Task",
+			name: "Quick task",
 			icon: "square-check",
 			callback: () => void this.capture(true),
 		});
@@ -141,6 +141,8 @@ export default class BubbleVaultPlugin extends Plugin {
 			callback: () => void this.check("vault"),
 		});
 
+		this.addSettingTab(new BubbleVaultSettingTab(this.app, this));
+
 		this.registerObsidianProtocolHandler(
 			"bubble-vault",
 			(params) => void this.handleUri(params),
@@ -195,7 +197,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		const target = this.target(path);
 		if (!target) return;
 		const body =
-			text ?? (await askText(this.app, "Add Bubble", "What happened?"));
+			text ?? (await askText(this.app, "Add bubble", "What happened?"));
 		if (!body?.trim()) return;
 		const profile = await this.profile();
 		if (!profile) return;
@@ -234,7 +236,7 @@ export default class BubbleVaultPlugin extends Plugin {
 	}
 
 	async capture(task: boolean, text?: string): Promise<void> {
-		const title = task ? "Quick Task" : "Quick Note";
+		const title = task ? "Quick task" : "Quick note";
 		const body =
 			text ??
 			(await askText(
@@ -628,14 +630,14 @@ class ActionsView extends ItemView {
 		action(
 			note,
 			"message-square-plus",
-			"Add Bubble",
+			"Add bubble",
 			"Add a bubble to the Activity of this note",
 			() => void this.plugin.addBubble(),
 		);
 		action(
 			note,
 			"messages-square",
-			"Note to Bubbles",
+			"Note to bubbles",
 			"Move loose paragraphs or the selection into bubbles",
 			() => void this.plugin.noteToBubbles(),
 		);
@@ -691,14 +693,14 @@ class ActionsView extends ItemView {
 		action(
 			capture,
 			"sticky-note",
-			"Quick Note",
+			"Quick note",
 			"New note in the inbox",
 			() => void this.plugin.capture(false),
 		);
 		action(
 			capture,
 			"square-check",
-			"Quick Task",
+			"Quick task",
 			"New task in the inbox",
 			() => void this.plugin.capture(true),
 		);

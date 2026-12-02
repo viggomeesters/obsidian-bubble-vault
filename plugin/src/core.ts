@@ -68,6 +68,15 @@ export interface Snapshot {
   today: string;
 }
 
+export type SettingValue = string | boolean | string[];
+
+export interface ProfileSettings {
+  values: Record<string, SettingValue>;
+  defaults: Record<string, SettingValue>;
+  rules: string[];
+  states: string[];
+}
+
 export const core = {
   check(toml: string, snapshot: Snapshot): Finding[] {
     return JSON.parse(init().check(toml, JSON.stringify(snapshot))) as Finding[];
@@ -128,5 +137,15 @@ export const core = {
   },
   planMove(toml: string, note: string, to: string, paths: string[]): { from: string; to: string } {
     return JSON.parse(init().planMove(toml, note, to, paths)) as { from: string; to: string };
+  },
+  profileSettings(toml: string): ProfileSettings {
+    return JSON.parse(init().profileSettings(toml)) as ProfileSettings;
+  },
+  /** `null` resets the key; returns the new profile text. */
+  profileSet(toml: string, key: string, value: SettingValue | null): string {
+    return init().profileSet(toml, key, JSON.stringify(value));
+  },
+  exampleProfile(): string {
+    return init().exampleProfile();
   },
 };

@@ -1,0 +1,523 @@
+//! Settings: read and change one profile key at a time. The profile file
+//! keeps its comments, order and other keys; a change that would make the
+//! profile invalid is refused.
+
+use toml_edit::{Array, DocumentMut, Item, Table, Value};
+
+use crate::frontmatter::is_plain_key;
+use crate::profile::{Locale, NameCase, Profile, RuleMode};
+
+/// Every checker rule, in the order the settings show them.
+pub const RULE_IDS: [&str; 9] = [
+    "empty-folder",
+    "folder-note-missing",
+    "readme-instead-of-folder-note",
+    "event-package-mismatch",
+    "name-case",
+    "activity-not-last",
+    "stray-file-in-area-root",
+    "bubble-malformed",
+    "link-style",
+];
+
+/// The value of one setting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Setting {
+    Text(String),
+    Flag(bool),
+    List(Vec<String>),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SettingError {
+    /// Not a key the settings can change.
+    UnknownKey(String),
+    /// The value does not fit the key.
+    BadValue { key: String, reason: String },
+    /// The profile file itself cannot be read.
+    BadFile(String),
+}
+
+impl std::fmt::Display for SettingError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownKey(key) => write!(f, "'{key}' is not a setting"),
+            Self::BadValue { key, reason } => write!(f, "{key}: {reason}"),
+            Self::BadFile(message) => write!(f, "profile.toml: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for SettingError {}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Name,
+    Folder,
+    Folders,
+    Field,
+    Callout,
+    Flag,
+    Locale,
+    Case,
+    State,
+    Rule,
+}
+
+fn kind(key: &str) -> Option<Kind> {
+    Some(match key {
+        "author" | "activity.heading" | "capture.note_source" | "capture.task_source" => Kind::Name,
+        "locale" => Kind::Locale,
+        "folders.inbox" | "folders.dossiers" | "folders.daily" | "folders.contacts"
+        | "folders.system" => Kind::Folder,
+        "folders.ignore" => Kind::Folders,
+        "naming.case" => Kind::Case,
+        "naming.event_package" | "naming.folder_notes" => Kind::Flag,
+        "activity.day_callout" | "activity.message_callout" => Kind::Callout,
+        "tasks.field" | "tasks.plan_field" | "tasks.deadline_field" => Kind::Field,
+        "capture.task_state" => Kind::State,
+        _ => match key.strip_prefix("rules.") {
+            Some(rule) if RULE_IDS.contains(&rule) => Kind::Rule,
+            _ => return None,
+        },
+    })
+}
+
+/// Every setting with its value in this profile, defaults included.
+pub fn values(p: &Profile) -> Vec<(String, Setting)> {
+    let text = |s: &str| Setting::Text(s.to_string());
+    let mut out = vec![
+        ("author", text(&p.author)),
+        (
+            "locale",
+            text(match p.locale {
+                Locale::En => "en",
+                Locale::Nl => "nl",
+            }),
+        ),
+        ("folders.inbox", text(&p.folders.inbox)),
+        ("folders.dossiers", text(&p.folders.dossiers)),
+        ("folders.daily", text(&p.folders.daily)),
+        ("folders.contacts", text(&p.folders.contacts)),
+        ("folders.system", text(&p.folders.system)),
+        ("folders.ignore", Setting::List(p.folders.ignore.clone())),
+        (
+            "naming.case",
+            text(match p.naming.case {
+                NameCase::Kebab => "kebab",
+                NameCase::Any => "any",
+            }),
+        ),
+        (
+            "naming.event_package",
+            Setting::Flag(p.naming.event_package),
+        ),
+        ("naming.folder_notes", Setting::Flag(p.naming.folder_notes)),
+        ("activity.heading", text(&p.activity.heading)),
+        ("activity.day_callout", text(&p.activity.day_callout)),
+        (
+            "activity.message_callout",
+            text(&p.activity.message_callout),
+        ),
+        ("tasks.field", text(&p.tasks.field)),
+        ("tasks.plan_field", text(&p.tasks.plan_field)),
+        ("tasks.deadline_field", text(&p.tasks.deadline_field)),
+        ("capture.task_state", text(&p.capture.task_state)),
+        ("capture.note_source", text(&p.capture.note_source)),
+        ("capture.task_source", text(&p.capture.task_source)),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect::<Vec<_>>();
+    for rule in RULE_IDS {
+        let mode = match p.rule_mode(rule) {
+            RuleMode::Off => "off",
+            RuleMode::Report => "report",
+            RuleMode::Fix => "fix",
+        };
+        out.push((format!("rules.{rule}"), text(mode)));
+    }
+    out
+}
+
+fn bad(key: &str, reason: &str) -> SettingError {
+    SettingError::BadValue {
+        key: key.to_string(),
+        reason: reason.to_string(),
+    }
+}
+
+/// A vault-relative folder: no leading or trailing `/`, no `.` or `..`.
+fn folder(key: &str, text: &str) -> Result<String, SettingError> {
+    let parts: Vec<&str> = text
+        .split('/')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return Err(bad(key, "a folder name is needed"));
+    }
+    if parts
+        .iter()
+        .any(|p| *p == "." || *p == ".." || p.contains('\\'))
+    {
+        return Err(bad(
+            key,
+            "use a folder inside the vault, with / between folders and no . or ..",
+        ));
+    }
+    Ok(parts.join("/"))
+}
+
+/// Check and tidy a value; `profile` is the profile before the change.
+fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingError> {
+    let kind = kind(key).ok_or_else(|| SettingError::UnknownKey(key.to_string()))?;
+    let one_of = |text: &str, options: &[&str]| {
+        if options.contains(&text) {
+            Ok(Value::from(text))
+        } else {
+            Err(bad(key, &format!("choose one of {}", options.join(", "))))
+        }
+    };
+    match (kind, value) {
+        (Kind::Flag, Setting::Flag(on)) => Ok(Value::from(on)),
+        (Kind::Folders, Setting::List(items)) => {
+            let mut array = Array::new();
+            for item in items.iter().filter(|i| !i.trim().is_empty()) {
+                array.push(folder(key, item)?);
+            }
+            Ok(Value::Array(array))
+        }
+        (Kind::Flag | Kind::Folders, _) | (_, Setting::Flag(_) | Setting::List(_)) => {
+            Err(bad(key, "wrong kind of value"))
+        }
+        (kind, Setting::Text(text)) => {
+            let text = text.trim();
+            match kind {
+                Kind::Name if text.is_empty() => Err(bad(key, "this cannot be empty")),
+                Kind::Name if text.contains(['\n', '\r']) => Err(bad(key, "use one line")),
+                Kind::Name => Ok(Value::from(text)),
+                Kind::Folder => {
+                    let path = folder(key, text)?;
+                    if path.split('/').any(|p| p.starts_with('.')) {
+                        return Err(bad(key, "use a folder that is not hidden"));
+                    }
+                    Ok(Value::from(path))
+                }
+                Kind::Field if is_plain_key(text) => Ok(Value::from(text)),
+                Kind::Field => Err(bad(key, "use letters, digits, - and _ only")),
+                Kind::Callout
+                    if !text.is_empty()
+                        && text
+                            .chars()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') =>
+                {
+                    Ok(Value::from(text))
+                }
+                Kind::Callout => Err(bad(key, "use lowercase letters, digits and - only")),
+                Kind::Locale => one_of(text, &["en", "nl"]),
+                Kind::Case => one_of(text, &["kebab", "any"]),
+                Kind::Rule => one_of(text, &["off", "report", "fix"]),
+                Kind::State => {
+                    let ids: Vec<&str> =
+                        profile.tasks.states.iter().map(|s| s.id.as_str()).collect();
+                    one_of(text, &ids)
+                }
+                Kind::Flag | Kind::Folders => unreachable!(),
+            }
+        }
+    }
+}
+
+/// Change one setting in the profile text. `None` removes the key, so it
+/// falls back to its default. A key that is missing keeps missing when the
+/// new value equals its default.
+pub fn set(text: &str, key: &str, value: Option<Setting>) -> Result<String, SettingError> {
+    let profile = Profile::from_toml(text).map_err(|e| SettingError::BadFile(e.to_string()))?;
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| SettingError::BadFile(e.to_string()))?;
+    let (table_name, name) = match key.split_once('.') {
+        Some((t, n)) => (Some(t), n),
+        None => (None, key),
+    };
+    let value = match value {
+        Some(v) => Some(clean(key, v, &profile)?),
+        None if kind(key).is_none() => return Err(SettingError::UnknownKey(key.to_string())),
+        None => None,
+    };
+
+    let table = match table_name {
+        None => Some(doc.as_table_mut() as &mut dyn toml_edit::TableLike),
+        Some(t) => match doc.get_mut(t) {
+            Some(item) => Some(
+                item.as_table_like_mut()
+                    .ok_or_else(|| SettingError::BadFile(format!("'{t}' is not a table")))?,
+            ),
+            None => None,
+        },
+    };
+    let existing = table.as_ref().is_some_and(|t| t.contains_key(name));
+
+    match value {
+        None => {
+            if let Some(table) = table {
+                // The comment above a key belongs to it in toml_edit; hand it
+                // to the next key so a reset keeps the file's comments.
+                let prefix = table
+                    .key(name)
+                    .and_then(|k| k.leaf_decor().prefix())
+                    .and_then(|p| p.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let names: Vec<String> = table.iter().map(|(k, _)| k.to_string()).collect();
+                let next = names
+                    .iter()
+                    .position(|k| k == name)
+                    .and_then(|i| names.get(i + 1));
+                table.remove(name);
+                if prefix.contains('#')
+                    && let Some(next) = next
+                {
+                    let join = |decor: &mut toml_edit::Decor| {
+                        let rest = decor.prefix().and_then(|p| p.as_str()).unwrap_or("");
+                        let joined = format!("{prefix}{}", rest.trim_start_matches(' '));
+                        decor.set_prefix(joined);
+                    };
+                    // The next entry is a [table] header or a plain key.
+                    if let Some(t) = table.get_mut(next).and_then(Item::as_table_mut) {
+                        join(t.decor_mut());
+                    } else if let Some(mut key) = table.key_mut(next) {
+                        join(key.leaf_decor_mut());
+                    }
+                }
+            }
+        }
+        Some(new) => {
+            if !existing {
+                let defaults = values(&Profile::default());
+                let default = defaults.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+                let same = match (default, &new) {
+                    (Some(Setting::Text(d)), Value::String(s)) => d == s.value(),
+                    (Some(Setting::Flag(d)), Value::Boolean(b)) => d == b.value(),
+                    (Some(Setting::List(d)), Value::Array(a)) => {
+                        let items: Vec<&str> = a.iter().filter_map(Value::as_str).collect();
+                        d.iter().map(String::as_str).eq(items)
+                    }
+                    _ => false,
+                };
+                if same {
+                    return Ok(text.to_string());
+                }
+            }
+            let table: &mut dyn toml_edit::TableLike = match table {
+                Some(t) => t,
+                None => {
+                    let t = table_name.expect("top-level table always exists");
+                    doc.insert(t, Item::Table(Table::new()));
+                    doc.get_mut(t)
+                        .and_then(Item::as_table_like_mut)
+                        .expect("table just inserted")
+                }
+            };
+            match table.get_mut(name).and_then(Item::as_value_mut) {
+                Some(old) => {
+                    // Keep the spacing and the comment after the value.
+                    let decor = old.decor().clone();
+                    *old = new;
+                    *old.decor_mut() = decor;
+                }
+                None => {
+                    table.insert(name, Item::Value(new));
+                }
+            }
+        }
+    }
+    let mut out = doc.to_string();
+    // A removed first key leaves the blank line before the next table.
+    if !text.starts_with('\n') {
+        out = out.trim_start_matches('\n').to_string();
+    }
+    Profile::from_toml(&out).map_err(|e| SettingError::BadFile(e.to_string()))?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_keeps_the_comments_above_a_key() {
+        let text = "# top\nauthor = \"S\"\n# keep me\nlocale = \"nl\"\n\n[folders]\n# section\ninbox = \"in\"\ndaily = \"d\"\n";
+        let out = set(text, "locale", None).unwrap();
+        assert_eq!(
+            out,
+            "# top\nauthor = \"S\"\n# keep me\n\n[folders]\n# section\ninbox = \"in\"\ndaily = \"d\"\n"
+        );
+        let out = set(text, "folders.inbox", None).unwrap();
+        assert!(out.contains("[folders]\n# section\ndaily = \"d\""), "{out}");
+        assert!(matches!(
+            set("", "folders.inbox", Some(Setting::Text("..\\x".into()))),
+            Err(SettingError::BadValue { .. })
+        ));
+        assert!(matches!(
+            set("", "folders.inbox", Some(Setting::Text(".obsidian".into()))),
+            Err(SettingError::BadValue { .. })
+        ));
+        assert!(
+            set(
+                "",
+                "folders.ignore",
+                Some(Setting::List(vec![".trash".into()]))
+            )
+            .is_ok()
+        );
+        let comments = |t: &str| {
+            t.lines()
+                .filter(|l| l.trim_start().starts_with('#'))
+                .count()
+        };
+        let mut out = EXAMPLE.to_string();
+        for (key, _) in values(&Profile::default()) {
+            out = set(&out, &key, None).unwrap();
+        }
+        assert_eq!(comments(&out), comments(EXAMPLE), "{out}");
+    }
+
+    const EXAMPLE: &str = include_str!("../../../examples/profile.toml");
+
+    fn text(s: &str) -> Option<Setting> {
+        Some(Setting::Text(s.into()))
+    }
+
+    #[test]
+    fn rule_ids_match_the_example_profile() {
+        let doc: DocumentMut = EXAMPLE.parse().unwrap();
+        let rules: Vec<&str> = doc["rules"]
+            .as_table()
+            .unwrap()
+            .iter()
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(rules, RULE_IDS);
+    }
+
+    #[test]
+    fn keeps_comments_and_other_keys() {
+        let out = set(EXAMPLE, "author", text("Sam")).unwrap();
+        assert_eq!(
+            out,
+            EXAMPLE.replace(
+                "author = \"Me\"          # name",
+                "author = \"Sam\"          # name"
+            )
+        );
+        let out = set(EXAMPLE, "rules.name-case", text("off")).unwrap();
+        assert!(out.contains("name-case = \"off\"\n"), "{out}");
+        let out = set(EXAMPLE, "naming.folder_notes", Some(Setting::Flag(false))).unwrap();
+        assert!(
+            out.contains("folder_notes = false               # <dir>"),
+            "{out}"
+        );
+        let out = set(
+            EXAMPLE,
+            "folders.ignore",
+            Some(Setting::List(vec![
+                "archive".into(),
+                " old/ ".into(),
+                "".into(),
+            ])),
+        )
+        .unwrap();
+        assert!(out.contains("ignore = [\"archive\", \"old\"]"), "{out}");
+    }
+
+    #[test]
+    fn adds_only_what_differs_from_the_default() {
+        assert_eq!(set("", "author", text("Me")).unwrap(), "");
+        assert_eq!(
+            set("", "folders.inbox", text(" /Inbox/ ")).unwrap(),
+            "[folders]\ninbox = \"Inbox\"\n"
+        );
+        let out = set("author = \"Sam\"\n", "rules.link-style", text("fix")).unwrap();
+        assert_eq!(out, "author = \"Sam\"\n\n[rules]\nlink-style = \"fix\"\n");
+        // Reset removes the key.
+        assert_eq!(
+            set(&out, "author", None).unwrap(),
+            "[rules]\nlink-style = \"fix\"\n"
+        );
+        // Inline tables work too.
+        assert_eq!(
+            set(
+                "folders = { inbox = \"in\" }\n",
+                "folders.daily",
+                text("days")
+            )
+            .unwrap(),
+            "folders = { inbox = \"in\" , daily = \"days\" }\n"
+        );
+    }
+
+    #[test]
+    fn refuses_bad_values() {
+        let err = |key: &str, value: Option<Setting>| set(EXAMPLE, key, value).unwrap_err();
+        assert!(matches!(
+            err("folders.inbox", text("../x")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
+            err("folders.inbox", text(" / ")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
+            err("tasks.field", text("my status")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
+            err("activity.day_callout", text("Day")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
+            err("locale", text("de")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
+            err("capture.task_state", text("nope")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
+            err("author", text("  ")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
+            err("author", Some(Setting::Flag(true))),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
+            err("rules.nope", text("off")),
+            SettingError::UnknownKey(_)
+        ));
+        assert!(matches!(
+            err("tasks.states", None),
+            SettingError::UnknownKey(_)
+        ));
+        assert!(matches!(
+            set("author = [", "author", text("x")),
+            Err(SettingError::BadFile(_))
+        ));
+        assert!(matches!(
+            set("folders = 3\n", "folders.inbox", text("x")),
+            Err(SettingError::BadFile(_))
+        ));
+    }
+
+    #[test]
+    fn values_cover_every_setting() {
+        let list = values(&Profile::default());
+        assert_eq!(list.len(), 20 + RULE_IDS.len());
+        for (key, _) in &list {
+            assert!(kind(key).is_some(), "{key}");
+        }
+        assert!(list.contains(&("rules.empty-folder".into(), Setting::Text("fix".into()))));
+    }
+}

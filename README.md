@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" alt="Bubble Vault: a note with an Activity timeline of message bubbles, next to a sidebar with Add Bubble, Note to Bubbles, Task from Note and task status actions" width="100%">
+  <img src="assets/hero.png" alt="Bubble Vault: a note with an Activity timeline of message bubbles, next to a sidebar with Add bubble, Note to bubbles, Task from selection and task status actions" width="100%">
 </p>
 
 <p align="center">
@@ -9,13 +9,13 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a78bfa"></a>
-  <img alt="Status: M3 checker" src="https://img.shields.io/badge/status-M3%20checker-60a5fa">
+  <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-60a5fa">
   <img alt="Core: Rust and WASM" src="https://img.shields.io/badge/core-Rust%20%2B%20WASM-f97316">
 </p>
 
 ---
 
-> **Status: early.** The plugin works: sidebar, Add Bubble, Note to Bubbles, Quick Note and Quick Task, the `obsidian://` bridge, and the checker with quick fixes. Task status, plan, today, deadline, Task from Note and Move note too. Settings follow. See the [roadmap](#roadmap).
+> **Status: 1.0.** Sidebar, Add bubble, Note to bubbles, Quick note and Quick task, task actions, Move note, the checker with quick fixes, a settings tab for the profile and the `obsidian://` bridge all work. The plugin is waiting for review for the Community plugins list; until then, [install it by hand](#install).
 
 ## What it is
 
@@ -65,8 +65,8 @@ Quick capture has to work while you are in another app. The CLI therefore routes
 
 | Route | Actions | How |
 | --- | --- | --- |
-| **A — headless** | Quick Note, Quick Task, new event in a dossier, checks, anything with `--note <path>` | Writes the file directly and atomically. Obsidian may be in the background or closed. |
-| **B — active note** | Add Bubble, Note to Bubbles, task actions on the open note | Hands the action to the plugin through `obsidian://bubble-vault?do=…`, opened in the background, so the cursor and undo history stay intact. |
+| **A — headless** | Quick note, Quick task, checks, anything with `--note <path>` | Writes the file directly and atomically. Obsidian may be in the background or closed. |
+| **B — active note** | Add bubble, Note to bubbles, task actions on the open note | Hands the action to the plugin through `obsidian://bubble-vault?do=…`, opened in the background, so the cursor and undo history stay intact. |
 
 Any launcher that can run a shell command (Raycast, Alfred, Shortcuts, a hotkey daemon) can drive Bubble Vault.
 
@@ -76,12 +76,11 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 
 | Action | Id | What it does |
 | --- | --- | --- |
-| Quick Note | `capture.note` | New event package in the inbox |
-| Quick Task | `capture.task` | Same, with a task status |
-| New event | `dossier.new-event` | New event package inside the open dossier |
-| Add Bubble | `bubble.add` | Appends a bubble to Activity |
-| Note to Bubbles | `note.to-bubbles` | Moves loose paragraphs into bubbles |
-| Task from Note | `task.from-selection` | Turns the selection into a task, with a link back |
+| Quick note | `capture.note` | New event package in the inbox |
+| Quick task | `capture.task` | Same, with a task status |
+| Add bubble | `bubble.add` | Appends a bubble to Activity |
+| Note to bubbles | `note.to-bubbles` | Moves loose paragraphs into bubbles |
+| Task from selection | `task.from-selection` | Turns the selection into a task, with a link back |
 | Task status | `task.status <state>` | Sets the status and logs the change as a bubble |
 | Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | Sets date fields |
 | Move note | `note.move` | Moves a package and updates links |
@@ -89,7 +88,7 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 
 ## Profile
 
-The profile lives at `<vault>/.bubble-vault/profile.toml`. Without it, sensible defaults apply. Write only the keys you want to change:
+The profile lives at `<vault>/.bubble-vault/profile.toml`. Without it, sensible defaults apply. Change it in **Settings → Bubble Vault**, or write only the keys you want to change by hand:
 
 ```toml
 version = 1
@@ -107,6 +106,13 @@ empty-folder = "report"   # off | report | fix
 
 Every key with its default is in [`examples/profile.toml`](examples/profile.toml). The profile is versioned: an older engine refuses a newer profile instead of guessing.
 
+The settings tab writes into the same file and keeps your comments and other keys. A reset button appears next to every value that differs from its default; a reset removes the key again. **Create with comments** writes the example profile when there is none yet. Task states are edited in the file itself.
+
+<p align="center">
+  <img src="docs/images/settings-folders.png" alt="Bubble Vault settings: profile file, author, language and folder settings" width="49%">
+  <img src="docs/images/settings-rules.png" alt="Bubble Vault settings: each rule set to Off, Report or Fix" width="49%">
+</p>
+
 ## Rules
 
 | Rule | Finds | Quick fix |
@@ -121,11 +127,11 @@ Every key with its default is in [`examples/profile.toml`](examples/profile.toml
 | `bubble-malformed` | bubbles without footer, days out of order | rewrite |
 | `link-style` | aliased or path-qualified wikilinks | rewrite |
 
-Each rule can be set to `off`, `report` or `fix` in the profile. Only `empty-folder` is implemented so far.
+Each rule can be set to `off`, `report` or `fix` in the profile.
 
-## Try the CLI today
+## The CLI
 
-The foundation already includes a working `bvault` binary. You need Rust 1.89 or newer.
+`bvault` is built from source. You need Rust 1.89 or newer.
 
 ```bash
 cargo build --release
@@ -143,9 +149,13 @@ echo "Renew passport" | ./target/release/bvault capture task --vault ~/Notes --s
 
 Both write atomically and never outside the vault, also not through a symbolic link. `bubble` also refuses when the note changed while it was planning. Add `--dry-run` to print the result instead. Without `--at` they read the local clock on macOS and Linux; on Windows, pass `--at` for now.
 
-## Build the plugin
+## Install
 
-The plugin is not in the Community plugins list yet. To try it, you need Rust 1.89+, the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` 0.2.130 and Node 22.18+.
+Once the plugin is listed, install **Bubble Vault** from Settings → Community plugins. Until then, download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/viggomeesters/obsidian-bubble-vault/releases/latest) into `<vault>/.obsidian/plugins/bubble-vault/`, reload Obsidian and enable the plugin.
+
+### Build the plugin
+
+To build it yourself, you need Rust 1.89+, the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` 0.2.130 and Node 22.18+.
 
 ```bash
 rustup target add wasm32-unknown-unknown
@@ -161,9 +171,9 @@ Then enable **Bubble Vault** under Settings → Community plugins. The sidebar o
 
 | Action | What it does |
 | --- | --- |
-| **Add Bubble** | Appends a bubble to the Activity of the open note, with a day header when the day is new. |
-| **Note to Bubbles** | Moves the loose paragraphs below the title, or the selected ones, into bubbles. A list stays one bubble. Headings, callouts, code, tables, comments and embeds stay where they are. |
-| **Quick Note / Quick Task** | Creates a new event package in the inbox and opens it. |
+| **Add bubble** | Appends a bubble to the Activity of the open note, with a day header when the day is new. |
+| **Note to bubbles** | Moves the loose paragraphs below the title, or the selected ones, into bubbles. A list stays one bubble. Headings, callouts, code, tables, comments and embeds stay where they are. |
+| **Quick note / Quick task** | Creates a new event package in the inbox and opens it. |
 | **Task status** | Changes the status of a task and logs it as a bubble, with an optional reason. |
 | **Plan / Today / Deadline** | Sets or clears the plan date (`work_date`) or deadline (`due`) of a task. |
 | **Task from selection** | Makes a new task of the selected lines, next to the note, with links both ways. |
@@ -193,8 +203,8 @@ The link is `obsidian://bubble-vault?vault=<name>&do=<action>&file=<path>&text=<
 | **M1 CLI capture** | `bvault capture note/task`, launcher examples |
 | **M2 plugin shell** | WASM build, sidebar, commands, URI bridge, Add Bubble and Note to Bubbles in the editor, `styles.css` |
 | **M3 checker** | all rules, checker view, quick fixes with preview, `bvault fix` |
-| **M4 tasks** ← you are here | Task from Note, status, plan, today, deadline, move |
-| **M5 release** | settings UI, docs and screenshots, Obsidian Community submission |
+| **M4 tasks** | Task from selection, status, plan, today, deadline, move |
+| **M5 release** ← you are here | settings tab, docs and screenshots, version 1.0.0, Community plugins submission |
 
 The full design, including open questions, is in [`docs/design.md`](docs/design.md).
 

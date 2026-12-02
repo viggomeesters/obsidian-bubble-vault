@@ -86,3 +86,22 @@ test("task status, dates, from note and move", () => {
   );
   assert.deepEqual(moved, { from: "inbox/20261201-call", to: "dossiers/20261201-call" });
 });
+
+test("profile settings read and write one key", () => {
+  const s = JSON.parse(wasm.profileSettings(""));
+  assert.equal(s.values["folders.inbox"], "inbox");
+  assert.equal(s.values["rules.empty-folder"], "fix");
+  assert.equal(s.rules.length, 9);
+  assert.ok(s.states.includes("todo"));
+  assert.equal(wasm.profileSet("", "author", JSON.stringify("Me")), "");
+  const out = wasm.profileSet("", "naming.folder_notes", "false");
+  assert.equal(out, "[naming]\nfolder_notes = false\n");
+  assert.equal(wasm.profileSet(out, "naming.folder_notes", "null"), "[naming]\n");
+  assert.equal(
+    wasm.profileSet("", "folders.ignore", JSON.stringify(["archive", "old"])),
+    '[folders]\nignore = ["archive", "old"]\n',
+  );
+  assert.throws(() => wasm.profileSet("", "folders.inbox", JSON.stringify("../x")), /folders\.inbox/);
+  assert.throws(() => wasm.profileSet("", "nope", JSON.stringify("x")), /not a setting/);
+  assert.match(wasm.exampleProfile(), /^# Bubble Vault profile/);
+});
