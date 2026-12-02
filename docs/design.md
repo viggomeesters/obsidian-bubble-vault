@@ -80,6 +80,11 @@ states = [
   { id = "cancelled",   label = "⚫ cancelled" },
 ]
 
+[capture]
+task_state = "todo"               # state id a new Quick Task starts in
+note_source = "Quick Note"        # source label on the first bubble
+task_source = "Quick Task"
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
@@ -184,7 +189,7 @@ Migration is gradual. A launcher entry moves to `bvault` once that action reache
 | Milestone | Delivers |
 | --- | --- |
 | **M0 foundation** | this design, the README, the repository, the core skeleton (profile defaults, event package naming, bubble rendering and insertion, `empty-folder`), and the first CLI commands including `bvault bubble --note` with atomic, drift-checked apply |
-| **M1 CLI capture** | `bvault capture note/task`, launcher examples |
+| **M1 CLI capture** | `bvault capture note/task` (atomic create, numbered suffix on a taken name, `--stdin`), launcher examples in `examples/launchers/` and `docs/launchers.md` |
 | **M2 plugin shell** | WASM build, sidebar view, commands, URI bridge (Route B), Add Bubble and Note to Bubbles in the editor, `styles.css` |
 | **M3 checker** | all rules in section 6, checker view, quick fixes with preview |
 | **M4 tasks** | Task from Note, status, plan, today, deadline, move |

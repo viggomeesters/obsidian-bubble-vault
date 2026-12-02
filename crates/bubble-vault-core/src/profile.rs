@@ -21,6 +21,7 @@ pub struct Profile {
     pub naming: Naming,
     pub activity: Activity,
     pub tasks: Tasks,
+    pub capture: Capture,
     pub rules: BTreeMap<String, RuleMode>,
 }
 
@@ -78,6 +79,18 @@ pub struct Tasks {
 pub struct TaskState {
     pub id: String,
     pub label: String,
+}
+
+/// Quick Note and Quick Task.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Capture {
+    /// Task state id a new Quick Task starts in.
+    pub task_state: String,
+    /// Source label on the first bubble of a Quick Note.
+    pub note_source: String,
+    /// Source label on the first bubble of a Quick Task.
+    pub task_source: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -156,6 +169,7 @@ impl Default for Profile {
             naming: Naming::default(),
             activity: Activity::default(),
             tasks: Tasks::default(),
+            capture: Capture::default(),
             rules: BTreeMap::new(),
         }
     }
@@ -210,6 +224,16 @@ impl Default for Tasks {
                 state("done", "🟢 done"),
                 state("cancelled", "⚫ cancelled"),
             ],
+        }
+    }
+}
+
+impl Default for Capture {
+    fn default() -> Self {
+        Self {
+            task_state: "todo".into(),
+            note_source: "Quick Note".into(),
+            task_source: "Quick Task".into(),
         }
     }
 }
