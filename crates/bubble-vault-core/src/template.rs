@@ -186,7 +186,7 @@ pub fn wiki(profile: &Profile, w: &Wiki<'_>) -> String {
         out.push('\n');
     }
     for kind in blocks {
-        if let Some(text) = block_text(profile, kind, w.folder) {
+        if let Some(text) = block_text(profile, kind, w.folder, &out) {
             out.push('\n');
             out.push_str(&text);
             out.push('\n');
@@ -218,7 +218,6 @@ struct Words {
     yes: &'static str,
     no: &'static str,
     project: &'static str,
-    active: &'static str,
 }
 
 fn words(locale: Locale) -> Words {
@@ -240,7 +239,6 @@ fn words(locale: Locale) -> Words {
             yes: "🟢 Yes",
             no: "🔴 No",
             project: "Project",
-            active: "active",
         },
         Locale::Nl => Words {
             event_notes: "Eventnotes",
@@ -259,7 +257,6 @@ fn words(locale: Locale) -> Words {
             yes: "🟢 Ja",
             no: "🔴 Nee",
             project: "Project",
-            active: "actief",
         },
     }
 }
@@ -274,8 +271,37 @@ pub fn tasks_base(folder: &str) -> String {
     format!("{}-taken.base", crate::rules::split(folder).1)
 }
 
-/// The text of one wiki block, `None` for an unknown kind.
-pub fn block_text(profile: &Profile, kind: &str, folder: &str) -> Option<String> {
+/// The label of a project-meta field: its name with `-` and `_` as spaces
+/// and a capital first letter (`start_date` → `Start date`).
+pub fn meta_label(field: &str) -> String {
+    let words = field.replace(['-', '_'], " ");
+    let mut chars = words.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// The line of the `[!info|project-meta]` bar from the note's frontmatter:
+/// `**Label** value` for each field of `templates.project_meta` the note
+/// has, separated by ` · `. `None` when it has none of them.
+pub fn project_meta_line(profile: &Profile, note: &str) -> Option<String> {
+    let parts: Vec<String> = profile
+        .templates
+        .project_meta
+        .iter()
+        .filter_map(|field| {
+            let value = crate::frontmatter::get(note, field)?;
+            let value = value.replace(['\n', '\r'], " ");
+            Some(format!("**{}** {}", meta_label(field), value.trim()))
+        })
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// The text of one wiki block, `None` for an unknown kind. `note` is the
+/// wiki's text so far (at least its frontmatter), for the project-meta bar.
+pub fn block_text(profile: &Profile, kind: &str, folder: &str, note: &str) -> Option<String> {
     let w = words(profile.locale);
     Some(match kind {
         "events" => format!(
@@ -293,10 +319,10 @@ pub fn block_text(profile: &Profile, kind: &str, folder: &str) -> Option<String>
         "locations" => "> [!navigation|locations]".to_string(),
         "toc" => "```wiki-toc\n```".to_string(),
         // One line of fields, separated by ` · ` (see `project-meta-format`).
-        "project-meta" => format!(
-            "> [!info|project-meta] {}\n> **{}** {}",
-            w.project, w.status, w.active
-        ),
+        "project-meta" => match project_meta_line(profile, note) {
+            Some(line) => format!("> [!info|project-meta] {}\n> {line}", w.project),
+            None => format!("> [!info|project-meta] {}", w.project),
+        },
         _ => return None,
     })
 }
@@ -388,7 +414,7 @@ pub fn insert_blocks(
 ) -> String {
     let mut text = text.to_string();
     for kind in blocks.iter().filter(|b| missing.contains(&b.as_str())) {
-        let Some(block) = block_text(profile, kind, folder) else {
+        let Some(block) = block_text(profile, kind, folder, &text) else {
             continue;
         };
         let lines: Vec<&str> = text.split('\n').collect();

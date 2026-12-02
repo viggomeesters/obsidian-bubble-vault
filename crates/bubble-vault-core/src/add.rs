@@ -328,6 +328,40 @@ mod tests {
         let all: Vec<(&str, &str)> = made.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
         let found = crate::rules::findings_for(&p, &all, Some("/v"));
         assert!(found.is_empty(), "{found:#?}");
+
+        // The bar comes from the frontmatter fields of templates.project_meta.
+        let project = p
+            .templates
+            .wiki
+            .iter_mut()
+            .find(|t| t.category == "project");
+        project
+            .unwrap()
+            .frontmatter
+            .push_str("\nstart: {date}\nkick_off: soon");
+        p.templates.project_meta = vec!["start".into(), "client".into(), "kick_off".into()];
+        let made = files(
+            plan(
+                &p,
+                "projects/projects.md",
+                "Web",
+                at(),
+                "c-2",
+                Some("/v"),
+                |_| false,
+            )
+            .unwrap(),
+        );
+        assert!(
+            made[0].1.contains(
+                "> [!info|project-meta] Project\n> **Start** 2026-12-02 · **Kick off** soon\n\n"
+            ),
+            "{}",
+            made[0].1
+        );
+        let all: Vec<(&str, &str)> = made.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+        let found = crate::rules::findings_for(&p, &all, Some("/v"));
+        assert!(found.is_empty(), "{found:#?}");
     }
 
     #[test]

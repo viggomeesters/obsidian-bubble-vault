@@ -8,7 +8,10 @@
 //!   external places only (Finder, GitHub, websites). A wikilink there moves
 //!   into the text as a bare link, under the relations heading.
 //! - `project-meta-format`: the `[!info|project-meta]` bar holds its fields
-//!   on one line, separated by ` · `, without bullets.
+//!   on one line, separated by ` · `, without bullets. When every part of it
+//!   is a field of `templates.project_meta` that the frontmatter holds (or
+//!   the bar is empty), it is rendered from the frontmatter; manual text
+//!   next to frontmatter fields is reported and left alone.
 
 use super::folders::dated;
 use super::{EntryKind, Finding, Snapshot, callout_lines, finding, is_skipped, split};
@@ -591,10 +594,29 @@ fn list_item(text: &str) -> Option<&str> {
     ["- ", "* ", "+ "].iter().find_map(|m| t.strip_prefix(m))
 }
 
+/// The frontmatter field a bar part such as `**Status** active` shows,
+/// when its label is the label (or the name) of a `templates.project_meta`
+/// field.
+fn meta_field<'a>(profile: &'a Profile, part: &str) -> Option<&'a str> {
+    let label = part.strip_prefix("**")?.split_once("**")?.0.trim();
+    profile
+        .templates
+        .project_meta
+        .iter()
+        .find(|f| {
+            crate::template::meta_label(f).eq_ignore_ascii_case(label)
+                || f.eq_ignore_ascii_case(label)
+        })
+        .map(String::as_str)
+}
+
 fn project_meta(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
+    let rendered = crate::template::project_meta_line(profile, text);
     let lines: Vec<&str> = text.split('\n').collect();
     let mut new: Vec<String> = Vec::with_capacity(lines.len());
     let mut first = None;
+    let mut filled = false;
+    let mut manual = None;
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
@@ -616,40 +638,64 @@ fn project_meta(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding
             .map(|l| l[1..].trim().trim_end_matches('\r'))
             .filter(|l| !l.is_empty())
             .collect();
-        let bad = body.len() > 1 || body.iter().any(|l| list_item(l).is_some());
-        if !bad {
-            new.extend(lines[start..i].iter().map(|l| l.to_string()));
-            continue;
-        }
-        first.get_or_insert(start + 1);
-        let fields: Vec<&str> = body
+        let parts: Vec<&str> = body
             .iter()
-            .map(|l| list_item(l).unwrap_or(l).trim())
-            .filter(|l| !l.is_empty())
+            .flat_map(|l| list_item(l).unwrap_or(l).split(" · "))
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
             .collect();
-        let cr = if lines[start..i].iter().any(|l| l.ends_with('\r')) {
-            "\r"
-        } else {
-            ""
-        };
-        new.push(format!("> {}{cr}", fields.join(" · ")));
+        let cr = if line.ends_with('\r') { "\r" } else { "" };
+        // Every part is a field the note's frontmatter holds: the bar is
+        // rendered from the frontmatter.
+        let from_frontmatter = parts.iter().all(|p| {
+            meta_field(profile, p).is_some_and(|f| crate::frontmatter::get(text, f).is_some())
+        });
+        let current = rendered.as_deref().is_some_and(|r| body == [r]);
+        if current {
+            // Already the bar the frontmatter gives.
+        } else if let Some(rendered) = rendered.as_deref().filter(|_| from_frontmatter) {
+            first.get_or_insert(start + 1);
+            filled = true;
+            new.push(format!("> {rendered}{cr}"));
+            continue;
+        } else if body.len() > 1 || body.iter().any(|l| list_item(l).is_some()) {
+            first.get_or_insert(start + 1);
+            new.push(format!("> {}{cr}", parts.join(" · ")));
+            continue;
+        } else if rendered.is_some() {
+            manual.get_or_insert(start + 1);
+        }
+        new.extend(lines[start..i].iter().map(|l| l.to_string()));
     }
-    let Some(line) = first else {
-        return;
-    };
-    out.extend(finding(
-        profile,
-        PROJECT_META,
-        path,
-        Some(line),
-        "The project-meta bar holds its fields on one line, separated by ` · `, without bullets."
-            .to_string(),
-        Some(WriteSet::single(Change::Replace {
-            path: path.to_string(),
-            before: text.to_string(),
-            after: new.join("\n"),
-        })),
-    ));
+    if let Some(line) = first {
+        let message = if filled {
+            "The project-meta bar shows the frontmatter fields of `templates.project_meta` on one line, separated by ` · `."
+        } else {
+            "The project-meta bar holds its fields on one line, separated by ` · `, without bullets."
+        };
+        out.extend(finding(
+            profile,
+            PROJECT_META,
+            path,
+            Some(line),
+            message.to_string(),
+            Some(WriteSet::single(Change::Replace {
+                path: path.to_string(),
+                before: text.to_string(),
+                after: new.join("\n"),
+            })),
+        ));
+    }
+    if let Some(line) = manual {
+        out.extend(finding(
+            profile,
+            PROJECT_META,
+            path,
+            Some(line),
+            "The project-meta bar holds text that does not come from the frontmatter fields of `templates.project_meta`, so it is not rendered from the frontmatter; move that text to the frontmatter, or edit the bar by hand.".to_string(),
+            None,
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -850,6 +896,84 @@ mod tests {
         assert_eq!(
             fixed(&f[0]),
             "# A\n\n> [!info|project-meta] Project\n> **Start** October 2026 · **Status** active\n\nBody.\n"
+        );
+    }
+
+    fn meta_findings(text: &str) -> Vec<Finding> {
+        check(&Profile::default(), &snap("dossiers/a/a.md", text, None))
+            .into_iter()
+            .filter(|f| f.rule == PROJECT_META)
+            .collect()
+    }
+
+    #[test]
+    fn project_meta_is_rendered_from_the_frontmatter() {
+        let fm = "---\nstatus: active\nstart: \"2026-10-01\"\nclient: Acme\n---\n";
+        // Already the rendered bar: nothing to report.
+        let ok = format!(
+            "{fm}# A\n\n> [!info|project-meta] Project\n> **Status** active · **Start** 2026-10-01\n"
+        );
+        assert!(meta_findings(&ok).is_empty());
+        // Outdated values, another order or bullets: rendered again.
+        for bar in [
+            "> **Status** done · **Start** 2026-09-01",
+            "> **Start** 2026-10-01 · **Status** active",
+            "> - **status** active\n> - **Start** 2026-10-01",
+            "",
+        ] {
+            let text = format!("{fm}# A\n\n> [!info|project-meta] Project\n{bar}\n\nBody.\n");
+            let text = text.replace("Project\n\n\n", "Project\n\n");
+            let f = meta_findings(&text);
+            assert_eq!(f.len(), 1, "{bar}");
+            assert_eq!(
+                fixed(&f[0]),
+                format!(
+                    "{fm}# A\n\n> [!info|project-meta] Project\n> **Status** active · **Start** 2026-10-01\n\nBody.\n"
+                ),
+                "{bar}"
+            );
+        }
+        // A field the frontmatter lacks is left out.
+        let text = "---\nstatus: active\n---\n# A\n\n> [!info|project-meta] Project\n";
+        let f = meta_findings(text);
+        assert_eq!(
+            fixed(&f[0]),
+            "---\nstatus: active\n---\n# A\n\n> [!info|project-meta] Project\n> **Status** active\n"
+        );
+    }
+
+    #[test]
+    fn project_meta_with_manual_text_is_reported_not_overwritten() {
+        let fm = "---\nstatus: active\nstart: 2026-10-01\n---\n";
+        for bar in [
+            "**Status** active · **Client** Acme",
+            // Start has a value in the frontmatter, Phase does not.
+            "**Phase** two",
+        ] {
+            let text = format!("{fm}# A\n\n> [!info|project-meta] Project\n> {bar}\n");
+            let f = meta_findings(&text);
+            assert_eq!(f.len(), 1, "{bar}");
+            assert!(f[0].fix.is_none(), "{bar}");
+        }
+        // A part whose field the frontmatter lacks is manual text too.
+        let text = "---\nstatus: active\n---\n# A\n\n> [!info|project-meta] Project\n> **Status** active · **Start** October\n";
+        let f = meta_findings(text);
+        assert_eq!(f.len(), 1);
+        assert!(f[0].fix.is_none());
+        // Bullets with manual text: only joined on one line.
+        let text = format!(
+            "{fm}# A\n\n> [!info|project-meta] Project\n> - **Client** Acme\n> - **Status** active\n"
+        );
+        let f = meta_findings(&text);
+        assert_eq!(
+            fixed(&f[0]),
+            format!(
+                "{fm}# A\n\n> [!info|project-meta] Project\n> **Client** Acme · **Status** active\n"
+            )
+        );
+        // Without any of the fields in the frontmatter the bar is left alone.
+        assert!(
+            meta_findings("# A\n\n> [!info|project-meta] Project\n> **Client** Acme\n").is_empty()
         );
     }
 

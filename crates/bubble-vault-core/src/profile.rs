@@ -229,6 +229,9 @@ pub struct Templates {
     pub wiki_cssclasses: Vec<String>,
     /// The wiki templates, one per `category`. The first is the fallback.
     pub wiki: Vec<WikiTemplate>,
+    /// The frontmatter fields the `[!info|project-meta]` bar shows, in
+    /// order, as `**Label** value` separated by ` · `.
+    pub project_meta: Vec<String>,
 }
 
 /// The shape of a wiki of one `category`.
@@ -317,6 +320,7 @@ impl Default for Templates {
             ]
             .map(String::from)
             .to_vec(),
+            project_meta: vec!["status".into(), "start".into()],
             wiki: vec![
                 WikiTemplate {
                     task_category: "dossier-task".into(),
@@ -447,6 +451,13 @@ impl Profile {
             .map_err(|e| format!("tasks.id_pattern: {e}"))?;
         crate::raw::IdPattern::parse(&self.layers.raw_id_pattern)
             .map_err(|e| format!("layers.raw_id_pattern: {e}"))?;
+        for field in &self.templates.project_meta {
+            if !crate::frontmatter::is_plain_key(field) {
+                return Err(format!(
+                    "templates.project_meta: {field:?} is not a frontmatter key (letters, digits, - and _)"
+                ));
+            }
+        }
         crate::prompt::check_template(&self.ai.wiki_prompt)
             .map_err(|e| format!("ai.wiki_prompt: {e}"))?;
         crate::prompt::check_template(&self.ai.event_prompt)
