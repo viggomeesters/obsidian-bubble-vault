@@ -9,13 +9,13 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a78bfa"></a>
-  <img alt="Status: M1 CLI capture" src="https://img.shields.io/badge/status-M1%20CLI%20capture-60a5fa">
+  <img alt="Status: M2 plugin shell" src="https://img.shields.io/badge/status-M2%20plugin%20shell-60a5fa">
   <img alt="Core: Rust and WASM" src="https://img.shields.io/badge/core-Rust%20%2B%20WASM-f97316">
 </p>
 
 ---
 
-> **Status: early.** This repository holds the design and the Rust foundation. The Obsidian plugin itself arrives in milestone M2. See the [roadmap](#roadmap).
+> **Status: early.** The plugin shell works: sidebar, Add Bubble, Note to Bubbles, Quick Note and Quick Task, and the `obsidian://` bridge. The checker, task actions and settings follow. See the [roadmap](#roadmap).
 
 ## What it is
 
@@ -66,7 +66,7 @@ Quick capture has to work while you are in another app. The CLI therefore routes
 | Route | Actions | How |
 | --- | --- | --- |
 | **A — headless** | Quick Note, Quick Task, new event in a dossier, checks, anything with `--note <path>` | Writes the file directly and atomically. Obsidian may be in the background or closed. |
-| **B — active note** | Add Bubble, Note to Bubbles, task actions on the open note | Hands the action to the plugin through `obsidian://bubble-vault?action=…`, opened in the background, so the cursor and undo history stay intact. |
+| **B — active note** | Add Bubble, Note to Bubbles, task actions on the open note | Hands the action to the plugin through `obsidian://bubble-vault?do=…`, opened in the background, so the cursor and undo history stay intact. |
 
 Any launcher that can run a shell command (Raycast, Alfred, Shortcuts, a hotkey daemon) can drive Bubble Vault.
 
@@ -140,13 +140,45 @@ echo "Renew passport" | ./target/release/bvault capture task --vault ~/Notes --s
 
 Both write atomically and never outside the vault, also not through a symbolic link. `bubble` also refuses when the note changed while it was planning. Add `--dry-run` to print the result instead. Without `--at` they read the local clock on macOS and Linux; on Windows, pass `--at` for now.
 
+## Build the plugin
+
+The plugin is not in the Community plugins list yet. To try it, you need Rust 1.89+, the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` 0.2.130 and Node 22.18+.
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130
+cd plugin
+npm install
+npm run build          # Rust core to WebAssembly, type check, bundle main.js
+npm test               # diff helper and the WebAssembly bindings
+npm run install:vault -- ~/Notes
+```
+
+Then enable **Bubble Vault** under Settings → Community plugins. The sidebar opens from the ribbon icon or the command **Bubble Vault: Open sidebar**.
+
+| Action | What it does |
+| --- | --- |
+| **Add Bubble** | Appends a bubble to the Activity of the open note, with a day header when the day is new. |
+| **Note to Bubbles** | Moves the loose paragraphs below the title, or the selected ones, into bubbles. A list stays one bubble. Headings, callouts, code, tables, comments and embeds stay where they are. |
+| **Quick Note / Quick Task** | Creates a new event package in the inbox and opens it. |
+
+Launchers reach the open note through the CLI, which opens the link in the background:
+
+```bash
+bvault open bubble.add --vault ~/Notes --text "Keys at reception."
+bvault open note.to-bubbles --vault ~/Notes --note dossiers/new-office/new-office.md
+bvault open capture.task --vault ~/Notes --print   # only print the obsidian:// link
+```
+
+The link is `obsidian://bubble-vault?vault=<name>&do=<action>&file=<path>&text=<text>`. Any app on your computer can open such a link, so the plugin only accepts these four actions: they append bubbles or create inbox notes and never delete anything.
+
 ## Roadmap
 
 | Milestone | Delivers |
 | --- | --- |
 | **M0 foundation** | design, profile defaults, event package naming, bubble insertion, `empty-folder`, the first `bvault` commands |
-| **M1 CLI capture** ← you are here | `bvault capture note/task`, launcher examples |
-| **M2 plugin shell** | WASM build, sidebar, commands, URI bridge, Add Bubble and Note to Bubbles in the editor, `styles.css` |
+| **M1 CLI capture** | `bvault capture note/task`, launcher examples |
+| **M2 plugin shell** ← you are here | WASM build, sidebar, commands, URI bridge, Add Bubble and Note to Bubbles in the editor, `styles.css` |
 | **M3 checker** | all rules, checker view, quick fixes with preview |
 | **M4 tasks** | Task from Note, status, plan, today, deadline, move |
 | **M5 release** | settings UI, docs and screenshots, Obsidian Community submission |

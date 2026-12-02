@@ -1,0 +1,24 @@
+{
+	"name": "obsidian-bubble-vault",
+	"version": "0.0.1",
+	"private": true,
+	"description": "Obsidian plugin for Bubble Vault: dossiers, event packages and Activity bubbles.",
+	"license": "MIT",
+	"type": "module",
+	"scripts": {
+		"build:wasm": "node scripts/build-wasm.mjs",
+		"build": "node scripts/build-wasm.mjs && tsc --noEmit && node scripts/build.mjs",
+		"install:vault": "node scripts/install.mjs",
+		"pretest": "npm run build:wasm",
+		"test": "node --test test/*.test.ts"
+	},
+	"devDependencies": {
+		"@types/node": "^22.10.0",
+		"esbuild": "^0.28.2",
+		"obsidian": "^1.14.4",
+		"typescript": "^5.7.2"
+	},
+	"engines": {
+		"node": ">=22.18.0"
+	}
+}

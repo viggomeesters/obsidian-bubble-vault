@@ -123,17 +123,17 @@ Actions fall into two groups, and the CLI routes them differently.
 
 **Route A — headless.** `capture.note`, `capture.task`, `dossier.new-event --dossier <path>`, `check.*` and any action called with an explicit `--note <path>`. The CLI plans the write in the core, then applies it to disk atomically (temporary file plus rename, with the expected previous content checked). Obsidian may be in the background or closed; it picks the file up through its own file watcher. This is the route for hotkeys that must work while you are in another app.
 
-**Route B — active note.** `bubble.add`, `note.to-bubbles`, `task.*` without `--note`, `note.move`. These depend on what is open and selected in Obsidian. The CLI hands the action to the plugin through the URI `obsidian://bubble-vault?action=<id>&...`, opened in the background (`open -g` on macOS), so Obsidian does not steal focus. The plugin runs the action inside the editor: the cursor stays put, undo works and nothing races the editor's own save. If Obsidian is not running, the CLI stops with a clear message and suggests `--note <path>`.
+**Route B — active note.** `bubble.add`, `note.to-bubbles`, `task.*` without `--note`, `note.move`. These depend on what is open and selected in Obsidian. The CLI hands the action to the plugin through the URI `obsidian://bubble-vault?do=<id>&...`, opened in the background (`open -g` on macOS), so Obsidian does not steal focus. The plugin runs the action inside the editor: the cursor stays put, undo works and nothing races the editor's own save. If Obsidian is not running, macOS starts it in the background and the plugin runs the action once loaded; `--note <path>` names the note explicitly. The parameter is `do`, not `action`: Obsidian fills `action` with the handler name itself.
 
 ```text
  launcher hotkey ──► bvault <action> ──┬─ Route A ─► core plans WriteSet ─► atomic write to disk
                                        │
-                                       └─ Route B ─► obsidian://bubble-vault?action=… (background)
+                                       └─ Route B ─► obsidian://bubble-vault?do=… (background)
                                                         └─► plugin ─► core (WASM) plans ─► editor applies
  sidebar / command palette ──────────────────────────────► plugin ─► core (WASM) plans ─► editor/vault applies
 ```
 
-The open question for the M2 spike is whether `open -g` keeps Obsidian in the background on every macOS version we support. The fallback is an `x-callback` round trip through Shortcuts.
+M2 confirmed that `open -g` keeps Obsidian in the background on macOS. `bvault open <action>` builds the link (`--print` shows it without opening). When the note is open in a source or live-preview editor, the plugin applies the change there as one minimal edit; otherwise it rewrites the file through `vault.process`. The fallback for other platforms is the system URL opener (`xdg-open`, `explorer.exe`).
 
 ## 6. Rules and quick fixes
 
@@ -156,9 +156,10 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 ```text
 crates/bubble-vault-core   pure Rust: profile, rules, planners. Snapshot in, Findings/WriteSet out. No I/O.
 crates/bvault              CLI: file-system adapter, atomic apply, Route A and Route B dispatch.
-crates/bubble-vault-wasm   (M2) wasm-bindgen wrapper around the core for the plugin.
-plugin/                    (M2) TypeScript Obsidian plugin: sidebar view, commands, URI handler,
-                           checker view, editor adapter, settings, styles.css.
+crates/bubble-vault-wasm   wasm-bindgen wrapper around the core for the plugin.
+plugin/                    TypeScript Obsidian plugin: sidebar view, commands, URI handler,
+                           editor adapter and styles.css (M2); checker view and settings follow.
+                           The WebAssembly is inlined into main.js, so the plugin is three files.
 ```
 
 **WriteSet.** Every change is planned as a list of `Create`, `Replace { before, after }`, `Rename` and `DeleteEmptyFolder`. The applier checks `before` against the current content and refuses on drift. The same plan can be shown as a preview, applied by the CLI or applied by the plugin. Replaying an applied `Replace` is a no-op: when the file already holds `after`, the applier reports success instead of writing twice.

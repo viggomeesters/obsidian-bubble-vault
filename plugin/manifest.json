@@ -1,0 +1,10 @@
+{
+  "id": "bubble-vault",
+  "name": "Bubble Vault",
+  "version": "0.0.1",
+  "minAppVersion": "1.5.0",
+  "description": "Dossiers, event packages and Activity bubbles, with actions and a checker for your vault conventions.",
+  "author": "viggomeesters",
+  "authorUrl": "https://github.com/viggomeesters",
+  "isDesktopOnly": false
+}

@@ -11,6 +11,7 @@ use bubble_vault_core::date::{Date, DateTime};
 use bubble_vault_core::event::package_note_path;
 use bubble_vault_core::profile::PROFILE_PATH;
 use bubble_vault_core::rules::{Entry, EntryKind, empty_folder};
+use bubble_vault_core::uri;
 use bubble_vault_core::{Change, Profile};
 
 const USAGE: &str = "\
@@ -25,11 +26,15 @@ USAGE:
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--source <label>] [--dry-run]
   bvault capture note|task --vault <dir> (--text <text> | --stdin)
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run]
+  bvault open <action> --vault <dir> [--note <path>] [--text <text>] [--print]
+                actions: bubble.add, note.to-bubbles, capture.note, capture.task, open
 
 Paths given to --note and --parent are relative to the vault root.
 capture prints the vault-relative path of the new note.
 Without --at, bubbles use the local time from the system clock
 (macOS and Linux; on Windows --at is required for now).
+open hands the action to the Obsidian plugin in the background (Route B);
+--print only prints the obsidian:// link.
 Use --text=<value> for text that starts with --.";
 
 fn main() -> ExitCode {
@@ -78,6 +83,7 @@ fn run(args: &[String]) -> Result<(), String> {
         ["bubble"] => bubble(&flags),
         ["capture", "note"] => capture(&flags, Kind::Note),
         ["capture", "task"] => capture(&flags, Kind::Task),
+        ["open", action] => open(&flags, action),
         [] | ["help"] => {
             println!("{USAGE}");
             Ok(())
@@ -89,7 +95,7 @@ fn run(args: &[String]) -> Result<(), String> {
 struct Flags(Vec<(String, Option<String>)>);
 
 impl Flags {
-    const SWITCHES: [&'static str; 2] = ["dry-run", "stdin"];
+    const SWITCHES: [&'static str; 3] = ["dry-run", "print", "stdin"];
 
     fn parse(args: &[String]) -> Result<Self, String> {
         let mut out = Vec::new();
@@ -409,6 +415,61 @@ fn apply_replace(path: &Path, change: &Change) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
         e.to_string()
     })
+}
+
+/// Route B: hand an action to the plugin through an `obsidian://` link,
+/// opened in the background so Obsidian does not take focus.
+fn open(flags: &Flags, action: &str) -> Result<(), String> {
+    let vault = flags.required("vault")?;
+    let root = fs::canonicalize(vault).map_err(|e| format!("{vault}: {e}"))?;
+    let name = root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("{vault}: no vault folder name"))?;
+    let note = flags.get("note").unwrap_or("");
+    if !note.is_empty() {
+        inside(&root, note)?;
+    }
+    let text = flags.get("text").unwrap_or("");
+    if action == "bubble.add" && text.trim().is_empty() {
+        return Err("bubble.add needs --text".into());
+    }
+    let uri = uri::build(name, action, &[("file", note), ("text", text)])?;
+    if flags.has("print") {
+        println!("{uri}");
+        return Ok(());
+    }
+    launch(&uri)
+}
+
+#[cfg(target_os = "macos")]
+fn launch(uri: &str) -> Result<(), String> {
+    run_launcher("open", &["-g", uri])
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn launch(uri: &str) -> Result<(), String> {
+    run_launcher("xdg-open", &[uri])
+}
+
+#[cfg(windows)]
+fn launch(uri: &str) -> Result<(), String> {
+    run_launcher("explorer.exe", &[uri])
+}
+
+fn run_launcher(program: &str, args: &[&str]) -> Result<(), String> {
+    let status = std::process::Command::new(program)
+        .args(args)
+        .status()
+        .map_err(|e| format!("could not start {program}: {e}"))?;
+    // explorer.exe reports 1 even when it opened the link.
+    if status.success() || cfg!(windows) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{program} could not open the link; is Obsidian installed?"
+        ))
+    }
 }
 
 /// Local wall-clock time. The core stays clock-free; the CLI asks the OS.
