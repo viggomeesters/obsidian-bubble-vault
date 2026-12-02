@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::checker::{snapshot, today, with_link_updates};
 use crate::report::{PROMPT_SCHEMA, RAW_SCHEMA, RESOLVE_SCHEMA, change_summary, finding_json};
 use crate::writes::{new_findings, print_findings};
-use crate::{Exit, Flags, load, now};
+use crate::{Exit, Flags, load};
 
 /// Every note with its text, also those in ignored folders, so ids stay
 /// unique across the whole vault. Hidden folders are not read.
@@ -98,10 +98,7 @@ pub(crate) fn package(flags: &Flags, file: &str, purpose: Purpose) -> Result<Exi
         Purpose::Task => flags.required("project")?,
         Purpose::Adopt => flags.required("into")?,
     };
-    let at = match flags.get("at") {
-        Some(text) => bubble_vault_core::date::DateTime::parse(text).map_err(|e| e.to_string())?,
-        None => now()?,
-    };
+    let at = crate::clock::at(flags, &profile)?;
     let day = today(flags)?;
     let snap = snapshot(&root, &profile, day)?;
     let notes = all_notes(&root, &snap);

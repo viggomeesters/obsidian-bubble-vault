@@ -528,6 +528,25 @@ mod tests {
     }
 
     #[test]
+    fn provenance_bubbles_pass_the_checks() {
+        use crate::activity::{Bubble, Provenance, Speaker, add_bubble_with};
+        let bubble = Bubble {
+            at: crate::date::DateTime::parse("2026-12-02T00:00").unwrap(),
+            speaker: Speaker::Human,
+            author: "A",
+            source: "Mail",
+            text: "From a mail without a date.",
+        };
+        let provenance = Provenance {
+            time_unknown: true,
+            invocation: Some("mail-42"),
+        };
+        let note = add_bubble_with(&Profile::default(), "# N\n", &bubble, &provenance).unwrap();
+        assert!(note.contains("> *— · A · Mail*"));
+        assert!(run(&[("n.md", &note)], &[]).is_empty());
+    }
+
+    #[test]
     fn one_finding_per_line() {
         let note = "## Activity\n\n> [!activity-message|human] A\n> no day, no footer\n";
         let found = run(&[("n.md", note)], &[]);

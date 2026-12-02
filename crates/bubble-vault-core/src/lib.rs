@@ -27,6 +27,7 @@ pub mod to_bubbles;
 pub mod uri;
 pub mod version;
 pub mod writeset;
+pub mod zone;
 
 pub use profile::Profile;
 pub use writeset::{Change, WriteSet};

@@ -17,13 +17,10 @@ use bubble_vault_core::task::{self, DateField, FromNote};
 use crate::checker::{apply, describe, snapshot, today, with_link_updates};
 use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 
-use crate::{Exit, Flags, handoff, load, now, report, writes};
+use crate::{Exit, Flags, handoff, load, report, writes};
 
-fn at(flags: &Flags) -> Result<DateTime, String> {
-    match flags.get("at") {
-        Some(text) => DateTime::parse(text).map_err(|e| e.to_string()),
-        None => now(),
-    }
+fn at(flags: &Flags, profile: &bubble_vault_core::Profile) -> Result<DateTime, String> {
+    crate::clock::at(flags, profile)
 }
 
 /// Read a note, change it, and write it back (or print it with --dry-run).
@@ -82,7 +79,7 @@ pub(crate) fn status(flags: &Flags, state: &str) -> Result<(), String> {
         );
     };
     let (_, profile, _) = load(flags)?;
-    let at = at(flags)?;
+    let at = at(flags, &profile)?;
     let author = flags.get("author").unwrap_or(&profile.author).to_string();
     edit(
         flags,
@@ -170,7 +167,7 @@ pub(crate) fn from_note(flags: &Flags) -> Result<(), String> {
             source,
             from: from.min(to) - 1,
             to: from.max(to) - 1,
-            at: at(flags)?,
+            at: at(flags, &profile)?,
             author: &author,
             files: &files,
             base: root.to_str(),
@@ -285,7 +282,7 @@ fn move_to_owner(
         text,
         owner,
         action: OwnerAction::Move,
-        at: at(flags)?,
+        at: at(flags, profile)?,
         base: root.to_str(),
         old_category: None,
         new_category: None,

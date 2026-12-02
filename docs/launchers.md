@@ -89,6 +89,15 @@ Several text arguments are joined with spaces, so an unquoted `quick-capture.sh 
 
 `--open` hands the new note to Obsidian with `open -g obsidian://open?…`, so Obsidian shows it without stealing focus.
 
+## Times from another source
+
+A launcher that forwards a message from elsewhere (a mail, a chat export) can pass the source's own time with `--at`, with `Z` or an offset; the bubble shows it in the profile's `[activity] timezone`. Without a known time, pass `--at unknown` or just the date, and the footer shows `—`. Add `--invocation <id>` with a stable id from the source when the launcher may run twice:
+
+```sh
+bvault bubble --vault "$VAULT" --note inbox/log.md --text "Delivery confirmed" \
+  --at 2026-12-02T08:15Z --invocation mail-4711 --source Mail
+```
+
 ## Windows
 
 `bvault` builds on Windows, but it cannot read the local clock there yet. Pass the time yourself, for example from PowerShell:

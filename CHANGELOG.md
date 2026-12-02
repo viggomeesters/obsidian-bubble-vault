@@ -9,6 +9,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Profile key `layout.finder` (`absolute` | `relative-check` | `off`, default `absolute`). With `relative-check`, the `shortcuts` rule compares only the folder inside the vault, so a vault synced between hosts with different vault folders keeps each host's Finder button instead of rewriting it back and forth; a wrong folder, a `..` segment or a path outside the vault is still reported and fixed with this host's vault folder. `off` writes and checks no Finder buttons. Older `bvault` versions reject a profile that sets this key.
 - `bvault move`, `package` and `adopt` also update Markdown links to notes and attachments (`[x](a/b.md)`, `![x](<a b.png>)`, `%20`-encoded paths), keeping their form: relative to the note, from the vault root or by name. A note that moves gets its own relative links rewritten. External URLs and `#heading` links stay as they are. Core: `markdown_links`.
 - Rule `link-style` also reports Markdown links that point to no file or folder (one finding per note, no fix). Paths into hidden folders are not reported.
+- Bubble provenance: `bvault bubble --at` takes a time with `Z` or an offset and converts it to the new profile key `[activity] timezone` (`""` = local time, `UTC`, `±HH:MM` or a POSIX TZ rule); the day header and footer time come from the same zone, also across midnight. `--at unknown` or a bare date writes `—` as the footer time instead of inventing one. `--invocation <id>` makes a repeat safe: the same id with the same content adds no second bubble, other content is refused. Core: `zone`, `activity::add_bubble_with`, `Provenance`. See `docs/design.md`.
+
+### Changed
+
+- Other commands with `--at` (`capture`, `task`, `assign`, `raw`, `move`) and the WASM API also accept an offset and convert it to the profile's zone; they refuse `unknown`. The plugin now passes its local time with an offset. Existing footers are not rewritten.
 
 ## [2.0.0] - 2026-12-02
 
