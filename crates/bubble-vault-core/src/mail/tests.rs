@@ -566,6 +566,10 @@ fn markdown_attachments_are_kept_as_text_files() {
 
 #[test]
 fn safe_names_drop_risky_characters() {
+    // Four-byte stems with multibyte characters must not panic the reserved-name check.
+    assert_eq!(safe_name("éé.txt", "x"), "éé.txt");
+    assert_eq!(safe_name("a€.pdf", "x"), "a€.pdf");
+    assert_eq!(safe_name("utÒ", "x"), "utÒ");
     assert_eq!(safe_name("a[1]#x^y|z.pdf", "f"), "a_1__x_y_z.pdf");
     assert_eq!(safe_name("invoice\u{202E}fdp.exe", "f"), "invoicefdp.exe");
     assert_eq!(safe_name("a\u{200B}b.txt", "f"), "ab.txt");
