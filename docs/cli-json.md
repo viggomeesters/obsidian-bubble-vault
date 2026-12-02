@@ -146,7 +146,7 @@ With `--json` these print one object as well:
 | `bubble`, `capture`, `task …` with `--note`, `move` with `--note` | `bubble-vault.result.v1` | `applied`, `dry_run`, `path` (the note), `changes` (full write set) |
 | `event path` | `bubble-vault.path.v1` | `path` |
 | `profile check` | `bubble-vault.profile.v1` | `ok`, `source`, `version`, `locale` |
-| `version` | `bubble-vault.version.v1` | `version` |
+| `version` | `bubble-vault.version.v1` | `version`, `commit`, `profile_version`, `schemas` |
 
 `changes` in `fix` and `apply` list each change without its content (`op` and its paths). `task` and `move` without `--note`, and `open`, hand the action to Obsidian and print no JSON.
 

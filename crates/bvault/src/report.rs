@@ -16,6 +16,24 @@ pub(crate) const FIX_SCHEMA: &str = "bubble-vault.fix.v1";
 pub(crate) const NOTE_FIX_SCHEMA: &str = "bubble-vault.note-fix.v1";
 pub(crate) const RESULT_SCHEMA: &str = "bubble-vault.result.v1";
 pub(crate) const ERROR_SCHEMA: &str = "bubble-vault.error.v1";
+pub(crate) const VERSION_SCHEMA: &str = "bubble-vault.version.v1";
+pub(crate) const PROFILE_SCHEMA: &str = "bubble-vault.profile.v1";
+pub(crate) const PATH_SCHEMA: &str = "bubble-vault.path.v1";
+
+/// Every schema this `bvault` reads or prints, for `version --json`.
+pub(crate) const SCHEMAS: [&str; 11] = [
+    bubble_vault_core::writeset::WRITE_SET_SCHEMA,
+    CHECK_SCHEMA,
+    WRITE_CHECK_SCHEMA,
+    APPLY_SCHEMA,
+    FIX_SCHEMA,
+    NOTE_FIX_SCHEMA,
+    RESULT_SCHEMA,
+    ERROR_SCHEMA,
+    VERSION_SCHEMA,
+    PROFILE_SCHEMA,
+    PATH_SCHEMA,
+];
 
 /// `error` for a rule the profile enforces (`fix` mode), `warning` for one
 /// it only reports.

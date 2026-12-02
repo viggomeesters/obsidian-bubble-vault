@@ -215,6 +215,12 @@ fn fix_and_version_print_json() {
     let out = bvault(&v, &["version", "--json"]);
     let version: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(version["version"], env!("CARGO_PKG_VERSION"));
+    assert!(version["commit"].as_str().is_some_and(|c| !c.is_empty()));
+    assert_eq!(version["profile_version"], 1);
+    let schemas = version["schemas"].as_array().unwrap();
+    for schema in ["bubble-vault.check.v1", "bubble-vault.write-set.v1"] {
+        assert!(schemas.iter().any(|s| s == schema), "{schema}");
+    }
     fs::remove_dir_all(&v).unwrap();
 }
 

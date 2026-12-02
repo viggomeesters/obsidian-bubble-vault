@@ -11,15 +11,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `bvault check --paths <path>…` and `--folder <dir>`: check part of the vault; other findings do not count.
 - `bvault fix --stdin --path <note>`: clean a note's text from stdin with every fix that only changes that note, and print it (or `bubble-vault.note-fix.v1` JSON); nothing is written.
 - Profile key `engine` (for example `">=1.1, <2"`): the engine versions a vault expects. Another version refuses the profile (exit 2) instead of checking with different rules. `bvault version --require <range>` does the same check for scripts.
+- `scripts/release-bvault.sh`: builds the `bvault` binary for macOS arm64 as `dist/bvault-<version>-<target>` with a `.sha256` file to pin; `bvault version --json` now also prints the `commit`, `profile_version` and `schemas`. See `RELEASING.md`.
 - `--json` for `fix`, `version`, `profile check`, `event path`, `bubble`, `capture`, `task` and `move`; with `--json` an error is printed as JSON too.
 
 ### Changed
 
 - `bvault` exit codes: 0 clean, 1 findings (`check` now exits with 1 when it finds something), 2 error (was 1).
 - `bvault check --json` prints a versioned object (`bubble-vault.check.v1`) with `checked`, `errors`, `warnings` and `findings` (now with `severity` and `target`) instead of a bare list. See `docs/cli-json.md`.
-
-### Changed
-
 - Input dialogs: Enter saves and Shift+Enter starts a new line (Cmd/Ctrl+Enter still saves; Enter during IME composition does not). Enter confirms "Fix all".
 - Sidebar: the **Fix** button is always clickable. A click checks the note afresh, applies every fix and moves loose text into bubbles, or says "Nothing to fix.". Loose text that Note to Bubbles can move shows as a check and counts in `Fix (n)`; "In order" appears only when that is done too.
 - Sidebar: the checks of the open note fold away under **Details (n)** below the Fix button, one line each, with the Fix per check as an icon on hover. The folded or unfolded state stays between notes.

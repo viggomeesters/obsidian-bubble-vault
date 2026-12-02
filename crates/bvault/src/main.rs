@@ -122,8 +122,11 @@ fn run(args: &[String]) -> Result<Exit, String> {
             }
             if flags.has("json") {
                 let out = serde_json::json!({
-                    "schema": "bubble-vault.version.v1",
+                    "schema": report::VERSION_SCHEMA,
                     "version": env!("CARGO_PKG_VERSION"),
+                    "commit": env!("BVAULT_COMMIT"),
+                    "profile_version": bubble_vault_core::profile::PROFILE_VERSION,
+                    "schemas": report::SCHEMAS,
                 });
                 println!("{out}");
             } else {
@@ -135,7 +138,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
             let (_, profile, source) = load(&flags)?;
             if flags.has("json") {
                 let out = serde_json::json!({
-                    "schema": "bubble-vault.profile.v1",
+                    "schema": report::PROFILE_SCHEMA,
                     "ok": true,
                     "source": source,
                     "version": profile.version,
@@ -161,7 +164,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
             )
             .map_err(|e| e.to_string())?;
             if flags.has("json") {
-                let out = serde_json::json!({"schema": "bubble-vault.path.v1", "path": path});
+                let out = serde_json::json!({"schema": report::PATH_SCHEMA, "path": path});
                 println!("{out}");
             } else {
                 println!("{path}");
