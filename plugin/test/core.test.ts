@@ -42,6 +42,15 @@ test("plan capture avoids taken folders", () => {
   assert.match(plan.content, /status: "🔴 to-do"/);
   assert.match(plan.content, /cssclasses: \[vault-navigation, .*vault-event-compact\]\n/);
   assert.match(plan.content, /> - \[Finder\]\(file:\/\/\/v\/inbox\/20261202-call-the-bank-2\)\n/);
+  assert.match(plan.content, /> Status: 🔴 to-do\n>\n> \*14:05 · Me · Task status\*\n$/);
+  // From a wiki: the capture goes in that wiki.
+  assert.equal(wasm.captureOwner("", "dossiers/house/house.md"), "dossiers/house/house.md");
+  assert.equal(wasm.captureOwner("", "dossiers/dossiers.md"), undefined);
+  const owned = JSON.parse(
+    wasm.planCapture("", true, "Call", "2026-12-02T14:05", [], "/v", "dossiers/house/house.md", "dossier"),
+  );
+  assert.equal(owned.path, "dossiers/house/20261202-call/20261202-call.md");
+  assert.match(owned.content, /category: "dossier-task"\n/);
 });
 
 test("check finds rule violations with planned fixes", () => {
@@ -86,11 +95,12 @@ test("task status, dates, from note and move", () => {
   const source = "# Call\n\n- [ ] Send the quote\n";
   const made = JSON.parse(
     wasm.taskFromNote("", "inbox/20261201-call/20261201-call.md", source, 2, 2, "2026-12-02T11:00",
-      ["inbox/20261201-call/20261201-call.md"], ["inbox/20261202-send-the-quote"]),
+      ["inbox/20261201-call/20261201-call.md"], ["inbox/20261202-quote"], undefined, "Quote"),
   );
-  assert.equal(made.path, "inbox/20261202-send-the-quote-2/20261202-send-the-quote-2.md");
+  assert.equal(made.path, "inbox/20261202-quote-2/20261202-quote-2.md");
   assert.equal(made.before, source);
-  assert.match(made.after, /Task created: \[\[20261202-send-the-quote-2\]\]/);
+  assert.equal(made.after, "# Call\n\n- [[20261202-quote-2]]\n");
+  assert.equal(wasm.taskTitle(source, 2, 2), "Send the quote");
 
   const moved = JSON.parse(
     wasm.planMove("", "inbox/20261201-call/20261201-call.md", "dossiers",

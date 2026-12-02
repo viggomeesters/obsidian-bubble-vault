@@ -167,6 +167,8 @@ pub(crate) fn from_note(flags: &Flags) -> Result<(), String> {
             author: &author,
             files: &files,
             base: root.to_str(),
+            title: flags.get("title"),
+            owner: None,
         },
         |path| fs::symlink_metadata(root.join(path)).is_ok(),
     )

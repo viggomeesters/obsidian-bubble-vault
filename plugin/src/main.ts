@@ -461,13 +461,17 @@ export default class BubbleVaultPlugin extends Plugin {
 		const profile = await this.profile();
 		if (!profile) return;
 		try {
+			// From a wiki (or an event in one) the capture goes in that wiki.
+			const from = this.app.workspace.getActiveFile()?.path;
 			const plan = core.planCapture(
 				profile.toml,
 				task,
 				body,
 				stamp(new Date()),
-				this.inboxFolders(profile),
+				this.vaultPaths(),
 				vaultBase(this.app),
+				from,
+				this.ownerCategory(profile.toml, from),
 			);
 			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
 			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
@@ -572,16 +576,27 @@ export default class BubbleVaultPlugin extends Plugin {
 		const profile = await this.profile();
 		if (!profile) return;
 		try {
+			const source = editor.getValue();
+			const title = await askText(
+				this.app,
+				"Task from selection",
+				"Task name",
+				false,
+				core.taskTitle(source, lines),
+			);
+			if (!title?.trim()) return;
 			const paths = this.vaultPaths();
 			const plan = core.taskFromNote(
 				profile.toml,
 				target.file.path,
-				editor.getValue(),
+				source,
 				lines,
 				stamp(new Date()),
 				this.app.vault.getFiles().map((f) => f.path),
 				paths,
 				vaultBase(this.app),
+				title.trim(),
+				this.ownerCategory(profile.toml, target.file.path),
 			);
 			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
 			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
@@ -590,7 +605,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			const file = await this.app.vault.create(plan.path, plan.content);
 			const done = await this.rewrite(target, (note) => {
 				if (note !== plan.before)
-					throw new Error(`the note changed; task ${file.basename} has no bubble here`);
+					throw new Error(`the note changed; task ${file.basename} has no link here`);
 				return plan.after;
 			});
 			if (done) new Notice(`Task created: ${file.basename}`);
@@ -764,16 +779,17 @@ export default class BubbleVaultPlugin extends Plugin {
 			.filter((p) => p !== "/");
 	}
 
-	/** Folders that already exist in the inbox, as vault paths. */
-	inboxFolders(profile: Profile): string[] {
-		const inbox = this.app.vault.getAbstractFileByPath(
-			normalizePath(profile.info.inbox),
-		);
-		if (!(inbox instanceof TFolder)) return [];
-		return inbox.children
-			.filter((c) => c instanceof TFolder)
-			.map((c) => c.path);
+	/** The `category` of the wiki a capture made from `from` goes in. */
+	ownerCategory(toml: string, from: string | undefined): string | undefined {
+		const owner = from ? core.captureOwner(toml, from) : null;
+		const file = owner ? this.app.vault.getAbstractFileByPath(owner) : null;
+		const value: unknown =
+			file instanceof TFile
+				? this.app.metadataCache.getFileCache(file)?.frontmatter?.category
+				: undefined;
+		return typeof value === "string" ? value : undefined;
 	}
+
 }
 
 function fail(error: unknown, duration = 8000): void {
@@ -1137,9 +1153,10 @@ function askText(
 	title: string,
 	placeholder: string,
 	allowEmpty = false,
+	initial = "",
 ): Promise<string | null> {
 	return new Promise((resolve) =>
-		new TextModal(app, title, placeholder, resolve, allowEmpty).open(),
+		new TextModal(app, title, placeholder, resolve, allowEmpty, initial).open(),
 	);
 }
 
@@ -1153,6 +1170,7 @@ class TextModal extends Modal {
 		private readonly placeholder: string,
 		private readonly resolve: (value: string | null) => void,
 		private readonly allowEmpty = false,
+		private readonly initial = "",
 	) {
 		super(app);
 	}
@@ -1164,6 +1182,8 @@ class TextModal extends Modal {
 			cls: "bv-input",
 			attr: { placeholder: this.placeholder, rows: "5" },
 		});
+		area.value = this.initial;
+		this.value = this.initial;
 		area.addEventListener("input", () => (this.value = area.value));
 		area.addEventListener(
 			"keydown",
@@ -1178,7 +1198,10 @@ class TextModal extends Modal {
 					.setCta()
 					.onClick(() => this.submit()),
 			);
-		window.setTimeout(() => area.focus(), 0);
+		window.setTimeout(() => {
+			area.focus();
+			area.select();
+		}, 0);
 	}
 
 	private submit(): void {

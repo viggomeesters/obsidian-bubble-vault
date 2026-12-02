@@ -147,8 +147,10 @@ export const core = {
     at: string,
     taken: string[],
     base?: string,
+    from?: string,
+    owner?: string,
   ): { path: string; content: string } {
-    return JSON.parse(init().planCapture(toml, task, text, at, taken, base)) as {
+    return JSON.parse(init().planCapture(toml, task, text, at, taken, base, from, owner)) as {
       path: string;
       content: string;
     };
@@ -179,10 +181,22 @@ export const core = {
     files: string[],
     taken: string[],
     base?: string,
+    title?: string,
+    owner?: string,
   ): TaskFromNote {
     return JSON.parse(
-      init().taskFromNote(toml, sourcePath, source, lines[0], lines[1], at, files, taken, base),
+      init().taskFromNote(
+        toml, sourcePath, source, lines[0], lines[1], at, files, taken, base, title, owner,
+      ),
     ) as TaskFromNote;
+  },
+  /** The title Task from Note proposes for the selected lines. */
+  taskTitle(source: string, lines: [number, number]): string {
+    return init().taskTitle(source, lines[0], lines[1]);
+  },
+  /** The wiki note a capture from `from` goes in; null for the inbox. */
+  captureOwner(toml: string, from: string): string | null {
+    return init().captureOwner(toml, from) ?? null;
   },
   planMove(toml: string, note: string, to: string, paths: string[]): { from: string; to: string } {
     return JSON.parse(init().planMove(toml, note, to, paths)) as { from: string; to: string };

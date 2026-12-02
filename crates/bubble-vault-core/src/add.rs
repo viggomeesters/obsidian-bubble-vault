@@ -92,6 +92,8 @@ pub fn plan(
                 at,
                 author: &profile.author,
                 base,
+                title: None,
+                owner: None,
             };
             capture::plan_in(
                 profile,

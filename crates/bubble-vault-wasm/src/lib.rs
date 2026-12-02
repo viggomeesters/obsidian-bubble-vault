@@ -122,8 +122,11 @@ pub fn note_to_bubbles(
 }
 
 /// `{ "path": …, "content": … }` for a Quick Note or Quick Task. `taken`
-/// lists the vault-relative folders that already exist in the inbox.
+/// lists the vault-relative folders that already exist; `from` is the open
+/// note (a capture from a wiki goes in that wiki) and `owner` the category
+/// of that wiki.
 #[wasm_bindgen(js_name = planCapture)]
+#[allow(clippy::too_many_arguments)]
 pub fn plan_capture(
     toml: &str,
     task: bool,
@@ -131,9 +134,11 @@ pub fn plan_capture(
     at_text: &str,
     taken: Vec<String>,
     base: Option<String>,
+    from: Option<String>,
+    owner: Option<String>,
 ) -> Result<String, JsError> {
     let p = profile(toml)?;
-    let change = capture::plan(
+    let change = capture::plan_from(
         &p,
         &Capture {
             kind: if task { Kind::Task } else { Kind::Note },
@@ -141,7 +146,10 @@ pub fn plan_capture(
             at: at(at_text)?,
             author: &p.author,
             base: base.as_deref(),
+            title: None,
+            owner: owner.as_deref(),
         },
+        from.as_deref(),
         |path| taken.iter().any(|t| t == path),
     )
     .map_err(|e| JsError::new(&e.to_string()))?;
@@ -213,8 +221,28 @@ pub fn task_date(
     task::set_or_confirm_date(&p, note, field, date, reason, at(at_text)?, &p.author).map_err(js)
 }
 
+/// The wiki note a capture made while `from` is open goes in, or null for
+/// the inbox.
+#[wasm_bindgen(js_name = captureOwner)]
+pub fn capture_owner(toml: &str, from: &str) -> Result<Option<String>, JsError> {
+    let p = profile(toml)?;
+    Ok(capture::owner(&p, from).map(|folder| {
+        let name = folder.rsplit('/').next().unwrap_or(&folder);
+        format!("{folder}/{name}.md")
+    }))
+}
+
+/// The title Task from Note proposes for the selected lines (zero-based).
+#[wasm_bindgen(js_name = taskTitle)]
+pub fn task_title(note: &str, from: u32, to: u32) -> Result<String, JsError> {
+    let (from, to) = (from.min(to) as usize, from.max(to) as usize);
+    task::suggested_title(note, from, to).map_err(js)
+}
+
 /// `{ path, content, before, after }`: the new task and the source note's
-/// text before and after its bubble. `from`/`to` are zero-based lines.
+/// text before and after the selection became a link to it. `from`/`to`
+/// are zero-based lines; an empty `title` takes the proposed one, `owner`
+/// is the category of the wiki the task goes in.
 #[wasm_bindgen(js_name = taskFromNote)]
 #[allow(clippy::too_many_arguments)]
 pub fn task_from_note(
@@ -227,6 +255,8 @@ pub fn task_from_note(
     files: Vec<String>,
     taken: Vec<String>,
     base: Option<String>,
+    title: Option<String>,
+    owner: Option<String>,
 ) -> Result<String, JsError> {
     let p = profile(toml)?;
     let files: Vec<&str> = files.iter().map(String::as_str).collect();
@@ -242,6 +272,8 @@ pub fn task_from_note(
             author: &p.author,
             files: &files,
             base: base.as_deref(),
+            title: title.as_deref(),
+            owner: owner.as_deref(),
         },
         |path| taken.iter().any(|t| t.eq_ignore_ascii_case(path)),
     )

@@ -4,7 +4,9 @@
 use crate::activity::{ActivityError, Bubble, Speaker, add_bubble};
 use crate::date::DateTime;
 use crate::profile::Profile;
+use crate::rules::layout::{NoteKind, note_kind};
 use crate::slug::slugify;
+use crate::task::STATUS_SOURCE;
 use crate::template;
 use crate::writeset::Change;
 
@@ -38,6 +40,10 @@ pub struct Capture<'a> {
     pub author: &'a str,
     /// The vault's folder on disk, for the Finder button; `None` when unknown.
     pub base: Option<&'a str>,
+    /// The title; `None` takes the first line of the text.
+    pub title: Option<&'a str>,
+    /// The `category` of the wiki the capture goes in, if any.
+    pub owner: Option<&'a str>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -91,6 +97,34 @@ pub fn title(text: &str) -> String {
         .to_string()
 }
 
+/// The wiki folder a capture made while the note `from` is open goes in:
+/// that wiki, or the wiki around an event or loose note; `None` (the inbox)
+/// for anything else.
+pub fn owner(profile: &Profile, from: &str) -> Option<String> {
+    let folder = crate::task::task_parent(from);
+    let (_, name) = crate::rules::split(&folder);
+    let note = format!("{folder}/{name}.md");
+    (!name.is_empty() && note_kind(profile, &note) == Some(NoteKind::Wiki)).then_some(folder)
+}
+
+/// Plan a capture made while the note `from` is open: in its wiki (see
+/// [`owner`]), else in the inbox.
+pub fn plan_from(
+    profile: &Profile,
+    capture: &Capture<'_>,
+    from: Option<&str>,
+    taken: impl Fn(&str) -> bool,
+) -> Result<Change, CaptureError> {
+    let Some(folder) = from.and_then(|f| owner(profile, f)) else {
+        return plan(profile, capture, taken);
+    };
+    let source = match capture.kind {
+        Kind::Note => &profile.capture.note_source,
+        Kind::Task => &profile.capture.task_source,
+    };
+    plan_in(profile, capture, &folder, source, taken)
+}
+
 /// Plan a new capture. `taken` says whether a vault-relative package folder
 /// already exists; a taken name gets a `-2`, `-3`, … suffix.
 pub fn plan(
@@ -123,7 +157,10 @@ pub fn plan_in(
     if text.trim().is_empty() {
         return Err(CaptureError::EmptyText);
     }
-    let title = title(&text);
+    let title = match capture.title {
+        Some(given) if !given.trim().is_empty() => self::title(given),
+        _ => title(&text),
+    };
     let status = match capture.kind {
         Kind::Note => None,
         Kind::Task => Some(task_status(profile)?),
@@ -164,6 +201,7 @@ pub fn plan_in(
             at: capture.at,
             source,
             status,
+            owner: capture.owner,
             extra: &[],
             base: capture.base,
         },
@@ -176,7 +214,18 @@ pub fn plan_in(
         source,
         text: &text,
     };
-    let content = add_bubble(profile, &header, &bubble).map_err(CaptureError::Activity)?;
+    let mut content = add_bubble(profile, &header, &bubble).map_err(CaptureError::Activity)?;
+    // A task shows its status in the Activity too, as the Status button does.
+    if let Some((_, label)) = status {
+        let status = Bubble {
+            at: capture.at,
+            speaker: Speaker::Human,
+            author: capture.author,
+            source: STATUS_SOURCE,
+            text: &format!("Status: {label}"),
+        };
+        content = add_bubble(profile, &content, &status).map_err(CaptureError::Activity)?;
+    }
     Ok(Change::Create {
         path: format!("{}/{name}.md", folder(&name)),
         content,
@@ -226,6 +275,8 @@ mod tests {
             at: at(),
             author: "Alex",
             base: None,
+            title: None,
+            owner: None,
         }
     }
 
@@ -263,6 +314,53 @@ mod tests {
                 assert!(found.is_empty(), "{kind:?} {base:?}: {found:#?}\n{content}");
             }
         }
+    }
+
+    #[test]
+    fn quick_task_shows_its_status_right_after_the_first_bubble() {
+        let p = Profile::default();
+        let (_, note) = create(plan(&p, &capture(Kind::Note, "Call"), |_| false).unwrap());
+        assert!(!note.contains("Task status"), "{note}");
+        assert!(!note.contains("status:"), "{note}");
+        let (_, task) = create(plan(&p, &capture(Kind::Task, "Call"), |_| false).unwrap());
+        assert!(
+            task.ends_with(
+                "> Call\n>\n> *14:05 · Alex · Quick Task*\n\n> [!activity-message|human] Alex\n> Status: 🔴 to-do\n>\n> *14:05 · Alex · Task status*\n"
+            ),
+            "{task}"
+        );
+    }
+
+    #[test]
+    fn capture_from_a_wiki_goes_to_that_wiki() {
+        let p = Profile::default();
+        assert_eq!(
+            owner(&p, "dossiers/house/house.md").as_deref(),
+            Some("dossiers/house")
+        );
+        assert_eq!(
+            owner(&p, "dossiers/house/20261201-x/20261201-x.md").as_deref(),
+            Some("dossiers/house")
+        );
+        assert_eq!(owner(&p, "dossiers/dossiers.md"), None);
+        assert_eq!(owner(&p, "inbox/20261201-x/20261201-x.md"), None);
+        let mut c = capture(Kind::Task, "Call");
+        c.owner = Some("dossier");
+        let (path, content) =
+            create(plan_from(&p, &c, Some("dossiers/house/house.md"), |_| false).unwrap());
+        assert_eq!(path, "dossiers/house/20261202-call/20261202-call.md");
+        assert!(
+            content.contains("category: \"dossier-task\"\n"),
+            "{content}"
+        );
+        assert!(
+            content.contains("> - [[dossiers/house/house|Back]]\n"),
+            "{content}"
+        );
+        let found = crate::rules::findings_for(&p, &[(&path, &content)], None);
+        assert!(found.is_empty(), "{found:#?}\n{content}");
+        let (path, _) = create(plan_from(&p, &c, Some("dossiers/dossiers.md"), |_| false).unwrap());
+        assert!(path.starts_with("inbox/"), "{path}");
     }
 
     #[test]

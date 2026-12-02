@@ -19,6 +19,9 @@ pub struct Event<'a> {
     pub source: &'a str,
     /// The task status field and label.
     pub status: Option<(&'a str, &'a str)>,
+    /// The `category` of the wiki that owns the event, if any: a task then
+    /// gets that template's `task_category`.
+    pub owner: Option<&'a str>,
     /// More frontmatter lines, already rendered (`key: value`).
     pub extra: &'a [String],
     /// The vault's folder on disk, for the Finder button.
@@ -30,7 +33,7 @@ pub struct Event<'a> {
 pub fn event(profile: &Profile, e: &Event<'_>) -> String {
     let t = &profile.templates;
     let category = if e.kind == "task" {
-        &t.task_category
+        task_category(profile, e.owner)
     } else {
         &t.note_category
     };
@@ -59,6 +62,16 @@ pub fn event(profile: &Profile, e: &Event<'_>) -> String {
     ));
     out.push_str(&shortcuts(profile, e.folder, e.base));
     out
+}
+
+/// The `category` of a new task whose owning wiki has category `owner`.
+pub fn task_category<'p>(profile: &'p Profile, owner: Option<&str>) -> &'p str {
+    let t = &profile.templates;
+    owner
+        .and_then(|o| t.wiki.iter().find(|w| w.category == o))
+        .map(|w| w.task_category.as_str())
+        .filter(|c| !c.is_empty())
+        .unwrap_or(&t.task_category)
 }
 
 /// The navigation buttons of a note in `folder`: Back, and Finder when the

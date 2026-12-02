@@ -202,10 +202,10 @@ Then enable **Bubble Vault** under Settings → Community plugins. The sidebar o
 | --- | --- |
 | **Add bubble** | Appends a bubble to the Activity of the open note, with a day header when the day is new. |
 | **Note to bubbles** | Moves the loose paragraphs below the title and those typed inside the Activity section, or the selected ones, into bubbles. A list stays one bubble. Headings, callouts, code, tables, comments and embeds stay where they are. |
-| **Quick note / Quick task** | Creates a new event package in the inbox and opens it. |
+| **Quick note / Quick task** | Creates a new event note in the inbox, or in the wiki that is open, and opens it. A task shows its status as a bubble too. |
 | **Task status** | Changes the status of a task and logs it as a bubble, with an optional reason. |
 | **Plan / Today / Deadline** | Sets or clears the plan date (`work_date`) or deadline (`due`) of a task. |
-| **Task from selection** | Makes a new task of the selected lines, next to the note, with links both ways. |
+| **Task from selection** | Asks for a task name (the selection's first line is proposed), makes a task note next to the note with the selection in its first bubble, and replaces the selection with a link to the task. |
 | **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. |
 
 Launchers reach the open note through the CLI, which opens the link in the background:
@@ -216,7 +216,7 @@ bvault open note.to-bubbles --vault ~/Notes --note dossiers/new-office/new-offic
 bvault open capture.task --vault ~/Notes --print   # only print the obsidian:// link
 bvault task status done --vault ~/Notes --reason "Sent"   # the open note
 bvault task deadline --vault ~/Notes --note inbox/20261202-roof/20261202-roof.md --date 2026-12-09
-bvault task from-note --vault ~/Notes --note dossiers/house/house.md --lines 12-14
+bvault task from-note --vault ~/Notes --note dossiers/house/house.md --lines 12-14 --title "Book the roofer"
 bvault move --vault ~/Notes --note inbox/20261202-roof/20261202-roof.md --to dossiers/house
 bvault task stage inbox/offer.pdf --vault ~/Notes --project dossiers/house --json
 bvault raw adopt ~/Downloads/export.csv --vault ~/Notes --into dossiers/house --source https://example.com/export

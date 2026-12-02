@@ -253,6 +253,10 @@ pub struct WikiTemplate {
     /// to their lists), `locations`, `toc` and `project-meta`.
     #[serde(default)]
     pub blocks: Vec<String>,
+    /// The `category` of a task made in or from a wiki of this category;
+    /// empty for `templates.task_category`.
+    #[serde(default)]
+    pub task_category: String,
 }
 
 impl WikiTemplate {
@@ -263,6 +267,7 @@ impl WikiTemplate {
             folder: folder.into(),
             frontmatter: frontmatter.into(),
             blocks: blocks.iter().map(|b| b.to_string()).collect(),
+            task_category: String::new(),
         }
     }
 }
@@ -310,7 +315,10 @@ impl Default for Templates {
             .map(String::from)
             .to_vec(),
             wiki: vec![
-                WikiTemplate::new("dossier", "collection", "", TOPIC, TOPIC_BLOCKS),
+                WikiTemplate {
+                    task_category: "dossier-task".into(),
+                    ..WikiTemplate::new("dossier", "collection", "", TOPIC, TOPIC_BLOCKS)
+                },
                 WikiTemplate::new("project", "project", "", TOPIC, TOPIC_BLOCKS),
                 WikiTemplate::new(
                     "person",

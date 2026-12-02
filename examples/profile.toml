@@ -96,10 +96,12 @@ wiki_cssclasses = ["folder-note", "vault-navigation", "vault-dashboard", "vault-
 # matches the folder, replaces these lines. `blocks` lists the wiki's blocks
 # in order below the buttons: events and tasks (the wiki's own
 # <name>-events.base and <name>-taken.base, embedded, with buttons to their
-# lists), locations, toc and project-meta.
+# lists), locations, toc and project-meta. `task_category` is the category
+# of a task made in or from such a wiki (default: templates.task_category).
 [[templates.wiki]]
 category = "dossier"
 type = "collection"
+task_category = "dossier-task"
 frontmatter = """
 status: active
 layer: wiki
