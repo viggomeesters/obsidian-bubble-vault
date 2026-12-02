@@ -16,6 +16,7 @@ import {
 } from "obsidian";
 import { type Change, type Finding, type Snapshot, core } from "./core.ts";
 import { minimalEdit, stamp } from "./diff.ts";
+import { isSubmitKey } from "./keys.ts";
 
 export const CHECKER_VIEW = "bubble-vault-checker";
 
@@ -504,18 +505,20 @@ class ConfirmModal extends Modal {
 		for (const f of this.list)
 			for (const change of f.fix ?? [])
 				box.createDiv({ cls: "bv-checker-change", text: describe(change) });
+		const ok = () => {
+			this.settled = true;
+			this.resolve(true);
+			this.close();
+		};
 		new Setting(this.contentEl)
+			.setDesc("Enter to fix")
 			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
-			.addButton((b) =>
-				b
-					.setButtonText("Fix all")
-					.setCta()
-					.onClick(() => {
-						this.settled = true;
-						this.resolve(true);
-						this.close();
-					}),
-			);
+			.addButton((b) => b.setButtonText("Fix all").setCta().onClick(ok));
+		this.scope.register([], "Enter", (event) => {
+			if (!isSubmitKey(event)) return;
+			ok();
+			return false;
+		});
 	}
 
 	onClose(): void {

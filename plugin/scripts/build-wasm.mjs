@@ -13,5 +13,5 @@ run("wasm-bindgen", [
   "--target", "web",
   "--out-dir", join(plugin, "src", "wasm-gen"),
   "--out-name", "core",
-  join(root, "target", "wasm32-unknown-unknown", "wasm", "bubble_vault_wasm.wasm"),
+  join(process.env.CARGO_TARGET_DIR ?? join(root, "target"), "wasm32-unknown-unknown", "wasm", "bubble_vault_wasm.wasm"),
 ]);

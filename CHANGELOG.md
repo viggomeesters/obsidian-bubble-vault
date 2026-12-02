@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Input dialogs: Enter saves and Shift+Enter starts a new line (Cmd/Ctrl+Enter still saves; Enter during IME composition does not). Enter confirms "Fix all".
+
 ## [1.1.0] - 2026-12-02
 
 ### Added

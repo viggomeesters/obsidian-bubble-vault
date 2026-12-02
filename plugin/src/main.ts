@@ -27,6 +27,7 @@ import {
 } from "./checker.ts";
 import { type AddTarget, type Finding, type NoteKind, core, type ProfileInfo } from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
+import { submitOnEnter } from "./keys.ts";
 import { BubbleVaultSettingTab, PROFILE_PATH } from "./settings.ts";
 
 const VIEW_TYPE = "bubble-vault-actions";
@@ -1004,14 +1005,12 @@ class TextModal extends Modal {
 			attr: { placeholder: this.placeholder, rows: "5" },
 		});
 		area.addEventListener("input", () => (this.value = area.value));
-		area.addEventListener("keydown", (event) => {
-			if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-				event.preventDefault();
-				this.submit();
-			}
-		});
+		area.addEventListener(
+			"keydown",
+			submitOnEnter(() => this.submit()),
+		);
 		new Setting(this.contentEl)
-			.setDesc("Cmd/Ctrl + Enter to save")
+			.setDesc("Enter to save · Shift+Enter for a new line")
 			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
 			.addButton((b) =>
 				b
@@ -1109,12 +1108,10 @@ class DateModal extends Modal {
 			attr: { type: "date" },
 		});
 		input.value = this.current ?? stamp(new Date()).slice(0, 10);
-		input.addEventListener("keydown", (event) => {
-			if (event.key === "Enter") {
-				event.preventDefault();
-				this.finish(input.value);
-			}
-		});
+		input.addEventListener(
+			"keydown",
+			submitOnEnter(() => this.finish(input.value)),
+		);
 		const buttons = new Setting(this.contentEl);
 		if (this.current)
 			buttons.addButton((b) => b.setButtonText("Clear").onClick(() => this.finish("")));
