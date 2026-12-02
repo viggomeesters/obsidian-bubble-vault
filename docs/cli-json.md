@@ -212,9 +212,12 @@ With `--json` these print one object as well:
 | `event path` | `bubble-vault.path.v1` | `path` |
 | `task stage`, `raw adopt` | `bubble-vault.package.v1` | `id`, `path` (the package note), `file` (where the source is now), `source`, `applied`, `dry_run`, `changes` (`op` and paths), `findings` (new ones; any refuse the write without `--allow-findings`, exit 1) |
 | `resolve <id>` | `bubble-vault.resolve.v1` | `id`, `path` |
+| `find <question>` | `bubble-vault.find.v1` | `query`, `scope` (`null` = whole vault), `status` (`found` or `no_evidence`), `hits` (`path`, `title`, `heading`, `line`, `quote`, `matched`, `score`), `note` (only with `no_evidence`) |
 | `prompt <note>` | `bubble-vault.prompt.v1` | `note`, `wiki`, `events` (the unprocessed events it covers), `prompt` (the text) |
 | `profile check` | `bubble-vault.profile.v1` | `ok`, `source`, `version`, `locale`, `templates` (`""` = none), `layers` (`raw`, `wiki`; `""` = off) |
 | `version` | `bubble-vault.version.v1` | `version`, `commit`, `profile_version`, `schemas` |
+
+`bvault find "<question>" [--scope <folder>] [--limit <n>]` searches the notes outside ignored, hidden and templates folders by their words, locally: no network, no embeddings and no index. Common words of the profile's `locale` are dropped and the rest are cut to a simple stem, so `gerepareerd` finds `reparatie` and `repaired` finds `repair`; a note word that starts or ends with a question word of four letters or more counts too (`lekkage` finds `daklekkage`). Frontmatter is not searched. A note needs at least half of the question's words; hits are ranked by how many words they hold, then by where (title and path above headings above body lines). `line` is counted from 1 and `quote` is that line without quote marks, so the source can be checked. An empty result has `status: "no_evidence"`: no note matched these words, which does not mean the fact is absent from the vault. Both `found` and `no_evidence` exit with 0. A question about a password, token, API key or other secret is refused (exit 2).
 
 `changes` in `fix` and `apply` list each change without its content (`op` and its paths). `task` and `move` without `--note`, and `open`, hand the action to Obsidian and print no JSON.
 

@@ -18,6 +18,7 @@ mod adopt;
 mod assign;
 mod checker;
 mod clock;
+mod find;
 mod raw;
 mod report;
 mod tasks;
@@ -70,6 +71,7 @@ USAGE:
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--allow-findings] [--json]
   bvault resolve <id> --vault <dir> [--json]
   bvault prompt <note> --vault <dir> [--today <YYYY-MM-DD>] [--json]
+  bvault find <question> --vault <dir> [--scope <folder>] [--limit <n>] [--json]
   bvault open <action> --vault <dir> [--note <path>] [--text <text>] [--print]
                 actions: bubble.add, note.to-bubbles, capture.note, capture.task, open,
                 task.status, task.plan, task.today, task.deadline,
@@ -114,6 +116,12 @@ task stage puts a file in a new package in the project's raw folder
 the vault is moved. raw adopt does the same with an `adopted` date and an
 id from [layers] raw_id_pattern, plus a bubble on the topic note when
 [layers] adopt_bubble is on. resolve prints the note with that id.
+find lists the notes whose words match the question, best first, each with
+its path, line, heading and a quote as source. It searches words locally
+(common words of the profile's locale dropped, simple word forms and
+compounds joined); no network, no embeddings, no index. An empty result is
+no_evidence: no note matched these words, which does not mean the fact is
+absent. Questions about passwords, tokens or keys are refused.
 prompt prints the AI prompt for a wiki (its unprocessed events) or an event
 ([ai] wiki_prompt / event_prompt); with nothing to process it fails.
 check lists findings as `<id>  <message>`; [fix] marks a fix you can apply
@@ -128,7 +136,7 @@ the findings the write set would add; apply writes it as one transaction
 (all or nothing) and refuses new findings unless --allow-findings is given.
 --json prints one JSON object (see docs/cli-json.md) for check, fix,
 write-check, apply, version, profile check, event path, bubble, capture,
-task (with --note), task stage, raw adopt, move, package, assign, resolve, prompt
+task (with --note), task stage, raw adopt, move, package, assign, resolve, prompt, find
 and adopt apply|recover (adopt plan always prints JSON).
 Exit codes: 0 done and clean, 1 findings (check, write-check, apply),
 2 error (bad arguments, profile, or a read or write that failed).
@@ -260,6 +268,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["task", "from-note"] => tasks::from_note(&flags),
         ["resolve", id] => raw::resolve(&flags, id),
         ["prompt", note] => raw::prompt(&flags, note),
+        ["find", question @ ..] if !question.is_empty() => find::find(&flags, &question.join(" ")),
         [] | ["help"] => {
             println!("{USAGE}");
             Ok(())
