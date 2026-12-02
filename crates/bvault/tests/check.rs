@@ -217,3 +217,18 @@ fn fix_and_version_print_json() {
     assert_eq!(version["version"], env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn engine_ranges_are_enforced() {
+    let v = vault("engine");
+    let out = bvault(&v, &["version", "--require", ">=1, <99"]);
+    assert!(out.status.success(), "{out:?}");
+    let out = bvault(&v, &["version", "--require", "<1"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    fs::create_dir_all(v.join(".bubble-vault")).unwrap();
+    fs::write(v.join(".bubble-vault/profile.toml"), "engine = \"<1\"\n").unwrap();
+    let out = bvault(&v, &["check"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("needs engine"));
+    fs::remove_dir_all(&v).unwrap();
+}

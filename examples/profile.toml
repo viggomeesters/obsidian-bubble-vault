@@ -2,6 +2,7 @@
 # Copy to <vault>/.bubble-vault/profile.toml and keep only what you change.
 
 version = 1
+# engine = ">=1.1, <2"   # Bubble Vault versions this vault expects; others refuse the profile
 locale = "en"          # language of day headers: "en" or "nl"
 author = "Me"          # name on bubbles you write
 

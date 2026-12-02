@@ -32,7 +32,7 @@ const USAGE: &str = "\
 bvault — Bubble Vault command line
 
 USAGE:
-  bvault version [--json]
+  bvault version [--require <range>] [--json]
   bvault profile check --vault <dir> [--json]
   bvault check --vault <dir> [--paths <path>... | --folder <dir>] [--json] [--today <YYYY-MM-DD>]
   bvault fix <id> --vault <dir> [--with-links] [--dry-run] [--json] [--today <YYYY-MM-DD>]
@@ -113,6 +113,13 @@ fn run(args: &[String]) -> Result<Exit, String> {
     }
     let done = match words.as_slice() {
         ["version"] => {
+            if let Some(range) = flags.get("require") {
+                let wanted = bubble_vault_core::version::Range::parse(range)?;
+                let version = bubble_vault_core::version::Version::engine();
+                if !wanted.matches(version) {
+                    return Err(format!("bvault {version} does not match {range:?}"));
+                }
+            }
             if flags.has("json") {
                 let out = serde_json::json!({
                     "schema": "bubble-vault.version.v1",

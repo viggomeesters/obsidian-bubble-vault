@@ -20,6 +20,7 @@ pub mod slug;
 pub mod task;
 pub mod to_bubbles;
 pub mod uri;
+pub mod version;
 pub mod writeset;
 
 pub use profile::Profile;

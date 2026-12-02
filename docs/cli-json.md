@@ -150,6 +150,8 @@ With `--json` these print one object as well:
 
 `changes` in `fix` and `apply` list each change without its content (`op` and its paths). `task` and `move` without `--note`, and `open`, hand the action to Obsidian and print no JSON.
 
+`bvault version --require <range>` exits with 2 when this `bvault` is not in the range, so a script can pin the engine before it relies on the schemas. A range is a comma-separated list of comparators (`>=`, `>`, `<=`, `<`, `=`), each with a version of one to three numbers: `>=1.1, <2`. The profile key `engine` takes the same range; an engine outside it refuses the profile.
+
 When a command fails with `--json`, it prints `{"schema": "bubble-vault.error.v1", "error": "…"}` on stdout; the message is also on stderr.
 
 ## Exit codes

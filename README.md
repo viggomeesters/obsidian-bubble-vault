@@ -104,7 +104,7 @@ name-case = "off"
 empty-folder = "report"   # off | report | fix
 ```
 
-Every key with its default is in [`examples/profile.toml`](examples/profile.toml). The profile is versioned: an older engine refuses a newer profile instead of guessing.
+Every key with its default is in [`examples/profile.toml`](examples/profile.toml). The profile is versioned: an older engine refuses a newer profile instead of guessing. Set `engine = ">=1.1, <2"` to pin the Bubble Vault versions a vault expects; a script can check the same with `bvault version --require ">=1.1, <2"`.
 
 The settings tab writes into the same file and keeps your comments and other keys. A reset button appears next to every value that differs from its default; a reset removes the key again. **Create with comments** writes the example profile when there is none yet. Task states are edited in the file itself.
 

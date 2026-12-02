@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `bvault write-check` and `bvault apply`: check a write set (`bubble-vault.write-set.v1` JSON on stdin) against the rules, and apply it as one transaction that undoes every step when one fails. See `docs/cli-json.md`.
 - `bvault check --paths <path>…` and `--folder <dir>`: check part of the vault; other findings do not count.
 - `bvault fix --stdin --path <note>`: clean a note's text from stdin with every fix that only changes that note, and print it (or `bubble-vault.note-fix.v1` JSON); nothing is written.
+- Profile key `engine` (for example `">=1.1, <2"`): the engine versions a vault expects. Another version refuses the profile (exit 2) instead of checking with different rules. `bvault version --require <range>` does the same check for scripts.
 - `--json` for `fix`, `version`, `profile check`, `event path`, `bubble`, `capture`, `task` and `move`; with `--json` an error is printed as JSON too.
 
 ### Changed
