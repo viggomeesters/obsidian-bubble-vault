@@ -7,6 +7,7 @@ name = "bubble-vault-core"
 version = "1.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "toml",
  "toml_edit",
 ]

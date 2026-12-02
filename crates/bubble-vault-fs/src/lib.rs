@@ -34,6 +34,8 @@ use bubble_vault_core::rules::empty_folder::SYSTEM_FILES;
 use bubble_vault_core::rules::{Entry, EntryKind, Snapshot, is_skipped};
 use bubble_vault_core::{Change, Profile, WriteSet};
 
+mod transaction;
+
 /// An error with a message meant for a person.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(pub String);
@@ -285,35 +287,21 @@ pub fn describe(change: &Change) -> String {
     }
 }
 
-/// Apply a write set to the vault at `root`, in order. The whole plan is
-/// checked against the disk first ([`validate`]), so a stale plan writes
-/// nothing; if a later step still fails, the error says which changes were
-/// already applied.
+/// Apply a write set to the vault at `root` as one transaction.
+///
+/// The whole plan is checked against the disk first ([`validate`]), so a
+/// stale plan writes nothing. New file contents are then written to a
+/// hidden staging folder in the vault (`.bvault-staging-…`) and moved into
+/// place change by change. If a step fails, every step before it is undone
+/// and the vault is left as it was. Replaced files and deleted folders are
+/// kept in the staging folder until the end, so undoing never loses data.
 pub fn apply(root: &Path, plan: &WriteSet) -> Result<()> {
     let root = root.canonicalize().map_err(|e| e.to_string())?;
     validate(&root, plan)?;
-    for (done, change) in plan.changes.iter().enumerate() {
-        let step = match change {
-            Change::Create { path, content } => create(&root, path, content),
-            Change::Replace { path, .. } => {
-                inside(&root, path).and_then(|file| apply_replace(&file, change))
-            }
-            Change::Rename { from, to } => rename(&root, from, to),
-            Change::DeleteEmptyFolder { path } => delete_empty(&root, path),
-        };
-        if let Err(e) = step {
-            if done == 0 {
-                return Err(e);
-            }
-            let applied: Vec<String> = plan.changes[..done].iter().map(describe).collect();
-            return Err(format!(
-                "{e}; already applied: {}. Check these by hand.",
-                applied.join(", ")
-            )
-            .into());
-        }
+    if plan.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    transaction::run(&root, plan)
 }
 
 /// Check a whole plan against the disk without writing: renamed sources
@@ -340,8 +328,15 @@ pub fn validate(root: &Path, plan: &WriteSet) -> Result<()> {
         }
         path
     };
-    let exists =
-        |rel: &str| -> Result<bool> { Ok(fs::symlink_metadata(inside(root, rel)?).is_ok()) };
+    // A path under a folder that does not exist yet simply does not exist;
+    // the applier checks that new folders stay inside the vault.
+    let exists = |rel: &str| -> Result<bool> {
+        check_relative(rel)?;
+        if fs::symlink_metadata(root.join(rel)).is_err() {
+            return Ok(false);
+        }
+        Ok(fs::symlink_metadata(inside(root, rel)?).is_ok())
+    };
     for change in &plan.changes {
         match change {
             Change::Create { path, .. } if exists(path)? => {
@@ -370,79 +365,7 @@ pub fn validate(root: &Path, plan: &WriteSet) -> Result<()> {
     Ok(())
 }
 
-/// Create the folder `rel` (and its missing parents) inside the vault and
-/// return its real path. The nearest existing ancestor is checked first, so
-/// a symbolic link never makes us create folders outside the vault.
-fn ensure_dir(root: &Path, rel: &str) -> Result<PathBuf> {
-    check_relative(rel)?;
-    let dir = root.join(rel);
-    let escape = || Error(format!("path must stay inside the vault: {rel}"));
-    let mut existing = dir.as_path();
-    while fs::symlink_metadata(existing).is_err() {
-        existing = existing.parent().unwrap_or(root);
-    }
-    let real = existing
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", existing.display()))?;
-    if !real.starts_with(root) {
-        return Err(escape());
-    }
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let real = dir
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", dir.display()))?;
-    if !real.starts_with(root) {
-        return Err(escape());
-    }
-    Ok(real)
-}
-
-fn parent_and_name(rel: &str) -> (&str, &str) {
-    rel.rsplit_once('/').unwrap_or(("", rel))
-}
-
-fn create(root: &Path, rel: &str, content: &str) -> Result<()> {
-    let (parent, name) = parent_and_name(rel);
-    let file = ensure_dir(root, parent)?.join(name);
-    let mut out = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&file)
-        .map_err(|e| format!("{rel}: {e}"))?;
-    std::io::Write::write_all(&mut out, content.as_bytes())
-        .map_err(|e| Error(format!("{rel}: {e}")))
-}
-
-fn rename(root: &Path, from: &str, to: &str) -> Result<()> {
-    let source = inside(root, from)?;
-    if fs::symlink_metadata(&source).is_err() {
-        return Err(format!("{from} no longer exists; nothing renamed").into());
-    }
-    let (parent, name) = parent_and_name(to);
-    let target = ensure_dir(root, parent)?.join(name);
-    if fs::symlink_metadata(&target).is_ok() {
-        // On a case-insensitive disk a case-only rename finds itself.
-        let same = source.canonicalize().ok() == target.canonicalize().ok()
-            && from.to_lowercase() == to.to_lowercase();
-        if !same {
-            return Err(format!("{to} already exists; nothing renamed").into());
-        }
-    }
-    fs::rename(&source, &target).map_err(|e| Error(format!("rename {from}: {e}")))
-}
-
-/// Delete a folder that still holds only empty folders and system files.
-fn delete_empty(root: &Path, rel: &str) -> Result<()> {
-    let dir = inside(root, rel)?;
-    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-        return Err(format!("{rel} is not a folder").into());
-    }
-    verify_empty(&dir)
-        .map_err(|why| format!("{rel} is no longer empty ({why}); nothing deleted"))?;
-    remove_empty(&dir).map_err(|e| Error(format!("{rel}: {e}")))
-}
-
-fn verify_empty(dir: &Path) -> std::result::Result<(), String> {
+pub(crate) fn verify_empty(dir: &Path) -> std::result::Result<(), String> {
     for item in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let item = item.map_err(|e| e.to_string())?;
         let name = item.file_name().to_string_lossy().into_owned();
@@ -458,7 +381,7 @@ fn verify_empty(dir: &Path) -> std::result::Result<(), String> {
 
 /// Remove a folder verified empty: only folders and system files go; any
 /// other file that appeared since is an error, not a deletion.
-fn remove_empty(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_empty(dir: &Path) -> std::io::Result<()> {
     for item in fs::read_dir(dir)? {
         let item = item?;
         let kind = item.file_type()?;

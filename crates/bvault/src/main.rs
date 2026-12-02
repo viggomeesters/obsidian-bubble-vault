@@ -15,7 +15,18 @@ use bubble_vault_core::{Change, Profile};
 use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 
 mod checker;
+mod report;
 mod tasks;
+mod writes;
+
+/// How a command ended when it did not fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Exit {
+    /// Done, nothing to report.
+    Clean,
+    /// Done, with findings (exit code 1).
+    Findings,
+}
 
 const USAGE: &str = "\
 bvault — Bubble Vault command line
@@ -26,6 +37,8 @@ USAGE:
   bvault check --vault <dir> [--json] [--today <YYYY-MM-DD>]
   bvault fix <id> --vault <dir> [--with-links] [--dry-run] [--today <YYYY-MM-DD>]
   bvault fix --all --vault <dir> [--with-links] [--dry-run] [--today <YYYY-MM-DD>]
+  bvault write-check --vault <dir> [--json] [--today <YYYY-MM-DD>]   (write set JSON on stdin)
+  bvault apply --vault <dir> [--dry-run] [--allow-findings] [--json] [--today <YYYY-MM-DD>]
   bvault event path --date <YYYY-MM-DD> --title <text> [--parent <folder>]
   bvault bubble --vault <dir> --note <path> --text <text>
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--source <label>] [--dry-run]
@@ -54,12 +67,16 @@ check lists findings as `<id>  <message>`; [fix] marks a fix you can apply
 with `bvault fix <id>`, [auto] a fix that `fix --all` applies (rule mode fix).
 A fix that renames a note other notes link to needs --with-links, which also
 rewrites those links.
+write-check reads a bubble-vault.write-set.v1 document from stdin and lists
+the findings the write set would add; apply writes it as one transaction
+(all or nothing) and refuses new findings unless --allow-findings is given.
 Use --text=<value> for text that starts with --.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(Exit::Clean) => ExitCode::SUCCESS,
+        Ok(Exit::Findings) => ExitCode::from(1),
         Err(message) => {
             eprintln!("bvault: {message}");
             ExitCode::FAILURE
@@ -67,7 +84,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &[String]) -> Result<(), String> {
+fn run(args: &[String]) -> Result<Exit, String> {
     let words: Vec<&str> = args
         .iter()
         .take_while(|a| !a.starts_with("--"))
@@ -75,6 +92,11 @@ fn run(args: &[String]) -> Result<(), String> {
         .collect();
     let flags = Flags::parse(&args[words.len()..])?;
     match words.as_slice() {
+        ["write-check"] => return writes::write_check(&flags),
+        ["apply"] => return writes::apply(&flags),
+        _ => {}
+    }
+    let done = match words.as_slice() {
         ["version"] => {
             println!("bvault {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -114,13 +136,15 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         _ => Err(format!("unknown command '{}'\n\n{USAGE}", words.join(" "))),
-    }
+    };
+    done.map(|()| Exit::Clean)
 }
 
 pub(crate) struct Flags(Vec<(String, Option<String>)>);
 
 impl Flags {
-    const SWITCHES: [&'static str; 7] = [
+    const SWITCHES: [&'static str; 8] = [
+        "allow-findings",
         "dry-run",
         "print",
         "stdin",

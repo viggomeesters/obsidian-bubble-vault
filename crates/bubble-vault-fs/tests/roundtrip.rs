@@ -74,3 +74,100 @@ fn refuses_paths_outside_the_vault() {
     assert!(bubble_vault_fs::apply(&v, &plan).is_err());
     fs::remove_dir_all(&v).unwrap();
 }
+
+/// Every file and folder under `dir`, relative and sorted.
+fn tree(dir: &std::path::Path) -> Vec<String> {
+    fn walk(root: &std::path::Path, dir: &std::path::Path, out: &mut Vec<String>) {
+        for item in fs::read_dir(dir).unwrap() {
+            let path = item.unwrap().path();
+            out.push(path.strip_prefix(root).unwrap().display().to_string());
+            if path.is_dir() {
+                walk(root, &path, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+#[test]
+fn applies_a_mixed_plan_as_one_transaction() {
+    let v = vault("mixed");
+    fs::create_dir_all(v.join("dossiers/house")).unwrap();
+    fs::create_dir_all(v.join("empty/inner")).unwrap();
+    fs::write(v.join("dossiers/house/house.md"), "# H\n").unwrap();
+    let plan = WriteSet {
+        changes: vec![
+            Change::Rename {
+                from: "dossiers/house".into(),
+                to: "dossiers/home".into(),
+            },
+            Change::Replace {
+                path: "dossiers/home/house.md".into(),
+                before: "# H\n".into(),
+                after: "# Home\n".into(),
+            },
+            Change::Create {
+                path: "inbox/new/new.md".into(),
+                content: "n\n".into(),
+            },
+            Change::DeleteEmptyFolder {
+                path: "empty".into(),
+            },
+        ],
+    };
+    bubble_vault_fs::apply(&v, &plan).unwrap();
+    assert_eq!(
+        fs::read_to_string(v.join("dossiers/home/house.md")).unwrap(),
+        "# Home\n"
+    );
+    assert_eq!(
+        tree(&v),
+        [
+            "dossiers",
+            "dossiers/home",
+            "dossiers/home/house.md",
+            "inbox",
+            "inbox/new",
+            "inbox/new/new.md"
+        ]
+    );
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn a_failing_step_undoes_the_earlier_ones() {
+    let v = vault("rollback");
+    fs::create_dir_all(v.join("dossiers/house")).unwrap();
+    fs::write(v.join("dossiers/house/house.md"), "# H\n").unwrap();
+    let before = tree(&v);
+    // The second create finds the file the first one made: the whole plan
+    // is undone, including the replace and the new folders.
+    let plan = WriteSet {
+        changes: vec![
+            Change::Replace {
+                path: "dossiers/house/house.md".into(),
+                before: "# H\n".into(),
+                after: "# Changed\n".into(),
+            },
+            Change::Create {
+                path: "inbox/new/new.md".into(),
+                content: "one".into(),
+            },
+            Change::Create {
+                path: "inbox/new/new.md".into(),
+                content: "two".into(),
+            },
+        ],
+    };
+    let error = bubble_vault_fs::apply(&v, &plan).unwrap_err().to_string();
+    assert!(error.contains("nothing written"), "{error}");
+    assert_eq!(tree(&v), before);
+    assert_eq!(
+        fs::read_to_string(v.join("dossiers/house/house.md")).unwrap(),
+        "# H\n"
+    );
+    fs::remove_dir_all(&v).unwrap();
+}
