@@ -84,6 +84,7 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 | Task status | `task.status <state>` | Sets the status and logs the change as a bubble |
 | Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | Sets date fields |
 | Move note | `note.move` | Moves a package and updates links |
+| Assign to dossier | `note.assign` | Moves an event or task into a dossier or contact wiki |
 | AI prompt | `note.ai-prompt` | Copies a prompt to process the unprocessed events of a wiki, or one event, into the wiki |
 | Check | `check.note`, `check.folder`, `check.vault` | Runs the rules |
 
@@ -207,6 +208,7 @@ Then enable **Bubble Vault** under Settings → Community plugins. The sidebar o
 | **Plan / Today / Deadline** | Sets or clears the plan date (`work_date`) or deadline (`due`) of a task. |
 | **Task from selection** | Asks for a task name (the selection's first line is proposed), makes a task note next to the note with the selection in its first bubble, and replaces the selection with a link to the task. |
 | **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. An event or task moves into another dossier or contact wiki instead (or a new dossier), with Back, Finder, its owner links and a "Moved from" bubble. |
+| **Assign to dossier** | On an event or task: the same move into a dossier or contact wiki (or a new dossier), sets the task category for that wiki and adds the bubble "Assigned to [[wiki]]". `bvault assign <note> <owner> [--new]` does it from the command line. |
 
 Launchers reach the open note through the CLI, which opens the link in the background:
 

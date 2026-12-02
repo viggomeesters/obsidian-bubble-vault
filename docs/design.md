@@ -148,6 +148,7 @@ Every action has one id. The same id is used as the Obsidian command, the sideba
 | Task status | `task.status <state>` | yes | `status` field plus a bubble recording the change and reason |
 | Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | yes | date fields |
 | Move note | `note.move` | yes | package moved, links updated |
+| Assign to dossier | `note.assign`, `assign <note> <owner> [--new]` | yes (CLI: the note) | event or task package moved into the wiki, owner and task category set, an "Assigned to" bubble, links updated |
 | Stage task | `task stage <file>` (CLI only) | no (`--project`) | new raw package with a task folder note; the file moved in or copied |
 | Adopt source | `raw adopt <file>` (CLI only) | no (`--into`) | new raw package with `id`, `source`, `adopted`; a bubble on the topic note with `layers.adopt_bubble` |
 | Resolve id | `resolve <id>` (CLI only) | no | none |

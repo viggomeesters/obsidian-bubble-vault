@@ -181,6 +181,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			callback: () => void this.moveNote(),
 		});
 		this.addCommand({
+			id: "note.assign",
+			name: "Assign to dossier",
+			icon: "folder-symlink",
+			callback: () => void this.toOwner(true),
+		});
+		this.addCommand({
 			id: "check.note",
 			name: "Check this note",
 			icon: "file-search",
@@ -813,6 +819,8 @@ export default class BubbleVaultPlugin extends Plugin {
 				return this.taskFromSelection(file);
 			case "note.move":
 				return this.moveNote(params.to, file);
+			case "note.assign":
+				return this.toOwner(true, params.to || undefined, file);
 			case "check.note":
 				return this.check("note");
 			case "check.folder":
@@ -1225,6 +1233,15 @@ class ActionsView extends ItemView {
 			() => void this.plugin.taskFromSelection(),
 		);
 		row(note, "folder-input", "Move note", "note.move", () => void this.plugin.moveNote());
+		if (file && kind === "event") {
+			row(
+				note,
+				"folder-symlink",
+				"Assign to dossier",
+				"note.assign",
+				() => void this.plugin.toOwner(true, undefined, file.path),
+			);
+		}
 
 		const capture = section("Capture");
 		row(capture, "sticky-note", "Quick note", "capture.note", () => void this.plugin.capture(false));

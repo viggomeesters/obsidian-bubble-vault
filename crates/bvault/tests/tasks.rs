@@ -381,3 +381,71 @@ fn package_turns_a_loose_note_into_a_folder() {
     assert_eq!(again.status.code(), Some(2), "{again:?}");
     fs::remove_dir_all(&v).unwrap();
 }
+
+const HOUSE: (&str, &str) = (
+    "dossiers/house/house.md",
+    "---\ncategory: dossier\n---\n\n# House\n",
+);
+const DOSSIERS: (&str, &str) = (
+    "dossiers/dossiers.md",
+    "# Dossiers\n\n> [!navigation]\n> - [[house]]\n",
+);
+const LINKS: (&str, &str) = ("dossiers/house/list.md", "See [[20261201-roof]].\n");
+
+#[test]
+fn assign_moves_a_task_into_a_dossier_and_updates_links() {
+    let v = vault("assign", &[(TASK_PATH, TASK), HOUSE, DOSSIERS, LINKS]);
+    let args = [
+        "assign",
+        TASK_PATH,
+        "dossiers/house",
+        "--at",
+        "2026-12-02T10:00",
+        "--allow-findings",
+    ];
+    ok(&bvault(&v, &args));
+    let moved = "dossiers/house/20261201-roof/20261201-roof.md";
+    let note = read(&v, moved);
+    assert!(note.contains("> Assigned to [[house]]\n"), "{note}");
+    assert!(note.contains("· Assign to dossier*"), "{note}");
+    assert!(!v.join("inbox/20261201-roof").exists());
+    assert_eq!(read(&v, LINKS.0), LINKS.1, "a short link still resolves");
+    // Again: the task is already there.
+    let out = bvault(&v, &["assign", moved, "dossiers/house", "--allow-findings"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn assign_with_new_makes_the_dossier_and_a_taken_name_gets_a_suffix() {
+    let taken = "dossiers/garden/20261201-roof/20261201-roof.md";
+    let v = vault("assign-new", &[(TASK_PATH, TASK), HOUSE, DOSSIERS]);
+    let args = [
+        "assign",
+        TASK_PATH,
+        "Garden",
+        "--new",
+        "--at",
+        "2026-12-02T10:00",
+        "--allow-findings",
+        "--json",
+    ];
+    let out = ok(&bvault(&v, &args));
+    assert!(out.contains("\"applied\":true"), "{out}");
+    assert!(v.join("dossiers/garden/garden.md").is_file());
+    assert!(read(&v, DOSSIERS.0).contains("garden"), "the tile is added");
+    let note = read(&v, taken);
+    assert!(note.contains("> Assigned to [[garden]]\n"), "{note}");
+
+    // A second task with the same name lands next to it with -2.
+    fs::create_dir_all(v.join("inbox/20261201-roof")).unwrap();
+    fs::write(v.join(TASK_PATH), TASK).unwrap();
+    let args = ["assign", TASK_PATH, "dossiers/garden", "--allow-findings"];
+    ok(&bvault(&v, &args));
+    assert!(
+        v.join("dossiers/garden/20261201-roof-2/20261201-roof-2.md")
+            .is_file()
+    );
+    assert_eq!(read(&v, taken), note, "the first one is untouched");
+    fs::remove_dir_all(&v).unwrap();
+}

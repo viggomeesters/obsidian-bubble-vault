@@ -128,6 +128,15 @@ bvault package inbox/idea.md --vault ~/Notes --json
 
 Both plan a write set (the renames plus the link updates they need) and then behave exactly like `bvault apply` on it: same check, same transaction, same `bubble-vault.apply.v1` output, same `--dry-run` and `--allow-findings`. `move` moves the folder into `<target>` when that is an existing folder, and otherwise renames it to `<target>`; when the folder's name changes, its folder note `<name>/<name>.md` is renamed along. `package` renames `<note>` to `<slug>/<slug>.md` in the same folder (with `naming.case = "any"` the name is kept as it is). Links are rewritten in every note the snapshot reads, in `.base` files (wikilinks, and quoted paths of moved files and folders, such as `file.inFolder("dossiers/house")` or `"dossiers/house/" + file.name`) and in `.canvas` files (wikilinks and the `file` of each card). A name at the vault root (no `/`) could be any value, so it is only rewritten inside `file.inFolder(…)` and as a canvas `file`. Strings with escapes (`\`) are left as they are. Files in ignored folders (`folders.ignore`, such as `archive`) are left as they are and listed under `skipped_links` (a field of `bubble-vault.apply.v1`, empty for other commands) and as `links left in …` lines; `--include-ignored` rewrites them too. `.obsidian` and other hidden folders are never touched. A profile folder, a folder holding a hidden folder, or a note that already has its own folder is refused (exit 2).
 
+## `bvault assign <note> <owner>`
+
+```bash
+bvault assign inbox/20261201-roof/20261201-roof.md dossiers/house --vault ~/Notes --json
+bvault assign inbox/20261201-roof/20261201-roof.md "Garden" --new --vault ~/Notes --dry-run --json
+```
+
+Moves an event or task package into the dossier or contact wiki folder `<owner>` and behaves like `package` on the result: same check, transaction and `bubble-vault.apply.v1` output. The note's own edit (Back, Finder, frontmatter links to the old wiki, the task category of the new wiki unless it was set by hand, and the bubble "Assigned to [[owner]]") is one `replace` at its old path, followed by the renames; a taken name gets `-2`, `-3` …. With `--new`, `<owner>` is the name of a new dossier: its files and its tile on the dossiers page come first in the write set. A note that is not an event or task, a folder that is not a wiki, or the wiki it is already in is refused (exit 2).
+
 ## `bvault adopt plan|apply|recover`
 
 ```bash
