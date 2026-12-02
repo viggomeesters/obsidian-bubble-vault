@@ -119,9 +119,10 @@ fn wiki(
         .map_or("type: reference", |t| t.frontmatter.as_str());
     let frontmatter = template
         .trim()
-        .replace("{title}", &yaml_string(&title))
         .replace("{date}", &at.date.to_string())
-        .replace("{id}", id);
+        .replace("{id}", id)
+        // Last, so a title that contains a placeholder stays as typed.
+        .replace("{title}", &yaml_string(&title));
     Ok(Plan::Create {
         path: format!("{}/{name}.md", folder(&name)),
         content: format!("---\n{frontmatter}\n---\n\n# {title}\n"),
@@ -180,6 +181,14 @@ mod tests {
             content,
             "---\nid: c-7\ncontact_kind: person\ncreated: 2026-12-02\n---\n\n# Ada Lane\n"
         );
+    }
+
+    #[test]
+    fn title_placeholders_are_not_filled_twice() {
+        let p = Profile::from_toml("[[layout.add]]\nfolder = \"dossiers\"\nfrontmatter = \"name: {title}\"").unwrap();
+        let (_, content) =
+            created(plan(&p, "dossiers/dossiers.md", "Plan {date}", at(), "x", |_| false).unwrap());
+        assert!(content.starts_with("---\nname: \"Plan {date}\"\n"), "{content}");
     }
 
     #[test]

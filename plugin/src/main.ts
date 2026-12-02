@@ -791,9 +791,18 @@ class ActionsView extends ItemView {
 			cls: `bv-fix${fixable.length > 0 ? " mod-cta" : ""}`,
 			attr: { "aria-label": "Apply every fix for this note" },
 		});
-		setIcon(fix.createSpan({ cls: "bv-action-icon" }), fixable.length > 0 ? "wand-sparkles" : "check");
+		const clean = checks.length === 0;
+		setIcon(
+			fix.createSpan({ cls: "bv-action-icon" }),
+			fixable.length > 0 ? "wand-sparkles" : clean ? "check" : "info",
+		);
 		fix.createSpan({
-			text: fixable.length > 0 ? `Fix (${fixable.length})` : "In order",
+			text:
+				fixable.length > 0
+					? `Fix (${fixable.length})`
+					: clean
+						? "In order"
+						: "No auto-fix: see Checks",
 		});
 		fix.disabled = fixable.length === 0;
 		fix.addEventListener("click", () => {
