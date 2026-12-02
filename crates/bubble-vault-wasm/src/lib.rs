@@ -262,7 +262,9 @@ pub fn note_kind(toml: &str, path: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = addTarget)]
 pub fn add_target(toml: &str, path: &str) -> Result<String, JsError> {
     let p = profile(toml)?;
-    Ok(bubble_vault_core::add::target(&p, path).unwrap_or("").to_string())
+    Ok(bubble_vault_core::add::target(&p, path)
+        .unwrap_or("")
+        .to_string())
 }
 
 /// `{ "bubble": true }` or `{ "path": …, "content": … }` for Add on the note
@@ -278,8 +280,10 @@ pub fn plan_add(
 ) -> Result<String, JsError> {
     use bubble_vault_core::add::{self, Plan};
     let p = profile(toml)?;
-    let plan = add::plan(&p, path, text, at(at_text)?, id, |f| taken.iter().any(|t| t == f))
-        .map_err(js)?;
+    let plan = add::plan(&p, path, text, at(at_text)?, id, |f| {
+        taken.iter().any(|t| t == f)
+    })
+    .map_err(js)?;
     Ok(match plan {
         Plan::Bubble => serde_json::json!({ "bubble": true }),
         Plan::Create { path, content } => serde_json::json!({ "path": path, "content": content }),

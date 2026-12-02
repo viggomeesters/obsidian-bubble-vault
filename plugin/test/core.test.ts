@@ -91,7 +91,7 @@ test("profile settings read and write one key", () => {
   const s = JSON.parse(wasm.profileSettings(""));
   assert.equal(s.values["folders.inbox"], "inbox");
   assert.equal(s.values["rules.empty-folder"], "fix");
-  assert.equal(s.rules.length, 11);
+  assert.equal(s.rules.length, 13);
   assert.ok(s.states.includes("todo"));
   assert.equal(wasm.profileSet("", "author", JSON.stringify("Me")), "");
   const out = wasm.profileSet("", "naming.folder_notes", "false");
