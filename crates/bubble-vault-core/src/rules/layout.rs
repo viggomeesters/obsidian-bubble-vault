@@ -134,7 +134,7 @@ fn body_start(lines: &[&str]) -> usize {
 fn shortcuts_span(lines: &[&str]) -> Option<(usize, usize)> {
     let start = lines
         .iter()
-        .position(|l| l.trim_end() == SHORTCUTS_HEAD)?;
+        .position(|l| l.trim().to_ascii_lowercase().starts_with(SHORTCUTS_HEAD))?;
     let mut end = start + 1;
     while end < lines.len() && lines[end].starts_with('>') {
         end += 1;
@@ -332,6 +332,16 @@ mod tests {
         assert_eq!(
             fixed(&out[0]),
             "---\na: 1\n---\n\n# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n> - [Finder](file:///v/dossiers/x)\n> - [[x-taken.base#Alle|Taken →]]\n\nBody\n"
+        );
+    }
+
+    #[test]
+    fn titled_or_folded_header_is_recognised() {
+        let text = "# X\n\n> [!navigation|shortcuts]- Go\n> - [[dossiers]]\n";
+        let out = check(&Profile::default(), &snap("dossiers/x/x.md", text, None));
+        assert_eq!(
+            fixed(&out[0]),
+            "# X\n\n> [!navigation|shortcuts]- Go\n> - [[dossiers/dossiers|Back]]\n"
         );
     }
 
