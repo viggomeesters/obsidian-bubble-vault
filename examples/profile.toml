@@ -77,6 +77,14 @@ wiki = ""                         # e.g. "wiki": notes here link to raw packages
 raw_id_pattern = "{code}-R{nn}"   # id of `bvault raw adopt`
 adopt_bubble = false              # adopting adds a bubble to the topic note
 
+[mail]                            # `bvault raw adopt` of an .eml with a Message-ID
+manifest = "manifest.toml"        # the manifest in the package (rule mail-manifest)
+attachments = ""                  # subfolder for attachments; "" = next to the mail
+inbox_code = "INBOX"              # {code} of a mail adopted into the inbox
+message_id_field = "message_id"   # folder-note fields
+date_field = "mail_date"
+subject_field = "subject"
+
 [ai]                              # what AI prompt copies; placeholders {note} {wiki} {events} {today}
 # wiki_prompt = """
 # Wiki: {wiki}
@@ -193,3 +201,4 @@ index-orphan = "off"
 navigation-tile-style = "report"
 raw-package = "report"
 wiki-raw-link = "report"
+mail-manifest = "report"

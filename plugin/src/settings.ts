@@ -68,6 +68,7 @@ export const RULES: Record<string, [string, string]> = {
 	"navigation-tile-style": ["Navigation tile style", "Tiles styled one by one in a CSS snippet, or dead tile CSS"],
 	"raw-package": ["Raw packages", "Each file in a raw layer sits in its own package with a folder note."],
 	"wiki-raw-link": ["Wiki links to raw", "Wiki notes link to a raw package's note, not to its files."],
+	"mail-manifest": ["Mail manifests", "A mail package's manifest matches its files: size and SHA-256 of the mail and each attachment (checked by bvault check)."],
 };
 
 export class BubbleVaultSettingTab extends PluginSettingTab {

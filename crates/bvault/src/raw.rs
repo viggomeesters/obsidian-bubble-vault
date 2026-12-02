@@ -129,13 +129,40 @@ pub(crate) fn package(flags: &Flags, file: &str, purpose: Purpose) -> Result<Exi
             absolute.as_str(),
         ),
     };
+    let source = flags.get("source").unwrap_or(recorded);
+    let author = flags.get("author").unwrap_or(&profile.author);
+    if purpose == Purpose::Adopt && !flags.has("plain") {
+        let (path, name) = match &found {
+            Found::Inside(rel) => (root.join(rel), rel.rsplit('/').next().unwrap_or(rel)),
+            Found::Outside { name, absolute, .. } | Found::Binary { name, absolute, .. } => {
+                (absolute.into(), name.as_str())
+            }
+        };
+        if crate::mail::is_export(&path, name)? {
+            return crate::mail::adopt(crate::mail::Adopt {
+                flags,
+                root: &root,
+                profile: &profile,
+                snap: &snap,
+                ids: &ids,
+                topic,
+                at,
+                day,
+                origin,
+                path: &path,
+                source,
+                author,
+            });
+        }
+    }
     let request = Request {
         topic,
         origin,
-        source: flags.get("source").unwrap_or(recorded),
+        source,
         purpose,
         at,
-        author: flags.get("author").unwrap_or(&profile.author),
+        author,
+        code: None,
     };
     let planned = raw::plan(&profile, &snap, &ids, &request).map_err(|e| e.to_string())?;
     let plan = with_link_updates(&snap, &planned.plan, true)?;

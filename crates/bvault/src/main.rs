@@ -21,6 +21,7 @@ mod changed;
 mod checker;
 mod clock;
 mod find;
+mod mail;
 mod raw;
 mod report;
 mod tasks;
@@ -71,7 +72,7 @@ USAGE:
   bvault adopt recover --vault <dir> [--dry-run] [--json]
   bvault task stage <file> --vault <dir> --project <folder> [--source <uri>]
                 [--at <YYYY-MM-DDTHH:MM>] [--dry-run] [--allow-findings] [--json]
-  bvault raw adopt <file> --vault <dir> --into <folder> [--source <uri>]
+  bvault raw adopt <file> --vault <dir> --into <folder> [--source <uri>] [--plain]
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--allow-findings] [--json]
   bvault resolve <id> --vault <dir> [--json]
   bvault prompt <note> --vault <dir> [--today <YYYY-MM-DD>] [--json]
@@ -125,7 +126,13 @@ task stage puts a file in a new package in the project's raw folder
 `source`; a file outside the vault must be text and is copied, a file in
 the vault is moved. raw adopt does the same with an `adopted` date and an
 id from [layers] raw_id_pattern, plus a bubble on the topic note when
-[layers] adopt_bubble is on. resolve prints the note with that id.
+[layers] adopt_bubble is on. An .eml file with a Message-ID is a mail
+export: its package also gets the attachments and a manifest ([mail]) with
+the message id, the date with its offset, the subject and each file's size
+and SHA-256. Into the inbox it uses [mail] inbox_code as {code}. The same
+mail with the same bytes again changes nothing; the same Message-ID with
+other bytes is refused. --plain adopts an .eml as a plain file.
+resolve prints the note with that id.
 find lists the notes whose words match the question, best first, each with
 its path, line, heading and a quote as source. It searches words locally
 (common words of the profile's locale dropped, simple word forms and
@@ -141,6 +148,8 @@ with `bvault fix <id>`, [auto] a fix that `fix --all` applies (rule mode fix).
 since that revision, uncommitted and untracked ones included.
 A fix that renames a note other notes link to needs --with-links, which also
 rewrites those links.
+check also reads each mail manifest and compares its files' sizes and
+SHA-256 (rule mail-manifest, report by default).
 fix --stdin cleans the note text on stdin as if it were at --path and
 prints the result; it writes nothing. Without --vault it uses the default
 profile and an empty vault.
