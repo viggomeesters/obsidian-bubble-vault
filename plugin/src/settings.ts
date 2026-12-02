@@ -50,7 +50,7 @@ export const RULES: Record<string, [string, string]> = {
 		"Malformed bubbles",
 		"Bubbles without footer, days out of order.",
 	],
-	"link-style": ["Link style", "Aliased or path-qualified wikilinks."],
+	"link-style": ["Link style", "Aliased or path-qualified wikilinks, and Markdown links that point to nothing."],
 	shortcuts: ["Navigation buttons", "Back and Finder buttons of folder notes."],
 	"wiki-blocks": ["Wiki blocks", "Blocks from layout.wiki_blocks in every wiki."],
 	"event-frontmatter": ["Event frontmatter", "Events have type, category, dates, activity_contract and the event classes, and no wiki classes."],
