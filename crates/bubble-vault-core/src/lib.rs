@@ -8,6 +8,7 @@ pub mod activity;
 pub mod capture;
 pub mod date;
 pub mod event;
+pub mod links;
 pub mod profile;
 pub mod rules;
 pub mod slug;

@@ -14,6 +14,7 @@ import {
 	normalizePath,
 	setIcon,
 } from "obsidian";
+import { CHECKER_VIEW, CheckerView, type Scope } from "./checker.ts";
 import { core, type ProfileInfo } from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
 
@@ -35,6 +36,11 @@ type Target = { editor: Editor; file: TFile } | { editor: null; file: TFile };
 export default class BubbleVaultPlugin extends Plugin {
 	async onload(): Promise<void> {
 		this.registerView(VIEW_TYPE, (leaf) => new ActionsView(leaf, this));
+		this.registerView(
+			CHECKER_VIEW,
+			(leaf) =>
+				new CheckerView(leaf, async () => (await this.profile())?.toml ?? null),
+		);
 
 		this.addRibbonIcon(
 			"message-square-plus",
@@ -70,6 +76,24 @@ export default class BubbleVaultPlugin extends Plugin {
 			icon: "square-check",
 			callback: () => void this.capture(true),
 		});
+		this.addCommand({
+			id: "check.note",
+			name: "Check this note",
+			icon: "file-check",
+			callback: () => void this.check("note"),
+		});
+		this.addCommand({
+			id: "check.folder",
+			name: "Check this folder",
+			icon: "folder-check",
+			callback: () => void this.check("folder"),
+		});
+		this.addCommand({
+			id: "check.vault",
+			name: "Check vault",
+			icon: "list-checks",
+			callback: () => void this.check("vault"),
+		});
 
 		this.registerObsidianProtocolHandler(
 			"bubble-vault",
@@ -82,6 +106,27 @@ export default class BubbleVaultPlugin extends Plugin {
 		const leaf = existing ?? this.app.workspace.getRightLeaf(false);
 		if (!leaf) return;
 		if (!existing) await leaf.setViewState({ type: VIEW_TYPE, active: true });
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	/** Open the checker on the active note, its folder or the whole vault. */
+	async check(kind: Scope["kind"]): Promise<void> {
+		let scope: Scope = { kind: "vault" };
+		if (kind !== "vault") {
+			const file = this.app.workspace.getActiveFile();
+			if (!file) {
+				new Notice("Bubble Vault: open a note first.");
+				return;
+			}
+			scope =
+				kind === "note"
+					? { kind, path: file.path }
+					: { kind, path: file.parent?.path === "/" ? "" : (file.parent?.path ?? "") };
+		}
+		const existing = this.app.workspace.getLeavesOfType(CHECKER_VIEW)[0];
+		const leaf = existing ?? this.app.workspace.getRightLeaf(false);
+		if (!leaf) return;
+		await leaf.setViewState({ type: CHECKER_VIEW, active: true, state: { scope } });
 		await this.app.workspace.revealLeaf(leaf);
 	}
 
@@ -186,6 +231,12 @@ export default class BubbleVaultPlugin extends Plugin {
 				return this.capture(false, text);
 			case "capture.task":
 				return this.capture(true, text);
+			case "check.note":
+				return this.check("note");
+			case "check.folder":
+				return this.check("folder");
+			case "check.vault":
+				return this.check("vault");
 			case "open":
 			case undefined:
 				return this.showSidebar();
@@ -352,6 +403,29 @@ class ActionsView extends ItemView {
 			"Quick Task",
 			"New task in the inbox",
 			() => void this.plugin.capture(true),
+		);
+
+		const check = section("Check");
+		action(
+			check,
+			"file-check",
+			"This note",
+			"Check the active note against the vault rules",
+			() => void this.plugin.check("note"),
+		);
+		action(
+			check,
+			"folder-check",
+			"This folder",
+			"Check the folder of the active note",
+			() => void this.plugin.check("folder"),
+		);
+		action(
+			check,
+			"list-checks",
+			"Whole vault",
+			"Check every folder and note",
+			() => void this.plugin.check("vault"),
 		);
 
 		const status = root.createDiv({ cls: "bv-status" });

@@ -1,0 +1,492 @@
+// The checker: run the core rules over the vault, show the findings and
+// apply their planned fixes through the Obsidian API.
+import {
+	type App,
+	ItemView,
+	Modal,
+	Notice,
+	Setting,
+	TFile,
+	TFolder,
+	type ViewStateResult,
+	type WorkspaceLeaf,
+	normalizePath,
+	setIcon,
+} from "obsidian";
+import { type Change, type Finding, type Snapshot, core } from "./core.ts";
+import { minimalEdit, stamp } from "./diff.ts";
+
+export const CHECKER_VIEW = "bubble-vault-checker";
+
+/** Operating-system files that do not make a folder "used" (as in the core). */
+const SYSTEM_FILES = [".DS_Store", "Thumbs.db", "desktop.ini"];
+
+/** `fix all` stops after this many fixes, like `bvault fix --all`. */
+const MAX_FIXES = 1000;
+
+export type Scope =
+	| { kind: "vault" }
+	| { kind: "folder"; path: string }
+	| { kind: "note"; path: string };
+
+/** Reads the profile TOML; null after it reported an error. */
+export type ProfileSource = () => Promise<string | null>;
+
+function inScope(path: string, scope: Scope): boolean {
+	switch (scope.kind) {
+		case "vault":
+			return true;
+		case "note":
+			return path === scope.path;
+		case "folder":
+			return (
+				scope.path === "" ||
+				path === scope.path ||
+				path.startsWith(`${scope.path}/`)
+			);
+	}
+}
+
+function scopeLabel(scope: Scope): string {
+	switch (scope.kind) {
+		case "vault":
+			return "Whole vault";
+		case "folder":
+			return scope.path === "" ? "Vault root" : `Folder ${scope.path}`;
+		case "note":
+			return `Note ${scope.path}`;
+	}
+}
+
+/** The vault tree plus the text of the notes in scope. */
+async function snapshot(app: App, scope: Scope): Promise<Snapshot> {
+	const entries: Snapshot["entries"] = [];
+	const notes: Record<string, string> = {};
+	for (const item of app.vault.getAllLoadedFiles()) {
+		if (item instanceof TFolder) {
+			if (!item.isRoot()) entries.push({ path: item.path, kind: "folder" });
+		} else if (item instanceof TFile) {
+			entries.push({ path: item.path, kind: "file" });
+			if (item.extension === "md" && inScope(item.path, scope)) {
+				notes[item.path] = await app.vault.cachedRead(item);
+			}
+		}
+	}
+	return { entries, notes, today: stamp(new Date()).slice(0, 10) };
+}
+
+/** Run the rules and keep the findings in scope. */
+export async function findings(
+	app: App,
+	toml: string,
+	scope: Scope,
+): Promise<Finding[]> {
+	const all = core.check(toml, await snapshot(app, scope));
+	return all.filter((f) => inScope(f.path, scope));
+}
+
+/** One line per change, for previews and confirmations. */
+export function describe(change: Change): string {
+	switch (change.op) {
+		case "create":
+			return `Create ${change.path}`;
+		case "replace":
+			return `Edit ${change.path}`;
+		case "rename":
+			return `Rename ${change.from} → ${change.to}`;
+		case "delete-empty-folder":
+			return `Move empty folder ${change.path}/ to the trash`;
+	}
+}
+
+// ---- Applying fixes --------------------------------------------------------
+
+function parent(path: string): string {
+	const slash = path.lastIndexOf("/");
+	return slash < 0 ? "" : path.slice(0, slash);
+}
+
+/** A file or folder at this path in any case (disks may ignore case). */
+function taken(app: App, path: string): boolean {
+	const wanted = path.toLowerCase();
+	return app.vault
+		.getAllLoadedFiles()
+		.some((item) => item.path.toLowerCase() === wanted);
+}
+
+async function ensureFolder(app: App, path: string): Promise<void> {
+	if (path === "" || app.vault.getAbstractFileByPath(path) instanceof TFolder)
+		return;
+	await app.vault.createFolder(path);
+}
+
+/** Refuse unless the folder holds only empty folders and system files. */
+async function verifyEmpty(app: App, path: string): Promise<void> {
+	const listed = await app.vault.adapter.list(path);
+	for (const file of listed.files) {
+		const name = file.slice(file.lastIndexOf("/") + 1);
+		if (!SYSTEM_FILES.includes(name))
+			throw new Error(`${path} is no longer empty (${name}); nothing deleted`);
+	}
+	for (const folder of listed.folders) {
+		const name = folder.slice(folder.lastIndexOf("/") + 1);
+		if (name.startsWith("."))
+			throw new Error(`${path} is no longer empty (${name}); nothing deleted`);
+		await verifyEmpty(app, folder);
+	}
+}
+
+/**
+ * Apply a fix change by change; stop at the first change that no longer
+ * fits the vault. Renames go through the file manager, so links follow
+ * Obsidian's "Automatically update internal links" setting.
+ */
+export async function applyFix(app: App, changes: Change[]): Promise<void> {
+	for (const [index, change] of changes.entries()) {
+		switch (change.op) {
+			case "create": {
+				if (taken(app, change.path))
+					throw new Error(`${change.path} already exists; nothing created`);
+				await ensureFolder(app, parent(change.path));
+				await app.vault.create(change.path, change.content);
+				break;
+			}
+			case "replace": {
+				const file = app.vault.getFileByPath(change.path);
+				if (!file) throw new Error(`${change.path} no longer exists`);
+				let drift = false;
+				await app.vault.process(file, (current) => {
+					if (current !== change.before) {
+						drift = true;
+						return current;
+					}
+					return change.after;
+				});
+				if (drift)
+					throw new Error(
+						`${change.path} changed since the check; run the check again`,
+					);
+				break;
+			}
+			case "rename": {
+				const source = app.vault.getAbstractFileByPath(change.from);
+				if (!source) {
+					// An earlier change of this fix may have done it already:
+					// folder-note plugins rename the folder with its folder note.
+					if (index > 0 && app.vault.getAbstractFileByPath(change.to)) continue;
+					throw new Error(`${change.from} no longer exists`);
+				}
+				const caseOnly = change.from.toLowerCase() === change.to.toLowerCase();
+				if (!caseOnly && taken(app, change.to))
+					throw new Error(`${change.to} already exists; nothing renamed`);
+				await ensureFolder(app, parent(change.to));
+				await app.fileManager.renameFile(source, change.to);
+				break;
+			}
+			case "delete-empty-folder": {
+				const folder = app.vault.getFolderByPath(change.path);
+				if (!folder) throw new Error(`${change.path} is not a folder`);
+				await verifyEmpty(app, change.path);
+				await app.fileManager.trashFile(folder);
+				break;
+			}
+		}
+	}
+}
+
+// ---- View ------------------------------------------------------------------
+
+export class CheckerView extends ItemView {
+	private target: Scope = { kind: "vault" };
+	private list: Finding[] = [];
+	private preview = false;
+	private busy = false;
+	/** Counts runs, so a slow run never draws over a newer one. */
+	private runs = 0;
+
+	constructor(
+		leaf: WorkspaceLeaf,
+		private readonly profile: ProfileSource,
+	) {
+		super(leaf);
+	}
+
+	getViewType(): string {
+		return CHECKER_VIEW;
+	}
+
+	getDisplayText(): string {
+		return "Bubble Vault check";
+	}
+
+	getIcon(): string {
+		return "list-checks";
+	}
+
+	getState(): Record<string, unknown> {
+		return { scope: this.target, preview: this.preview };
+	}
+
+	async setState(state: unknown, result: ViewStateResult): Promise<void> {
+		const s = state as { scope?: Scope; preview?: boolean } | null;
+		if (s?.scope) this.target = s.scope;
+		if (typeof s?.preview === "boolean") this.preview = s.preview;
+		await super.setState(state, result);
+		await this.run();
+	}
+
+	async onOpen(): Promise<void> {
+		await this.run();
+	}
+
+	/** Check a new scope (or the current one again) and redraw. */
+	async run(scope?: Scope): Promise<void> {
+		if (scope) this.target = scope;
+		const run = ++this.runs;
+		const toml = await this.profile();
+		if (toml === null || run !== this.runs) return;
+		let list: Finding[] = [];
+		try {
+			list = await findings(this.app, toml, this.target);
+		} catch (error) {
+			fail(error);
+		}
+		if (run !== this.runs) return;
+		this.list = list;
+		this.render();
+	}
+
+	private render(): void {
+		const root = this.contentEl;
+		root.empty();
+		root.addClass("bv-checker");
+
+		const head = root.createDiv({ cls: "bv-checker-head" });
+		head.createDiv({ cls: "bv-section-title", text: scopeLabel(this.target) });
+		const tools = head.createDiv({ cls: "bv-checker-tools" });
+		const rerun = tools.createEl("button", {
+			cls: "clickable-icon",
+			attr: { "aria-label": "Check again" },
+		});
+		setIcon(rerun, "refresh-cw");
+		rerun.addEventListener("click", () => void this.run());
+
+		const auto = this.list.filter((f) => f.auto && f.fix);
+		const summary = root.createDiv({ cls: "bv-checker-summary" });
+		summary.setText(
+			this.list.length === 0
+				? "No findings."
+				: `${this.list.length} ${this.list.length === 1 ? "finding" : "findings"}, ${auto.length} fixed automatically`,
+		);
+
+		new Setting(root).setName("Show planned fixes").addToggle((t) =>
+			t.setValue(this.preview).onChange((on) => {
+				this.preview = on;
+				this.render();
+			}),
+		);
+		if (auto.length > 0) {
+			const all = root.createEl("button", {
+				cls: "bv-checker-fix-all mod-cta",
+				text: `Fix all automatic (${auto.length})`,
+			});
+			all.addEventListener("click", () => void this.fixAll(auto));
+		}
+
+		const groups = new Map<string, Finding[]>();
+		for (const f of this.list) {
+			const group = groups.get(f.rule) ?? [];
+			group.push(f);
+			groups.set(f.rule, group);
+		}
+		for (const [rule, group] of groups) {
+			const section = root.createDiv({ cls: "bv-checker-group" });
+			section.createDiv({
+				cls: "bv-checker-rule",
+				text: `${rule} (${group.length})`,
+			});
+			for (const f of group) this.row(section, f);
+		}
+	}
+
+	private row(parent: HTMLElement, f: Finding): void {
+		const row = parent.createDiv({ cls: "bv-checker-row" });
+		const where = row.createEl("a", {
+			cls: "bv-checker-path",
+			text: f.line ? `${f.path}:${f.line}` : f.path,
+			href: "#",
+		});
+		where.addEventListener("click", (event) => {
+			event.preventDefault();
+			void this.open(f);
+		});
+		row.createDiv({ cls: "bv-checker-message", text: f.message });
+		if (f.fix) {
+			const actions = row.createDiv({ cls: "bv-checker-actions" });
+			if (f.auto) actions.createSpan({ cls: "bv-badge", text: "auto" });
+			const fix = actions.createEl("button", { text: "Fix" });
+			fix.addEventListener("click", () => void this.fixOne(f));
+			if (this.preview) plan(row, f.fix);
+		}
+	}
+
+	/** Open the note (at the line) or the folder note of a finding. */
+	private async open(f: Finding): Promise<void> {
+		const item = this.app.vault.getAbstractFileByPath(f.path);
+		const file =
+			item instanceof TFolder
+				? this.app.vault.getFileByPath(
+						normalizePath(`${item.path}/${item.name}.md`),
+					)
+				: item instanceof TFile
+					? item
+					: null;
+		if (!file) {
+			new Notice(`Bubble Vault: nothing to open at ${f.path}.`);
+			return;
+		}
+		await this.app.workspace.getLeaf(false).openFile(file, {
+			eState: f.line ? { line: f.line - 1 } : undefined,
+		});
+	}
+
+	/** Plan the finding afresh and apply it; the shown plan may be stale. */
+	private async fixOne(f: Finding): Promise<void> {
+		if (!f.fix || this.busy) return;
+		this.busy = true;
+		try {
+			const toml = await this.profile();
+			if (toml === null) return;
+			const fresh = (await findings(this.app, toml, this.target)).find(
+				(g) => g.id === f.id,
+			);
+			if (!fresh?.fix) {
+				new Notice(`Bubble Vault: ${f.id} no longer applies.`);
+				return;
+			}
+			await applyFix(this.app, fresh.fix);
+			new Notice(`Fixed ${f.id}`);
+		} catch (error) {
+			fail(error);
+		} finally {
+			this.busy = false;
+		}
+		await this.run();
+	}
+
+	/**
+	 * Apply the confirmed automatic fixes, planning each one afresh. Only
+	 * findings that were shown in the confirmation run.
+	 */
+	private async fixAll(current: Finding[]): Promise<void> {
+		if (this.busy) return;
+		this.busy = true;
+		const confirmed = new Set(current.map((f) => f.id));
+		const tried = new Set<string>();
+		const skipped: string[] = [];
+		let done = 0;
+		try {
+			const ok = await confirm(this.app, current);
+			const toml = ok ? await this.profile() : null;
+			if (toml === null) return;
+			while (done + skipped.length < MAX_FIXES) {
+				const next = (await findings(this.app, toml, this.target)).find(
+					(f) => f.auto && f.fix && confirmed.has(f.id) && !tried.has(f.id),
+				);
+				if (!next?.fix) break;
+				tried.add(next.id);
+				try {
+					await applyFix(this.app, next.fix);
+					done++;
+				} catch (error) {
+					skipped.push(`${next.id}: ${message(error)}`);
+				}
+			}
+		} finally {
+			this.busy = false;
+		}
+		new Notice(
+			skipped.length === 0
+				? `Fixed ${done}.`
+				: `Fixed ${done}, skipped ${skipped.length}:\n${skipped.join("\n")}`,
+			skipped.length === 0 ? 4000 : 12000,
+		);
+		await this.run();
+	}
+}
+
+/** The planned changes of a fix, with the edited text for replacements. */
+function plan(parent: HTMLElement, changes: Change[]): void {
+	const box = parent.createDiv({ cls: "bv-checker-plan" });
+	for (const change of changes) {
+		box.createDiv({ cls: "bv-checker-change", text: describe(change) });
+		if (change.op === "replace") {
+			const edit = minimalEdit(change.before, change.after);
+			if (!edit) continue;
+			const removed = change.before.slice(edit.from, edit.to);
+			if (removed) box.createEl("pre", { cls: "bv-del", text: clip(removed) });
+			if (edit.text)
+				box.createEl("pre", { cls: "bv-ins", text: clip(edit.text) });
+		} else if (change.op === "create") {
+			box.createEl("pre", { cls: "bv-ins", text: clip(change.content) });
+		}
+	}
+}
+
+function clip(text: string): string {
+	return text.length > 400 ? `${text.slice(0, 400)}…` : text;
+}
+
+function message(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+function fail(error: unknown): void {
+	new Notice(`Bubble Vault: ${message(error)}`, 8000);
+	console.error("Bubble Vault", error);
+}
+
+function confirm(app: App, list: Finding[]): Promise<boolean> {
+	return new Promise((resolve) => new ConfirmModal(app, list, resolve).open());
+}
+
+class ConfirmModal extends Modal {
+	private settled = false;
+
+	constructor(
+		app: App,
+		private readonly list: Finding[],
+		private readonly resolve: (ok: boolean) => void,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		this.titleEl.setText(`Fix ${this.list.length} automatically?`);
+		this.modalEl.addClass("bv-modal");
+		this.contentEl.createEl("p", {
+			text: "Each fix is planned again just before it runs. Deleted folders go to the trash.",
+		});
+		const box = this.contentEl.createDiv({ cls: "bv-checker-plan" });
+		for (const f of this.list)
+			for (const change of f.fix ?? [])
+				box.createDiv({ cls: "bv-checker-change", text: describe(change) });
+		new Setting(this.contentEl)
+			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
+			.addButton((b) =>
+				b
+					.setButtonText("Fix all")
+					.setCta()
+					.onClick(() => {
+						this.settled = true;
+						this.resolve(true);
+						this.close();
+					}),
+			);
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+		if (!this.settled) this.resolve(false);
+	}
+}

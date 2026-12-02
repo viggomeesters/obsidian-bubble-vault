@@ -126,3 +126,86 @@ pub fn plan_capture(
         _ => Err(JsError::new("capture planned an unexpected change")),
     }
 }
+
+/// Run every rule over a snapshot and return the findings as JSON.
+///
+/// The snapshot is `{ "entries": [{ "path", "kind": "file" | "folder" }],
+/// "notes": { path: text }, "today": "YYYY-MM-DD" }`. Each finding is
+/// `{ id, rule, path, line, message, auto, fix }`, where `fix` is null or a
+/// list of `{ op: "create" | "replace" | "rename" | "delete-empty-folder", … }`.
+#[wasm_bindgen]
+pub fn check(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
+    use bubble_vault_core::date::Date;
+    use bubble_vault_core::rules::{Entry, EntryKind, Snapshot, check_all};
+    use serde_json::{Value, json};
+
+    let p = profile(toml)?;
+    let bad = |what: &str| JsError::new(&format!("snapshot: {what}"));
+    let input: Value = serde_json::from_str(snapshot_json).map_err(|e| bad(&e.to_string()))?;
+    let mut entries = Vec::new();
+    for entry in input["entries"]
+        .as_array()
+        .ok_or_else(|| bad("no entries"))?
+    {
+        let path = entry["path"]
+            .as_str()
+            .ok_or_else(|| bad("entry without path"))?;
+        let kind = match entry["kind"].as_str() {
+            Some("file") => EntryKind::File,
+            Some("folder") => EntryKind::Folder,
+            _ => return Err(bad("entry kind must be file or folder")),
+        };
+        entries.push(Entry {
+            path: path.to_string(),
+            kind,
+        });
+    }
+    let notes = input["notes"]
+        .as_object()
+        .ok_or_else(|| bad("no notes"))?
+        .iter()
+        .map(|(path, text)| {
+            Ok((
+                path.clone(),
+                text.as_str().ok_or_else(|| bad("note text"))?.to_string(),
+            ))
+        })
+        .collect::<Result<_, JsError>>()?;
+    let today = Date::parse(input["today"].as_str().ok_or_else(|| bad("no today"))?)
+        .map_err(|e| bad(&e.to_string()))?;
+
+    let change = |c: &Change| match c {
+        Change::Create { path, content } => {
+            json!({"op": "create", "path": path, "content": content})
+        }
+        Change::Replace {
+            path,
+            before,
+            after,
+        } => json!({"op": "replace", "path": path, "before": before, "after": after}),
+        Change::Rename { from, to } => json!({"op": "rename", "from": from, "to": to}),
+        Change::DeleteEmptyFolder { path } => json!({"op": "delete-empty-folder", "path": path}),
+    };
+    let findings: Vec<Value> = check_all(
+        &p,
+        &Snapshot {
+            entries,
+            notes,
+            today,
+        },
+    )
+    .iter()
+    .map(|f| {
+        json!({
+            "id": f.id(),
+            "rule": f.rule,
+            "path": f.path,
+            "line": f.line,
+            "message": f.message,
+            "auto": f.auto,
+            "fix": f.fix.as_ref().map(|w| w.changes.iter().map(change).collect::<Vec<_>>()),
+        })
+    })
+    .collect();
+    Ok(Value::Array(findings).to_string())
+}

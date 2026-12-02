@@ -10,9 +10,10 @@ use bubble_vault_core::capture::{self, Capture, Kind};
 use bubble_vault_core::date::{Date, DateTime};
 use bubble_vault_core::event::package_note_path;
 use bubble_vault_core::profile::PROFILE_PATH;
-use bubble_vault_core::rules::{Entry, EntryKind, empty_folder};
 use bubble_vault_core::uri;
 use bubble_vault_core::{Change, Profile};
+
+mod checker;
 
 const USAGE: &str = "\
 bvault — Bubble Vault command line
@@ -20,7 +21,9 @@ bvault — Bubble Vault command line
 USAGE:
   bvault version
   bvault profile check --vault <dir>
-  bvault check --vault <dir>
+  bvault check --vault <dir> [--json] [--today <YYYY-MM-DD>]
+  bvault fix <id> --vault <dir> [--with-links] [--dry-run] [--today <YYYY-MM-DD>]
+  bvault fix --all --vault <dir> [--with-links] [--dry-run] [--today <YYYY-MM-DD>]
   bvault event path --date <YYYY-MM-DD> --title <text> [--parent <folder>]
   bvault bubble --vault <dir> --note <path> --text <text>
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--source <label>] [--dry-run]
@@ -35,6 +38,10 @@ Without --at, bubbles use the local time from the system clock
 (macOS and Linux; on Windows --at is required for now).
 open hands the action to the Obsidian plugin in the background (Route B);
 --print only prints the obsidian:// link.
+check lists findings as `<id>  <message>`; [fix] marks a fix you can apply
+with `bvault fix <id>`, [auto] a fix that `fix --all` applies (rule mode fix).
+A fix that renames a note other notes link to needs --with-links, which also
+rewrites those links.
 Use --text=<value> for text that starts with --.";
 
 fn main() -> ExitCode {
@@ -68,7 +75,9 @@ fn run(args: &[String]) -> Result<(), String> {
             );
             Ok(())
         }
-        ["check"] => check(&flags),
+        ["check"] => checker::check(&flags),
+        ["fix", id] => checker::fix(&flags, Some(id)),
+        ["fix"] => checker::fix(&flags, None),
         ["event", "path"] => {
             let date = Date::parse(flags.required("date")?).map_err(|e| e.to_string())?;
             let path = package_note_path(
@@ -92,10 +101,10 @@ fn run(args: &[String]) -> Result<(), String> {
     }
 }
 
-struct Flags(Vec<(String, Option<String>)>);
+pub(crate) struct Flags(Vec<(String, Option<String>)>);
 
 impl Flags {
-    const SWITCHES: [&'static str; 3] = ["dry-run", "print", "stdin"];
+    const SWITCHES: [&'static str; 6] = ["dry-run", "print", "stdin", "json", "all", "with-links"];
 
     fn parse(args: &[String]) -> Result<Self, String> {
         let mut out = Vec::new();
@@ -121,7 +130,7 @@ impl Flags {
         Ok(Self(out))
     }
 
-    fn get(&self, name: &str) -> Option<&str> {
+    pub(crate) fn get(&self, name: &str) -> Option<&str> {
         self.0
             .iter()
             .rev()
@@ -129,18 +138,18 @@ impl Flags {
             .and_then(|(_, v)| v.as_deref())
     }
 
-    fn has(&self, name: &str) -> bool {
+    pub(crate) fn has(&self, name: &str) -> bool {
         self.0.iter().any(|(n, _)| n == name)
     }
 
-    fn required(&self, name: &str) -> Result<&str, String> {
+    pub(crate) fn required(&self, name: &str) -> Result<&str, String> {
         self.get(name)
             .ok_or_else(|| format!("--{name} is required"))
     }
 }
 
 /// The vault root, its profile, and where the profile came from.
-fn load(flags: &Flags) -> Result<(PathBuf, Profile, String), String> {
+pub(crate) fn load(flags: &Flags) -> Result<(PathBuf, Profile, String), String> {
     let vault = PathBuf::from(flags.required("vault")?);
     if !vault.is_dir() {
         return Err(format!("vault folder not found: {}", vault.display()));
@@ -157,51 +166,6 @@ fn load(flags: &Flags) -> Result<(PathBuf, Profile, String), String> {
         }
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
-}
-
-fn check(flags: &Flags) -> Result<(), String> {
-    let (vault, profile, _) = load(flags)?;
-    let mut entries = Vec::new();
-    walk(&vault, &vault, &mut entries).map_err(|e| e.to_string())?;
-    let findings = empty_folder::check(&profile, &entries);
-    for f in &findings {
-        let fix = if f.fix.is_some() { " [fixable]" } else { "" };
-        println!("{}  {}  {}{fix}", f.rule, f.path, f.message);
-    }
-    println!("{} finding(s)", findings.len());
-    Ok(())
-}
-
-/// Collect every file and folder below `dir`, skipping hidden folders.
-fn walk(root: &Path, dir: &Path, out: &mut Vec<Entry>) -> std::io::Result<()> {
-    for item in fs::read_dir(dir)? {
-        let item = item?;
-        let path = item.path();
-        let rel = path
-            .strip_prefix(root)
-            .map_err(std::io::Error::other)?
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
-        let kind = item.file_type()?;
-        if kind.is_dir() {
-            let hidden = item.file_name().to_string_lossy().starts_with('.');
-            out.push(Entry {
-                path: rel,
-                kind: EntryKind::Folder,
-            });
-            if !hidden {
-                walk(root, &path, out)?;
-            }
-        } else {
-            out.push(Entry {
-                path: rel,
-                kind: EntryKind::File,
-            });
-        }
-    }
-    Ok(())
 }
 
 fn bubble(flags: &Flags) -> Result<(), String> {
@@ -356,7 +320,7 @@ fn apply_create(root: &Path, rel: &str, content: &str) -> Result<(), CreateError
 }
 
 /// Refuse absolute paths and `..` in a vault-relative path.
-fn check_relative(rel: &str) -> Result<(), String> {
+pub(crate) fn check_relative(rel: &str) -> Result<(), String> {
     let path = Path::new(rel);
     if path.is_absolute()
         || path
@@ -371,7 +335,7 @@ fn check_relative(rel: &str) -> Result<(), String> {
 /// Resolve a vault-relative path and refuse anything that leaves the vault,
 /// including through symbolic links. A symlinked note itself is refused too,
 /// because an atomic rename would replace the link with a plain file.
-fn inside(vault: &Path, rel: &str) -> Result<PathBuf, String> {
+pub(crate) fn inside(vault: &Path, rel: &str) -> Result<PathBuf, String> {
     let rel_path = Path::new(rel);
     let escape = || format!("path must stay inside the vault: {rel}");
     check_relative(rel)?;
@@ -391,7 +355,7 @@ fn inside(vault: &Path, rel: &str) -> Result<PathBuf, String> {
 }
 
 /// Write `after` atomically, but only when the file still holds `before`.
-fn apply_replace(path: &Path, change: &Change) -> Result<(), String> {
+pub(crate) fn apply_replace(path: &Path, change: &Change) -> Result<(), String> {
     let Change::Replace { before, after, .. } = change else {
         return Err("internal: expected a Replace change".into());
     };
@@ -475,12 +439,12 @@ fn run_launcher(program: &str, args: &[&str]) -> Result<(), String> {
 /// Local wall-clock time. The core stays clock-free; the CLI asks the OS.
 /// Uses `date`, so on Windows pass `--at` explicitly.
 #[cfg(not(unix))]
-fn now() -> Result<DateTime, String> {
+pub(crate) fn now() -> Result<DateTime, String> {
     Err("no local clock on this platform yet; pass --at <YYYY-MM-DDTHH:MM>".into())
 }
 
 #[cfg(unix)]
-fn now() -> Result<DateTime, String> {
+pub(crate) fn now() -> Result<DateTime, String> {
     let output = std::process::Command::new("date")
         .arg("+%Y-%m-%dT%H:%M")
         .output()

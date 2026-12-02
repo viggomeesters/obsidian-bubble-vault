@@ -36,3 +36,23 @@ test("plan capture avoids taken folders", () => {
   assert.equal(plan.path, "inbox/20261202-call-the-bank-2/20261202-call-the-bank-2.md");
   assert.match(plan.content, /status: "🔴 to-do"/);
 });
+
+test("check finds rule violations with planned fixes", () => {
+  const snapshot = {
+    entries: [
+      { path: "inbox", kind: "folder" },
+      { path: "inbox/loose.md", kind: "file" },
+      { path: "empty", kind: "folder" },
+    ],
+    notes: { "inbox/loose.md": "t\n" },
+    today: "2026-12-02",
+  };
+  const findings = JSON.parse(wasm.check("", JSON.stringify(snapshot)));
+  const ids = findings.map((f: { id: string }) => f.id);
+  assert.deepEqual(ids, ["empty-folder:empty", "stray-file-in-area-root:inbox/loose.md"]);
+  assert.equal(findings[0].auto, true);
+  assert.deepEqual(findings[1].fix, [
+    { op: "rename", from: "inbox/loose.md", to: "inbox/20261202-loose/20261202-loose.md" },
+  ]);
+  assert.throws(() => wasm.check("", "{}"), /snapshot/);
+});

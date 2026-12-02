@@ -2,7 +2,13 @@
 //! may carry a planned fix.
 
 pub mod empty_folder;
+pub mod folders;
+pub mod notes;
 
+use std::collections::BTreeMap;
+
+use crate::date::Date;
+use crate::profile::{Profile, RuleMode};
 use crate::writeset::WriteSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,14 +24,67 @@ pub struct Entry {
     pub kind: EntryKind,
 }
 
+/// What the rules look at: the tree, the text of the notes to check and
+/// today's date (for planned names). Notes left out of `notes` are not read
+/// by the note rules, so a caller can check one note or one folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub entries: Vec<Entry>,
+    pub notes: BTreeMap<String, String>,
+    pub today: Date,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     pub rule: &'static str,
     pub path: String,
+    /// One-based line number, for findings inside a note.
     pub line: Option<usize>,
     pub message: String,
-    /// The planned fix; `None` when the rule only reports.
+    /// The planned fix; `None` when the rule cannot fix this finding.
     pub fix: Option<WriteSet>,
+    /// The rule is in `fix` mode: `fix --all` applies this fix. In `report`
+    /// mode the fix is still offered, one finding at a time.
+    pub auto: bool,
+}
+
+impl Finding {
+    /// A stable id for `bvault fix <id>`: `rule:path` or `rule:path:line`.
+    pub fn id(&self) -> String {
+        match self.line {
+            Some(line) => format!("{}:{}:{line}", self.rule, self.path),
+            None => format!("{}:{}", self.rule, self.path),
+        }
+    }
+}
+
+/// Run every rule, sorted by path, line and rule.
+pub fn check_all(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
+    let mut out = empty_folder::check(profile, &snapshot.entries);
+    out.extend(folders::check(profile, snapshot));
+    out.extend(notes::check(profile, snapshot));
+    out.sort_by(|a, b| (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule)));
+    out
+}
+
+/// Build a finding under the rule's mode; `None` when the rule is off.
+pub(crate) fn finding(
+    profile: &Profile,
+    rule: &'static str,
+    path: impl Into<String>,
+    line: Option<usize>,
+    message: impl Into<String>,
+    fix: Option<WriteSet>,
+) -> Option<Finding> {
+    let mode = profile.rule_mode(rule);
+    (mode != RuleMode::Off).then(|| Finding {
+        rule,
+        path: path.into(),
+        line,
+        message: message.into(),
+        auto: mode == RuleMode::Fix && fix.is_some(),
+        fix,
+    })
 }
 
 /// True when a path is hidden (any component starts with `.`) or sits in a
@@ -33,4 +92,18 @@ pub struct Finding {
 pub fn is_skipped(path: &str, ignore: &[String]) -> bool {
     path.split('/')
         .any(|part| part.starts_with('.') || ignore.iter().any(|i| i == part))
+}
+
+/// Parent folder and name of a vault path; the root is `""`.
+pub(crate) fn split(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
+}
+
+/// Join a folder and a name; the root folder is `""`.
+pub(crate) fn join(folder: &str, name: &str) -> String {
+    if folder.is_empty() {
+        name.to_string()
+    } else {
+        format!("{folder}/{name}")
+    }
 }

@@ -24,7 +24,36 @@ export interface ProfileInfo {
   taskSource: string;
 }
 
+/** One planned change of a fix, as the core describes it. */
+export type Change =
+  | { op: "create"; path: string; content: string }
+  | { op: "replace"; path: string; before: string; after: string }
+  | { op: "rename"; from: string; to: string }
+  | { op: "delete-empty-folder"; path: string };
+
+export interface Finding {
+  id: string;
+  rule: string;
+  path: string;
+  /** One-based line inside the note, or null. */
+  line: number | null;
+  message: string;
+  /** The rule is in fix mode: "Fix all" applies this fix. */
+  auto: boolean;
+  fix: Change[] | null;
+}
+
+/** What the rules look at; `notes` holds only the notes to check. */
+export interface Snapshot {
+  entries: { path: string; kind: "file" | "folder" }[];
+  notes: Record<string, string>;
+  today: string;
+}
+
 export const core = {
+  check(toml: string, snapshot: Snapshot): Finding[] {
+    return JSON.parse(init().check(toml, JSON.stringify(snapshot))) as Finding[];
+  },
   loadProfile(toml: string): ProfileInfo {
     return JSON.parse(init().loadProfile(toml)) as ProfileInfo;
   },

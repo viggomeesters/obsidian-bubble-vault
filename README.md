@@ -9,13 +9,13 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a78bfa"></a>
-  <img alt="Status: M2 plugin shell" src="https://img.shields.io/badge/status-M2%20plugin%20shell-60a5fa">
+  <img alt="Status: M3 checker" src="https://img.shields.io/badge/status-M3%20checker-60a5fa">
   <img alt="Core: Rust and WASM" src="https://img.shields.io/badge/core-Rust%20%2B%20WASM-f97316">
 </p>
 
 ---
 
-> **Status: early.** The plugin shell works: sidebar, Add Bubble, Note to Bubbles, Quick Note and Quick Task, and the `obsidian://` bridge. The checker, task actions and settings follow. See the [roadmap](#roadmap).
+> **Status: early.** The plugin works: sidebar, Add Bubble, Note to Bubbles, Quick Note and Quick Task, the `obsidian://` bridge, and the checker with quick fixes. Task actions and settings follow. See the [roadmap](#roadmap).
 
 ## What it is
 
@@ -130,11 +130,14 @@ The foundation already includes a working `bvault` binary. You need Rust 1.89 or
 ```bash
 cargo build --release
 ./target/release/bvault check --vault ~/Notes
+./target/release/bvault fix --all --dry-run --vault ~/Notes
 ./target/release/bvault event path --date 2026-12-02 --title "Call with supplier" --parent dossiers/new-office
 ./target/release/bvault bubble --vault ~/Notes --note dossiers/new-office/new-office.md --text "Keys at reception."
 ./target/release/bvault capture note --vault ~/Notes --text "Call supplier about delivery"
 echo "Renew passport" | ./target/release/bvault capture task --vault ~/Notes --stdin
 ```
+
+`check` lists every finding with its id; `[auto]` marks the fixes that `fix --all` applies, `[fix]` the ones you apply one at a time with `bvault fix <id>`. A rename that changes links in other notes needs `--with-links`.
 
 `capture` makes a new event package in the inbox, with the first line as title and the full text as the first bubble, and prints the new note's path. It never overwrites: a taken name gets `-2`, `-3` and so on. Ready-made launcher scripts for Raycast, Alfred, Shortcuts and plain shells are in [`docs/launchers.md`](docs/launchers.md).
 
@@ -178,8 +181,8 @@ The link is `obsidian://bubble-vault?vault=<name>&do=<action>&file=<path>&text=<
 | --- | --- |
 | **M0 foundation** | design, profile defaults, event package naming, bubble insertion, `empty-folder`, the first `bvault` commands |
 | **M1 CLI capture** | `bvault capture note/task`, launcher examples |
-| **M2 plugin shell** ← you are here | WASM build, sidebar, commands, URI bridge, Add Bubble and Note to Bubbles in the editor, `styles.css` |
-| **M3 checker** | all rules, checker view, quick fixes with preview |
+| **M2 plugin shell** | WASM build, sidebar, commands, URI bridge, Add Bubble and Note to Bubbles in the editor, `styles.css` |
+| **M3 checker** ← you are here | all rules, checker view, quick fixes with preview, `bvault fix` |
 | **M4 tasks** | Task from Note, status, plan, today, deadline, move |
 | **M5 release** | settings UI, docs and screenshots, Obsidian Community submission |
 

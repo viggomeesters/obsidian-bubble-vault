@@ -147,3 +147,102 @@
   resize: vertical;
   font-family: var(--font-text);
 }
+
+/* ---- Checker ---------------------------------------------------------- */
+
+.bv-checker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-3);
+}
+
+.bv-checker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bv-checker-summary {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.bv-checker .setting-item {
+  padding: var(--size-4-1) 0;
+  border: none;
+}
+
+.bv-checker-fix-all {
+  align-self: flex-start;
+}
+
+.bv-checker-rule {
+  margin-top: var(--size-4-3);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  font-family: var(--font-monospace);
+}
+
+.bv-checker-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--size-2-1) var(--size-4-2);
+  padding: var(--size-4-2) 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.bv-checker-path {
+  grid-column: 1;
+  overflow-wrap: anywhere;
+  font-size: var(--font-ui-small);
+}
+
+.bv-checker-message {
+  grid-column: 1;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-checker-actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
+}
+
+.bv-badge {
+  padding: 0 var(--size-4-1);
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-hover);
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-checker-plan {
+  grid-column: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.bv-checker-plan pre {
+  margin: 0;
+  padding: var(--size-2-2) var(--size-4-2);
+  border-radius: var(--radius-s);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-del {
+  background: rgba(var(--color-red-rgb), 0.1);
+}
+
+.bv-ins {
+  background: rgba(var(--color-green-rgb), 0.1);
+}

@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Checker (M3): the rules `folder-note-missing`, `readme-instead-of-folder-note`, `event-package-mismatch`, `name-case`, `stray-file-in-area-root`, `activity-not-last`, `bubble-malformed` and `link-style` next to `empty-folder`, each with a rule mode (`off`, `report`, `fix`) and stable finding ids.
+- `bvault check --json` and `bvault fix <id> | --all`, with `--dry-run`, planned link updates behind `--with-links`, and checked renames, creates and folder deletes.
+- Plugin checker view with the commands `check.note`, `check.folder` and `check.vault`: findings grouped by rule, a preview of planned fixes, Fix per finding and "Fix all automatic" after a confirmation. Empty folders go to the trash. The plugin now needs Obsidian 1.6.6.
 - Obsidian plugin (`plugin/`): sidebar with Add Bubble, Note to Bubbles, Quick Note and Quick Task; commands with the action ids; text modals; `styles.css` for day headers, bubbles and the sidebar. The profile is read from `.bubble-vault/profile.toml` for every action.
 - `crates/bubble-vault-wasm`: the core as WebAssembly, inlined into the plugin's `main.js`.
 - Note to Bubbles in the core: loose paragraphs or a selection become bubbles, one per paragraph, a list stays one bubble.

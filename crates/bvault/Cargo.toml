@@ -10,3 +10,4 @@ publish = false
 
 [dependencies]
 bubble-vault-core = { path = "../bubble-vault-core" }
+serde_json = "1"

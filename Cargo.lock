@@ -30,6 +30,7 @@ name = "bvault"
 version = "0.0.1"
 dependencies = [
  "bubble-vault-core",
+ "serde_json",
 ]
 
 [[package]]
