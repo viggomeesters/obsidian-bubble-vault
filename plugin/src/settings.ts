@@ -42,6 +42,10 @@ const RULES: Record<string, [string, string]> = {
 		"Loose files in a root folder",
 		"Files directly in the inbox, dossiers or contacts folder.",
 	],
+	"folder-out-of-place": [
+		"Folders in the wrong place",
+		"A dossier or contact directly in the contacts folder instead of its group or the dossiers.",
+	],
 	"bubble-malformed": [
 		"Malformed bubbles",
 		"Bubbles without footer, days out of order.",

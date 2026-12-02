@@ -95,6 +95,7 @@ event-package-mismatch = "fix"
 name-case = "report"
 activity-not-last = "report"
 stray-file-in-area-root = "report"
+folder-out-of-place = "report"
 bubble-malformed = "report"
 link-style = "report"
 ```
@@ -166,6 +167,7 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `name-case` | names that break the naming case | rename (report only by default) |
 | `activity-not-last` | a section after `## Activity` | report; moving content is a human call |
 | `stray-file-in-area-root` | loose files directly in the inbox, dossiers or contacts root | move a note into its own inbox event package |
+| `folder-out-of-place` | a folder directly in the contacts root that is not `people` or `companies` | move it to its contact group (from `contact_kind`) or to the dossiers |
 | `bubble-malformed` | a bubble without footer or day header, an invalid or out-of-order day, callouts without a blank line between them | insert the missing blank lines; report the rest |
 | `link-style` | aliased or path-qualified wikilinks where the profile wants bare `[[slug]]` | rewrite the link |
 
