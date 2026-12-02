@@ -16,6 +16,7 @@ import {
 } from "obsidian";
 import { type Change, type Finding, type Snapshot, core } from "./core.ts";
 import { minimalEdit, stamp } from "./diff.ts";
+import { safeSnippetName, writableHidden } from "./paths.ts";
 import { isSubmitKey } from "./keys.ts";
 import { RULES } from "./settings.ts";
 import { type GroupBy, groupFindings, shortFolder, splitPath } from "./state.ts";
@@ -99,7 +100,7 @@ async function enabledSnippets(app: App): Promise<Record<string, string>> {
 				: undefined;
 		if (!Array.isArray(names)) return out;
 		for (const name of names) {
-			if (typeof name !== "string") continue;
+			if (typeof name !== "string" || !safeSnippetName(name)) continue;
 			const path = `${dir}/snippets/${name}.css`;
 			if (await adapter.exists(path)) out[path] = await adapter.read(path);
 		}
@@ -176,11 +177,56 @@ async function verifyEmpty(app: App, path: string): Promise<void> {
 }
 
 /**
+ * Check the whole plan before the first write: hidden paths stay in the
+ * snippets folder, and every create and replace still fits the vault (a
+ * path an earlier change of the plan makes is checked when it is applied).
+ */
+async function preflight(app: App, changes: Change[]): Promise<void> {
+	const adapter = app.vault.adapter;
+	const made = new Set<string>();
+	for (const change of changes) {
+		const path = change.op === "rename" ? change.to : change.path;
+		if (hidden(path) && !writableHidden(path, app.vault.configDir))
+			throw new Error(`${path} is outside the snippets folder; nothing changed`);
+		if (change.op === "rename") {
+			made.add(change.to);
+			continue;
+		}
+		if ([...made].some((m) => change.path === m || change.path.startsWith(`${m}/`)))
+			continue;
+		if (change.op === "create") {
+			const exists = hidden(change.path)
+				? await adapter.exists(change.path)
+				: taken(app, change.path);
+			if (exists)
+				throw new Error(`${change.path} already exists; nothing changed`);
+			made.add(change.path);
+		} else if (change.op === "replace") {
+			let current: string | null = null;
+			if (hidden(change.path)) {
+				if (await adapter.exists(change.path))
+					current = await adapter.read(change.path);
+			} else {
+				const file = app.vault.getFileByPath(change.path);
+				if (file) current = await app.vault.read(file);
+			}
+			if (current === null)
+				throw new Error(`${change.path} no longer exists; nothing changed`);
+			if (current !== change.before)
+				throw new Error(
+					`${change.path} changed since the check; run the check again`,
+				);
+		}
+	}
+}
+
+/**
  * Apply a fix change by change; stop at the first change that no longer
  * fits the vault. Renames go through the file manager, so links follow
  * Obsidian's "Automatically update internal links" setting.
  */
 export async function applyFix(app: App, changes: Change[]): Promise<void> {
+	await preflight(app, changes);
 	for (const [index, change] of changes.entries()) {
 		switch (change.op) {
 			case "create": {

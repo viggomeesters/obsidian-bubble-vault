@@ -161,6 +161,39 @@ fn scan(css: &str, from: usize, to: usize, out: &mut Vec<Rule>) {
     }
 }
 
+/// Every block is closed and every comment and string ends: only then are
+/// the ranges from [`rules`] safe to edit.
+pub(crate) fn balanced(css: &str) -> bool {
+    let bytes = css.as_bytes();
+    let mut depth = 0i32;
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some(next) = skip(bytes, i) {
+            let closed = match bytes[i] {
+                b'/' => next >= i + 4 && &bytes[next - 2..next] == b"*/",
+                q => next >= i + 2 && bytes[next - 1] == q,
+            };
+            if !closed {
+                return false;
+            }
+            i = next;
+            continue;
+        }
+        match bytes[i] {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    depth == 0
+}
+
 pub(crate) fn rules(css: &str) -> Vec<Rule> {
     let mut out = Vec::new();
     scan(css, 0, css.len(), &mut out);
@@ -241,5 +274,14 @@ mod tests {
             remove(SHEET, &[c]),
             "/* tiles */\n.a, .b[x=\"1,2\"] { color: red; }\n@media (min-width: 1px) {\n}\n.d {}\n"
         );
+    }
+
+    #[test]
+    fn unclosed_blocks_are_not_balanced() {
+        assert!(balanced(SHEET));
+        assert!(!balanced(".a { color: red;\n.b { color: blue; }\n"));
+        assert!(!balanced(".a { content: \"x; }\n"));
+        assert!(!balanced("/* open\n.a {}\n"));
+        assert!(!balanced(".a {} }\n"));
     }
 }

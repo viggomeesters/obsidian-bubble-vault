@@ -69,6 +69,30 @@ fn tag(text: &str) -> String {
     format!("{:08x}", hash >> 32)
 }
 
+/// The fix of a finding on `path`: only for a sheet that parses cleanly,
+/// and only for the first finding on that sheet (later ones would edit a
+/// text the first fix has changed; a new check offers them again).
+fn plan(
+    fixed: &mut BTreeSet<String>,
+    path: &str,
+    css: &str,
+    gone: &[&Selector],
+) -> (Option<WriteSet>, &'static str) {
+    if !css::balanced(css) {
+        return (
+            None,
+            " The snippet has an unclosed block, comment or string; fix it by hand.",
+        );
+    }
+    if !fixed.insert(path.to_string()) {
+        return (
+            None,
+            " Fix the other finding on this snippet first, then check again.",
+        );
+    }
+    (Some(fix(path, css, gone)), "")
+}
+
 /// The fix: a backup of the snippet, then the snippet without `gone`.
 fn fix(path: &str, css: &str, gone: &[&Selector]) -> WriteSet {
     let stem = path.strip_suffix(".css").unwrap_or(path);
@@ -137,6 +161,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         .collect();
     let index = LinkIndex::new(files.iter().copied());
 
+    let mut fixed: BTreeSet<String> = BTreeSet::new();
     // Tiles on navigation pages: each styled tile is reported on its page.
     let mut on_tiles: BTreeSet<usize> = BTreeSet::new();
     for (page, text) in &snapshot.notes {
@@ -173,18 +198,19 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         for (snippet, (tiles, found, line)) in per {
             let mine: Vec<&Hit<'_>> = found.iter().map(|&n| &hits[n]).collect();
             let gone: Vec<&Selector> = mine.iter().map(|h| &h.selector).collect();
+            let (fix, note) = plan(&mut fixed, snippet, &snapshot.snippets[snippet], &gone);
             out.extend(finding(
                 profile,
                 TILE_STYLE,
                 page,
                 Some(line),
                 format!(
-                    "{} styled on {} own by {snippet} (line {}); all tiles of a page share one colour and icon.",
+                    "{} styled on {} own by {snippet} (line {}); all tiles of a page share one colour and icon.{note}",
                     tiles.join(", "),
                     if tiles.len() == 1 { "its" } else { "their" },
                     lines(&mine),
                 ),
-                Some(fix(snippet, &snapshot.snippets[snippet], &gone)),
+                fix,
             ));
         }
     }
@@ -220,17 +246,18 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     for (snippet, found) in dead {
         let gone: Vec<&Selector> = found.iter().map(|h| &h.selector).collect();
         let values: Vec<String> = found.iter().map(|h| h.value.to_string()).collect();
+        let (fix, note) = plan(&mut fixed, snippet, &snapshot.snippets[snippet], &gone);
         out.extend(finding(
             profile,
             TILE_STYLE,
             snippet,
             Some(found[0].selector.line),
             format!(
-                "Dead tile CSS on line {}: no note matches {}.",
+                "Dead tile CSS on line {}: no note matches {}.{note}",
                 lines(&found),
                 short(values)
             ),
-            Some(fix(snippet, &snapshot.snippets[snippet], &gone)),
+            fix,
         ));
     }
     out
@@ -308,17 +335,32 @@ mod tests {
 
     #[test]
     fn dead_rules_are_reported_on_the_snippet() {
-        let css = "/* old */\n.vault-dashboard a[data-href=\"15-projects/old/old\"] { color: red; }\n.vault-navigation a[data-href$=\"/garden/garden\"] { color: green; }\n";
+        let css = "/* old */\n.vault-dashboard a[data-href=\"15-projects/old/old\"] { color: red; }\n.other { color: green; }\n";
         let f = run(css);
-        assert_eq!(f.len(), 2, "{f:?}");
+        assert_eq!(f.len(), 1, "{f:?}");
         let dead = f.iter().find(|f| f.path == SNIPPET).unwrap();
         assert_eq!(dead.line, Some(2));
         let Change::Replace { after, .. } = &dead.fix.as_ref().unwrap().changes[1] else {
             panic!()
         };
-        assert_eq!(
-            after,
-            "/* old */\n.vault-navigation a[data-href$=\"/garden/garden\"] { color: green; }\n"
-        );
+        assert_eq!(after, "/* old */\n.other { color: green; }\n");
+    }
+
+    #[test]
+    fn unbalanced_sheet_is_reported_without_fix() {
+        let css =
+            ".vault-dashboard a[data-href$=\"/house/house\"] { color: red; }\n.x { color: blue;\n";
+        let f = run(css);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].fix.is_none());
+        assert!(f[0].message.contains("unclosed"));
+    }
+
+    #[test]
+    fn one_fix_per_snippet() {
+        let css = ".vault-dashboard a[data-href$=\"/house/house\"] { color: red; }\n.vault-dashboard a[data-href=\"gone/gone\"] { color: red; }\n";
+        let f = run(css);
+        assert_eq!(f.len(), 2, "{f:?}");
+        assert_eq!(f.iter().filter(|f| f.fix.is_some()).count(), 1);
     }
 }
