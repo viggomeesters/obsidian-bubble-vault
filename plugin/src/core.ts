@@ -106,10 +106,10 @@ export const core = {
     id: string,
     taken: string[],
     base?: string,
-  ): { bubble: true } | { path: string; content: string } {
+  ): { bubble: true } | { path: string; changes: Change[] } {
     return JSON.parse(init().planAdd(toml, path, text, at, id, taken, base)) as
       | { bubble: true }
-      | { path: string; content: string };
+      | { path: string; changes: Change[] };
   },
   loadProfile(toml: string): ProfileInfo {
     return JSON.parse(init().loadProfile(toml)) as ProfileInfo;

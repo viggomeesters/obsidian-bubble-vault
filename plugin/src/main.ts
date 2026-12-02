@@ -340,9 +340,11 @@ export default class BubbleVaultPlugin extends Plugin {
 		);
 		if (!text?.trim()) return;
 		try {
-			const here = file.parent;
-			const taken =
-				here?.children.filter((c) => c instanceof TFolder).map((c) => c.path) ?? [];
+			// A new wiki may land outside this folder, so every folder counts.
+			const taken = this.app.vault
+				.getAllLoadedFiles()
+				.filter((f) => f instanceof TFolder)
+				.map((f) => f.path);
 			const plan = core.planAdd(
 				profile.toml,
 				file.path,
@@ -356,11 +358,10 @@ export default class BubbleVaultPlugin extends Plugin {
 				await this.addBubble(text, file.path);
 				return;
 			}
-			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
-			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
-				await this.app.vault.createFolder(folder);
-			}
-			const made = await this.app.vault.create(plan.path, plan.content);
+			// The note and, for a wiki, its own Bases.
+			await applyFix(this.app, plan.changes);
+			const made = this.app.vault.getAbstractFileByPath(plan.path);
+			if (!(made instanceof TFile)) throw new Error(`${plan.path} was not created`);
 			// Give the new note its buttons and blocks straight away.
 			await fixNote(this.app, profile.toml, made.path);
 			new Notice(`${ADD_LABEL[what]}: ${made.basename}`);

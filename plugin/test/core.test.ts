@@ -103,7 +103,7 @@ test("profile settings read and write one key", () => {
   const s = JSON.parse(wasm.profileSettings(""));
   assert.equal(s.values["folders.inbox"], "inbox");
   assert.equal(s.values["rules.empty-folder"], "fix");
-  assert.equal(s.rules.length, 24);
+  assert.equal(s.rules.length, 27);
   assert.equal(s.values["folders.templates"], "");
   assert.equal(s.values["tasks.id_pattern"], "{code}-T{nn}");
   assert.equal(s.values["layers.adopt_bubble"], false);
@@ -140,6 +140,14 @@ test("planAdd picks the next item by note kind", () => {
     wasm.planAdd("", "dossiers/dossiers.md", "Garden", "2026-12-02T14:05", "id-1", ["dossiers/garden"]),
   );
   assert.equal(wiki.path, "dossiers/garden-2/garden-2.md");
+  assert.deepEqual(
+    wiki.changes.map((c: { path: string }) => c.path),
+    [
+      "dossiers/garden-2/garden-2.md",
+      "dossiers/garden-2/garden-2-events.base",
+      "dossiers/garden-2/garden-2-taken.base",
+    ],
+  );
 });
 
 test("check fixes a wrong Back button with the vault's Finder link", () => {
@@ -149,10 +157,11 @@ test("check fixes a wrong Back button with the vault's Finder link", () => {
     notes: { "dossiers/x/x.md": note },
     today: "2026-12-02",
     base: "/v",
-  })));
-  assert.equal(found.length, 1);
-  assert.equal(found[0].rule, "shortcuts");
-  const change = found[0].fix?.[0];
+  }))) as { rule: string; fix?: { op: string; after?: string }[] }[];
+  // The wiki rules report its missing frontmatter and blocks too.
+  const shortcuts = found.filter((f) => f.rule === "shortcuts");
+  assert.equal(shortcuts.length, 1);
+  const change = shortcuts[0].fix?.[0];
   assert.ok(change?.op === "replace");
   assert.equal(
     change.after,

@@ -16,8 +16,8 @@ use crate::writeset::Change;
 pub enum Plan {
     /// Add a bubble to the note itself.
     Bubble,
-    /// Create this file.
-    Create { path: String, content: String },
+    /// Make these files; `path` is the new note to open.
+    Create { path: String, changes: Vec<Change> },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -63,9 +63,11 @@ pub fn plan(
     taken: impl Fn(&str) -> bool,
 ) -> Result<Plan, AddError> {
     let here = folder(path);
-    let create = |change: Change| match change {
-        Change::Create { path, content } => Ok(Plan::Create { path, content }),
-        _ => unreachable!("capture only creates"),
+    let create = |change: Change| {
+        Ok(Plan::Create {
+            path: change.target().to_string(),
+            changes: vec![change],
+        })
     };
     match target(profile, path).ok_or(AddError::NotANote)? {
         "bubble" => Ok(Plan::Bubble),
@@ -141,20 +143,33 @@ fn wiki(
         .chain((2..=999).map(|n| format!("{stem}-{n}")))
         .find(|name| !taken(&folder(name)))
         .ok_or_else(|| CaptureError::NoFreeName(stem.clone()))?;
+    let here = folder(&name);
+    let path = format!("{here}/{name}.md");
     let content = template::wiki(
         profile,
         &template::Wiki {
             title: &title,
-            folder: &folder(&name),
+            folder: &here,
             at,
             id,
             base,
         },
     );
-    Ok(Plan::Create {
-        path: format!("{}/{name}.md", folder(&name)),
+    let blocks = template::wiki_template(profile, &parent, None, None)
+        .map_or(&[][..], |t| t.blocks.as_slice());
+    let mut changes = vec![Change::Create {
+        path: path.clone(),
         content,
-    })
+    }];
+    changes.extend(
+        template::base_files(profile, blocks, &here)
+            .into_iter()
+            .map(|(file, content)| Change::Create {
+                path: format!("{here}/{file}"),
+                content,
+            }),
+    );
+    Ok(Plan::Create { path, changes })
 }
 
 fn clean(folder: &str) -> String {
@@ -181,7 +196,23 @@ mod tests {
 
     fn created(plan: Plan) -> (String, String) {
         match plan {
-            Plan::Create { path, content } => (path, content),
+            Plan::Create { path, changes } => match &changes[0] {
+                Change::Create { content, .. } => (path, content.clone()),
+                other => panic!("{other:?}"),
+            },
+            Plan::Bubble => panic!("expected Create"),
+        }
+    }
+
+    fn files(plan: Plan) -> Vec<(String, String)> {
+        match plan {
+            Plan::Create { changes, .. } => changes
+                .into_iter()
+                .map(|c| match c {
+                    Change::Create { path, content } => (path, content),
+                    other => panic!("{other:?}"),
+                })
+                .collect(),
             Plan::Bubble => panic!("expected Create"),
         }
     }
@@ -204,7 +235,7 @@ mod tests {
         assert_eq!(path, "dossiers/garden/garden.md");
         assert_eq!(
             content,
-            "---\ntype: collection\ncategory: \"dossier\"\nstatus: active\nlayer: wiki\ncreated: 2026-12-02\ntitle: \"Garden\"\nobsidianUIMode: preview\ncssclasses: [folder-note, vault-navigation, vault-dashboard, vault-wiki, vault-wiki-direct, vault-wiki-events]\n---\n\n# Garden\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n"
+            "---\ntype: collection\ncategory: \"dossier\"\nstatus: active\nlayer: wiki\ncreated: 2026-12-02\ntitle: \"Garden\"\nobsidianUIMode: preview\ncssclasses: [folder-note, vault-navigation, vault-dashboard, vault-wiki, vault-wiki-direct, vault-wiki-events]\n---\n\n# Garden\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n> - [[garden-events.base#Events|Events →]]\n> - [[garden-taken.base#All tasks|Tasks →]]\n\n> [!info|event-summary] Event notes\n>\n> ![[garden-events.base#Event notes]]\n\n> [!info|event-summary] Tasks\n>\n> ![[garden-taken.base#Task summary]]\n\n> [!navigation|locations]\n\n```wiki-toc\n```\n"
         );
     }
 
@@ -224,11 +255,16 @@ mod tests {
             ("contacts/contacts.md", "dossiers/garden/garden.md"),
             ("areas/areas.md", "dossiers/garden/garden.md"),
         ] {
-            let (path, content) =
-                created(plan(&p, page, "Garden", at(), "c-1", Some("/v"), |_| false).unwrap());
+            let made = files(plan(&p, page, "Garden", at(), "c-1", Some("/v"), |_| false).unwrap());
+            let (path, content) = &made[0];
             assert_eq!(path, want);
             assert!(content.contains("![[garden-events.base]]\n"), "{content}");
-            let found = crate::rules::findings_for(&p, &[(&path, &content)], Some("/v"));
+            let dir = want.rsplit_once('/').unwrap().0;
+            assert_eq!(made[1].0, format!("{dir}/garden-events.base"));
+            assert_eq!(made[2].0, format!("{dir}/garden-taken.base"));
+            let all: Vec<(&str, &str)> =
+                made.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+            let found = crate::rules::findings_for(&p, &all, Some("/v"));
             assert!(found.is_empty(), "{page}: {found:#?}");
         }
     }

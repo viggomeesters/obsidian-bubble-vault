@@ -248,15 +248,21 @@ pub struct WikiTemplate {
     /// `{title}`, `{date}` and `{id}`.
     #[serde(default)]
     pub frontmatter: String,
+    /// The blocks of the wiki, in order, below the navigation buttons:
+    /// `events` and `tasks` (the wiki's own Bases, embedded, with buttons
+    /// to their lists), `locations`, `toc` and `project-meta`.
+    #[serde(default)]
+    pub blocks: Vec<String>,
 }
 
 impl WikiTemplate {
-    fn new(category: &str, kind: &str, folder: &str, frontmatter: &str) -> Self {
+    fn new(category: &str, kind: &str, folder: &str, frontmatter: &str, blocks: &[&str]) -> Self {
         Self {
             category: category.into(),
             kind: kind.into(),
             folder: folder.into(),
             frontmatter: frontmatter.into(),
+            blocks: blocks.iter().map(|b| b.to_string()).collect(),
         }
     }
 }
@@ -264,6 +270,12 @@ impl WikiTemplate {
 /// The extra frontmatter of a dossier or project wiki.
 const TOPIC: &str =
     "status: active\nlayer: wiki\ncreated: {date}\ntitle: {title}\nobsidianUIMode: preview";
+
+/// The blocks of a dossier or project wiki.
+const TOPIC_BLOCKS: &[&str] = &["events", "tasks", "locations", "toc"];
+
+/// The blocks of a contact wiki: as a dossier, without locations.
+const CONTACT_BLOCKS: &[&str] = &["events", "tasks", "toc"];
 
 /// The extra frontmatter of a contact wiki.
 fn contact(kind: &str) -> String {
@@ -298,14 +310,21 @@ impl Default for Templates {
             .map(String::from)
             .to_vec(),
             wiki: vec![
-                WikiTemplate::new("dossier", "collection", "", TOPIC),
-                WikiTemplate::new("project", "project", "", TOPIC),
-                WikiTemplate::new("person", "entity", "contacts/people", &contact("person")),
+                WikiTemplate::new("dossier", "collection", "", TOPIC, TOPIC_BLOCKS),
+                WikiTemplate::new("project", "project", "", TOPIC, TOPIC_BLOCKS),
+                WikiTemplate::new(
+                    "person",
+                    "entity",
+                    "contacts/people",
+                    &contact("person"),
+                    CONTACT_BLOCKS,
+                ),
                 WikiTemplate::new(
                     "organization",
                     "entity",
                     "contacts/companies",
                     &contact("organization"),
+                    CONTACT_BLOCKS,
                 ),
             ],
         }

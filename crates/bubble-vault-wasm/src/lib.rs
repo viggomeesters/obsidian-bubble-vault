@@ -10,6 +10,7 @@ use bubble_vault_core::move_note;
 use bubble_vault_core::task::{self, DateField, FromNote};
 use bubble_vault_core::to_bubbles::{self, Request};
 use bubble_vault_core::{Change, Profile};
+use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
 fn profile(toml: &str) -> Result<Profile, JsError> {
@@ -299,8 +300,8 @@ pub fn add_target(toml: &str, path: &str) -> Result<String, JsError> {
         .to_string())
 }
 
-/// `{ "bubble": true }` or `{ "path": …, "content": … }` for Add on the note
-/// at `path`. `taken` lists the vault-relative folders that already exist.
+/// `{ "bubble": true }` or `{ "path": …, "changes": [change…] }` for Add on
+/// the note at `path` (`path` is the new note to open). `taken` lists the vault-relative folders that already exist.
 #[wasm_bindgen(js_name = planAdd)]
 pub fn plan_add(
     toml: &str,
@@ -319,15 +320,34 @@ pub fn plan_add(
     .map_err(js)?;
     Ok(match plan {
         Plan::Bubble => serde_json::json!({ "bubble": true }),
-        Plan::Create { path, content } => serde_json::json!({ "path": path, "content": content }),
+        Plan::Create { path, changes } => serde_json::json!({
+            "path": path,
+            "changes": changes.iter().map(change).collect::<Vec<_>>(),
+        }),
     }
     .to_string())
+}
+
+/// One planned change as JSON: `{ op: "create" | "replace" | "rename" |
+/// "delete-empty-folder", … }`.
+fn change(c: &Change) -> Value {
+    match c {
+        Change::Create { path, content } => {
+            json!({"op": "create", "path": path, "content": content})
+        }
+        Change::Replace {
+            path,
+            before,
+            after,
+        } => json!({"op": "replace", "path": path, "before": before, "after": after}),
+        Change::Rename { from, to } => json!({"op": "rename", "from": from, "to": to}),
+        Change::DeleteEmptyFolder { path } => json!({"op": "delete-empty-folder", "path": path}),
+    }
 }
 
 /// Read a snapshot as `check` takes it.
 fn parse_snapshot(snapshot_json: &str) -> Result<bubble_vault_core::rules::Snapshot, JsError> {
     use bubble_vault_core::rules::{Entry, EntryKind, Snapshot};
-    use serde_json::Value;
 
     let bad = |what: &str| JsError::new(&format!("snapshot: {what}"));
     let input: Value = serde_json::from_str(snapshot_json).map_err(|e| bad(&e.to_string()))?;
@@ -407,22 +427,9 @@ pub fn prompt(toml: &str, snapshot_json: &str, path: &str) -> Result<String, JsE
 #[wasm_bindgen]
 pub fn check(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
     use bubble_vault_core::rules::check_all;
-    use serde_json::{Value, json};
 
     let p = profile(toml)?;
     let snapshot = parse_snapshot(snapshot_json)?;
-    let change = |c: &Change| match c {
-        Change::Create { path, content } => {
-            json!({"op": "create", "path": path, "content": content})
-        }
-        Change::Replace {
-            path,
-            before,
-            after,
-        } => json!({"op": "replace", "path": path, "before": before, "after": after}),
-        Change::Rename { from, to } => json!({"op": "rename", "from": from, "to": to}),
-        Change::DeleteEmptyFolder { path } => json!({"op": "delete-empty-folder", "path": path}),
-    };
     let findings: Vec<Value> = check_all(&p, &snapshot)
         .iter()
         .map(|f| {

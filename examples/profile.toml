@@ -93,7 +93,10 @@ wiki_cssclasses = ["folder-note", "vault-navigation", "vault-dashboard", "vault-
 # One wiki template per category; the first is the fallback. A new wiki
 # under `folder` gets that template; otherwise it goes to folders.dossiers.
 # `frontmatter` may use {title}, {date} and {id}. layout.add, when it
-# matches the folder, replaces these lines.
+# matches the folder, replaces these lines. `blocks` lists the wiki's blocks
+# in order below the buttons: events and tasks (the wiki's own
+# <name>-events.base and <name>-taken.base, embedded, with buttons to their
+# lists), locations, toc and project-meta.
 [[templates.wiki]]
 category = "dossier"
 type = "collection"
@@ -103,6 +106,7 @@ layer: wiki
 created: {date}
 title: {title}
 obsidianUIMode: preview"""
+blocks = ["events", "tasks", "locations", "toc"]
 
 [[templates.wiki]]
 category = "project"
@@ -113,6 +117,7 @@ layer: wiki
 created: {date}
 title: {title}
 obsidianUIMode: preview"""
+blocks = ["events", "tasks", "locations", "toc"]
 
 [[templates.wiki]]
 category = "person"
@@ -125,6 +130,7 @@ name: {title}
 layer: wiki
 created: {date}
 obsidianUIMode: preview"""
+blocks = ["events", "tasks", "toc"]
 
 [[templates.wiki]]
 category = "organization"
@@ -137,6 +143,7 @@ name: {title}
 layer: wiki
 created: {date}
 obsidianUIMode: preview"""
+blocks = ["events", "tasks", "toc"]
 
 [rules]                           # off | report | fix
 empty-folder = "fix"
@@ -154,6 +161,9 @@ wiki-blocks = "report"
 event-frontmatter = "report"
 event-source = "report"
 wiki-frontmatter = "report"
+wiki-bases-missing = "report"
+wiki-locations-missing = "report"
+wiki-toc-missing = "report"
 internal-link-in-locations = "report"
 loose-activity-text = "report"
 project-meta-format = "report"
