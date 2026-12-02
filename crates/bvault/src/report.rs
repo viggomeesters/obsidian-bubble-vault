@@ -20,9 +20,12 @@ pub(crate) const VERSION_SCHEMA: &str = "bubble-vault.version.v1";
 pub(crate) const PROFILE_SCHEMA: &str = "bubble-vault.profile.v1";
 pub(crate) const PATH_SCHEMA: &str = "bubble-vault.path.v1";
 pub(crate) const ADOPT_PLAN_SCHEMA: &str = "bubble-vault.adopt-plan.v1";
+pub(crate) const RAW_SCHEMA: &str = "bubble-vault.package.v1";
+pub(crate) const RESOLVE_SCHEMA: &str = "bubble-vault.resolve.v1";
+pub(crate) const PROMPT_SCHEMA: &str = "bubble-vault.prompt.v1";
 
 /// Every schema this `bvault` reads or prints, for `version --json`.
-pub(crate) const SCHEMAS: [&str; 12] = [
+pub(crate) const SCHEMAS: [&str; 15] = [
     bubble_vault_core::writeset::WRITE_SET_SCHEMA,
     CHECK_SCHEMA,
     WRITE_CHECK_SCHEMA,
@@ -35,6 +38,9 @@ pub(crate) const SCHEMAS: [&str; 12] = [
     PROFILE_SCHEMA,
     PATH_SCHEMA,
     ADOPT_PLAN_SCHEMA,
+    RAW_SCHEMA,
+    RESOLVE_SCHEMA,
+    PROMPT_SCHEMA,
 ];
 
 /// `error` for a rule the profile enforces (`fix` mode), `warning` for one

@@ -15,6 +15,8 @@ pub mod frontmatter;
 pub mod links;
 pub mod move_note;
 pub mod profile;
+pub mod prompt;
+pub mod raw;
 pub mod rules;
 pub mod settings;
 pub mod slug;

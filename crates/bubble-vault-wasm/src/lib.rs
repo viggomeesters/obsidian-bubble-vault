@@ -319,18 +319,11 @@ pub fn plan_add(
     .to_string())
 }
 
-/// Run every rule over a snapshot and return the findings as JSON.
-///
-/// The snapshot is `{ "entries": [{ "path", "kind": "file" | "folder" }],
-/// "notes": { path: text }, "today": "YYYY-MM-DD", "base"?: "/vault/dir" }`. Each finding is
-/// `{ id, rule, path, line, message, auto, fix }`, where `fix` is null or a
-/// list of `{ op: "create" | "replace" | "rename" | "delete-empty-folder", … }`.
-#[wasm_bindgen]
-pub fn check(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
-    use bubble_vault_core::rules::{Entry, EntryKind, Snapshot, check_all};
-    use serde_json::{Value, json};
+/// Read a snapshot as `check` takes it.
+fn parse_snapshot(snapshot_json: &str) -> Result<bubble_vault_core::rules::Snapshot, JsError> {
+    use bubble_vault_core::rules::{Entry, EntryKind, Snapshot};
+    use serde_json::Value;
 
-    let p = profile(toml)?;
     let bad = |what: &str| JsError::new(&format!("snapshot: {what}"));
     let input: Value = serde_json::from_str(snapshot_json).map_err(|e| bad(&e.to_string()))?;
     let mut entries = Vec::new();
@@ -365,6 +358,54 @@ pub fn check(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
     let today = Date::parse(input["today"].as_str().ok_or_else(|| bad("no today"))?)
         .map_err(|e| bad(&e.to_string()))?;
 
+    Ok(Snapshot {
+        entries,
+        notes,
+        today,
+        time: input["now"]
+            .as_str()
+            .and_then(|t| DateTime::parse(t).ok())
+            .map(|at| at.time),
+        base: input["base"].as_str().map(str::to_string),
+        snippets: input["snippets"]
+            .as_object()
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    })
+}
+
+/// The AI prompt for a wiki or an event as `{ text, wiki, events }`; the
+/// snapshot (as for `check`) needs the text of the events concerned.
+/// Fails with a message when there is nothing to process.
+#[wasm_bindgen]
+pub fn prompt(toml: &str, snapshot_json: &str, path: &str) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let snapshot = parse_snapshot(snapshot_json)?;
+    let built = bubble_vault_core::prompt::build(&p, &snapshot, path)
+        .map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(
+        serde_json::json!({"text": built.text, "wiki": built.wiki, "events": built.events})
+            .to_string(),
+    )
+}
+
+/// Run every rule over a snapshot and return the findings as JSON.
+///
+/// The snapshot is `{ "entries": [{ "path", "kind": "file" | "folder" }],
+/// "notes": { path: text }, "today": "YYYY-MM-DD", "base"?: "/vault/dir" }`. Each finding is
+/// `{ id, rule, path, line, message, auto, fix }`, where `fix` is null or a
+/// list of `{ op: "create" | "replace" | "rename" | "delete-empty-folder", … }`.
+#[wasm_bindgen]
+pub fn check(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
+    use bubble_vault_core::rules::check_all;
+    use serde_json::{Value, json};
+
+    let p = profile(toml)?;
+    let snapshot = parse_snapshot(snapshot_json)?;
     let change = |c: &Change| match c {
         Change::Create { path, content } => {
             json!({"op": "create", "path": path, "content": content})
@@ -377,40 +418,20 @@ pub fn check(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
         Change::Rename { from, to } => json!({"op": "rename", "from": from, "to": to}),
         Change::DeleteEmptyFolder { path } => json!({"op": "delete-empty-folder", "path": path}),
     };
-    let findings: Vec<Value> = check_all(
-        &p,
-        &Snapshot {
-            entries,
-            notes,
-            today,
-            time: input["now"]
-                .as_str()
-                .and_then(|t| DateTime::parse(t).ok())
-                .map(|at| at.time),
-            base: input["base"].as_str().map(str::to_string),
-            snippets: input["snippets"]
-                .as_object()
-                .map(|m| {
-                    m.iter()
-                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
-                        .collect()
-                })
-                .unwrap_or_default(),
-        },
-    )
-    .iter()
-    .map(|f| {
-        json!({
-            "id": f.id(),
-            "rule": f.rule,
-            "path": f.path,
-            "line": f.line,
-            "message": f.message,
-            "auto": f.auto,
-            "fix": f.fix.as_ref().map(|w| w.changes.iter().map(change).collect::<Vec<_>>()),
+    let findings: Vec<Value> = check_all(&p, &snapshot)
+        .iter()
+        .map(|f| {
+            json!({
+                "id": f.id(),
+                "rule": f.rule,
+                "path": f.path,
+                "line": f.line,
+                "message": f.message,
+                "auto": f.auto,
+                "fix": f.fix.as_ref().map(|w| w.changes.iter().map(change).collect::<Vec<_>>()),
+            })
         })
-    })
-    .collect();
+        .collect();
     Ok(Value::Array(findings).to_string())
 }
 

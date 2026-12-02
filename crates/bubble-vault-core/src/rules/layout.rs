@@ -51,6 +51,8 @@ pub fn note_kind(profile: &Profile, path: &str) -> Option<NoteKind> {
     if is_skipped(path, &profile.folders.ignore)
         || path == system
         || path.starts_with(&format!("{system}/"))
+        // A raw package note holds a source, not a wiki or an event.
+        || crate::rules::layers::package_of(profile, path).is_some()
     {
         return None;
     }

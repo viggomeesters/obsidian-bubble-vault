@@ -8,7 +8,7 @@ use crate::frontmatter::is_plain_key;
 use crate::profile::{Locale, NameCase, Profile, RuleMode};
 
 /// Every checker rule, in the order the settings show them.
-pub const RULE_IDS: [&str; 21] = [
+pub const RULE_IDS: [&str; 23] = [
     "empty-folder",
     "folder-note-missing",
     "readme-instead-of-folder-note",
@@ -30,6 +30,8 @@ pub const RULE_IDS: [&str; 21] = [
     "index-dead-link",
     "index-orphan",
     "navigation-tile-style",
+    "raw-package",
+    "wiki-raw-link",
 ];
 
 /// The value of one setting.
@@ -66,6 +68,14 @@ impl std::error::Error for SettingError {}
 enum Kind {
     Name,
     Folder,
+    /// A folder, or empty for none.
+    OptionalFolder,
+    /// One folder name, or empty for none.
+    Layer,
+    /// An id pattern such as `{code}-T{nn}`.
+    IdPattern,
+    /// A prompt template with placeholders, several lines allowed.
+    Prompt,
     Folders,
     Field,
     Callout,
@@ -82,9 +92,13 @@ fn kind(key: &str) -> Option<Kind> {
         "locale" => Kind::Locale,
         "folders.inbox" | "folders.dossiers" | "folders.daily" | "folders.contacts"
         | "folders.system" => Kind::Folder,
+        "folders.templates" => Kind::OptionalFolder,
+        "layers.raw" | "layers.wiki" => Kind::Layer,
         "folders.ignore" => Kind::Folders,
         "naming.case" => Kind::Case,
-        "naming.event_package" | "naming.folder_notes" => Kind::Flag,
+        "naming.event_package" | "naming.folder_notes" | "layers.adopt_bubble" => Kind::Flag,
+        "tasks.id_pattern" | "layers.raw_id_pattern" => Kind::IdPattern,
+        "ai.wiki_prompt" | "ai.event_prompt" => Kind::Prompt,
         "activity.day_callout" | "activity.message_callout" => Kind::Callout,
         "tasks.field" | "tasks.plan_field" | "tasks.deadline_field" => Kind::Field,
         "capture.task_state" => Kind::State,
@@ -112,6 +126,7 @@ pub fn values(p: &Profile) -> Vec<(String, Setting)> {
         ("folders.daily", text(&p.folders.daily)),
         ("folders.contacts", text(&p.folders.contacts)),
         ("folders.system", text(&p.folders.system)),
+        ("folders.templates", text(&p.folders.templates)),
         ("folders.ignore", Setting::List(p.folders.ignore.clone())),
         (
             "naming.case",
@@ -137,6 +152,13 @@ pub fn values(p: &Profile) -> Vec<(String, Setting)> {
         ("capture.task_state", text(&p.capture.task_state)),
         ("capture.note_source", text(&p.capture.note_source)),
         ("capture.task_source", text(&p.capture.task_source)),
+        ("layers.raw", text(&p.layers.raw)),
+        ("layers.wiki", text(&p.layers.wiki)),
+        ("tasks.id_pattern", text(&p.tasks.id_pattern)),
+        ("layers.raw_id_pattern", text(&p.layers.raw_id_pattern)),
+        ("layers.adopt_bubble", Setting::Flag(p.layers.adopt_bubble)),
+        ("ai.wiki_prompt", text(&p.ai.wiki_prompt)),
+        ("ai.event_prompt", text(&p.ai.event_prompt)),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))
@@ -204,7 +226,12 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
             Err(bad(key, "wrong kind of value"))
         }
         (kind, Setting::Text(text)) => {
-            let text = text.trim();
+            // A prompt keeps its line breaks and indentation as typed.
+            let text = if matches!(kind, Kind::Prompt) {
+                text.as_str()
+            } else {
+                text.trim()
+            };
             match kind {
                 Kind::Name if text.is_empty() => Err(bad(key, "this cannot be empty")),
                 Kind::Name if text.contains(['\n', '\r']) => Err(bad(key, "use one line")),
@@ -216,6 +243,28 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
                     }
                     Ok(Value::from(path))
                 }
+                Kind::OptionalFolder | Kind::Layer if text.is_empty() => Ok(Value::from("")),
+                Kind::OptionalFolder => {
+                    let path = folder(key, text)?;
+                    if path.split('/').any(|p| p.starts_with('.')) {
+                        return Err(bad(key, "use a folder that is not hidden"));
+                    }
+                    Ok(Value::from(path))
+                }
+                Kind::Layer
+                    if text.contains(['/', '\\'])
+                        || text.starts_with('.')
+                        || text.contains(['\n', '\r']) =>
+                {
+                    Err(bad(key, "use one visible folder name, without /"))
+                }
+                Kind::Layer => Ok(Value::from(text)),
+                Kind::IdPattern => crate::raw::IdPattern::parse(text)
+                    .map(|_| Value::from(text))
+                    .map_err(|e| bad(key, &e)),
+                Kind::Prompt => crate::prompt::check_template(text)
+                    .map(|()| Value::from(text))
+                    .map_err(|e| bad(key, &e)),
                 Kind::Field if is_plain_key(text) => Ok(Value::from(text)),
                 Kind::Field => Err(bad(key, "use letters, digits, - and _ only")),
                 Kind::Callout
@@ -486,6 +535,18 @@ mod tests {
             SettingError::BadValue { .. }
         ));
         assert!(matches!(
+            err("tasks.id_pattern", text("T-{x}")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
+            err("ai.event_prompt", text("Do {it}")),
+            SettingError::BadValue { .. }
+        ));
+        // A prompt is stored as typed, trailing line break included.
+        let kept = set("", "ai.event_prompt", text("  Do {note}\n")).unwrap();
+        let p = Profile::from_toml(&kept).unwrap();
+        assert_eq!(p.ai.event_prompt, "  Do {note}\n");
+        assert!(matches!(
             err("activity.day_callout", text("Day")),
             SettingError::BadValue { .. }
         ));
@@ -526,7 +587,7 @@ mod tests {
     #[test]
     fn values_cover_every_setting() {
         let list = values(&Profile::default());
-        assert_eq!(list.len(), 20 + RULE_IDS.len());
+        assert_eq!(list.len(), 28 + RULE_IDS.len());
         for (key, _) in &list {
             assert!(kind(key).is_some(), "{key}");
         }

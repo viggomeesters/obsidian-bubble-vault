@@ -62,6 +62,8 @@ export const RULES: Record<string, [string, string]> = {
 	"index-dead-link": ["Index: dead links", "A navigation page links to a note that does not exist (off by default)."],
 	"index-orphan": ["Index: orphans", "A wiki or navigation page no folder note links to (off by default)."],
 	"navigation-tile-style": ["Navigation tile style", "Tiles styled one by one in a CSS snippet, or dead tile CSS"],
+	"raw-package": ["Raw packages", "Each file in a raw layer sits in its own package with a folder note."],
+	"wiki-raw-link": ["Wiki links to raw", "Wiki notes link to a raw package's note, not to its files."],
 };
 
 export class BubbleVaultSettingTab extends PluginSettingTab {
@@ -178,7 +180,7 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 			this.pending.set(key, () => save.cancel());
 			s.addText((t) =>
 				t
-					.setPlaceholder(String(defaults[key]))
+					.setPlaceholder(String(defaults[key]) || "none")
 					.setValue(String(values[key]))
 					.onChange((v) => {
 						if (v.trim()) save(v);
@@ -249,6 +251,11 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 			],
 		] as const)
 			text_(el, { key, name, desc });
+		text_(el, {
+			key: "folders.templates",
+			name: "Templates",
+			desc: "Left out of every rule. Clear it with reset.",
+		});
 		{
 			const key = "folders.ignore";
 			const s = new Setting(el)
@@ -332,6 +339,11 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 			name: "Deadline field",
 			desc: "Frontmatter key set by Deadline.",
 		});
+		text_(el, {
+			key: "tasks.id_pattern",
+			name: "Task id pattern",
+			desc: "Id of a task made with bvault task stage. {code} is the project's code, {nn} a counter.",
+		});
 
 		new Setting(el).setName("Capture").setHeading();
 		dropdown(
@@ -351,6 +363,55 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 			name: "Quick task source",
 			desc: "Source label on the first bubble of a Quick task.",
 		});
+
+		new Setting(el)
+			.setName("Layers")
+			.setDesc(
+				"A raw and a wiki folder per topic. Each source gets its own raw package; wiki notes link to that package. Reset a folder to turn its layer off.",
+			)
+			.setHeading();
+		text_(el, {
+			key: "layers.raw",
+			name: "Raw folder",
+			desc: "Folder name of the raw layer, e.g. raw.",
+		});
+		text_(el, {
+			key: "layers.wiki",
+			name: "Wiki folder",
+			desc: "Folder name of the wiki layer, e.g. wiki.",
+		});
+		text_(el, {
+			key: "layers.raw_id_pattern",
+			name: "Raw id pattern",
+			desc: "Id of a source adopted with bvault raw adopt. {code} is the topic's code, {nn} a counter.",
+		});
+		toggle(
+			el,
+			"layers.adopt_bubble",
+			"Adopt bubble",
+			"Adopting a source adds a bubble to the topic note.",
+		);
+
+		new Setting(el)
+			.setName("AI prompt")
+			.setDesc(
+				"Text copied by AI prompt. Placeholders: {note}, {wiki}, {events}, {today}. Nothing is sent anywhere.",
+			)
+			.setHeading();
+		for (const [key, name, desc] of [
+			["ai.wiki_prompt", "Wiki prompt", "Copied on a wiki: process its unprocessed events."],
+			["ai.event_prompt", "Event prompt", "Copied on an event: process this event into its wiki."],
+		] as const) {
+			const s = new Setting(el).setName(name).setDesc(desc);
+			const error = s.descEl.createDiv({ cls: "bubble-vault-setting-error" });
+			const save = debounce((v: string) => void this.write(key, v, false, error), 800, true);
+			this.pending.set(key, () => save.cancel());
+			s.addTextArea((t) => {
+				t.setValue(values[key] as string).onChange((v) => save(v));
+				t.inputEl.rows = 6;
+			});
+			reset(s, key);
+		}
 
 		new Setting(el)
 			.setName("Rules")

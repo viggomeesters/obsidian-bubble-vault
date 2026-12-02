@@ -177,6 +177,14 @@ export const core = {
   planMove(toml: string, note: string, to: string, paths: string[]): { from: string; to: string } {
     return JSON.parse(init().planMove(toml, note, to, paths)) as { from: string; to: string };
   },
+  /** The AI prompt for a wiki or an event; throws when nothing is unprocessed. */
+  prompt(toml: string, snapshot: Snapshot, path: string): { text: string; wiki: string; events: string[] } {
+    return JSON.parse(init().prompt(toml, JSON.stringify(snapshot), path)) as {
+      text: string;
+      wiki: string;
+      events: string[];
+    };
+  },
   profileSettings(toml: string): ProfileSettings {
     return JSON.parse(init().profileSettings(toml)) as ProfileSettings;
   },

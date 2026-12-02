@@ -12,6 +12,7 @@ dossiers = "dossiers"
 daily = "daily"
 contacts = "contacts"
 system = "system"
+templates = ""                    # templates folder: left out of every rule; "" = none
 ignore = ["archive", ".trash"]    # never checked, never written
 
 [naming]
@@ -36,6 +37,7 @@ states = [
 ]
 plan_field = "work_date"          # date set by Plan and Today
 deadline_field = "due"            # date set by Deadline
+id_pattern = "{code}-T{nn}"       # id of `bvault task stage`; {code} from the project note
 
 [capture]                         # Quick Note and Quick Task
 task_state = "todo"               # state id a new Quick Task starts in
@@ -66,6 +68,21 @@ navigation_tile_icon = "folder"   # the one icon of every navigation tile
 # created: {date}
 # """
 
+[layers]                          # topics with a raw and a wiki layer; "" = off
+raw = ""                          # e.g. "raw": <topic>/raw/<package>/<package>.md + sources
+wiki = ""                         # e.g. "wiki": notes here link to raw packages, not their files
+raw_id_pattern = "{code}-R{nn}"   # id of `bvault raw adopt`
+adopt_bubble = false              # adopting adds a bubble to the topic note
+
+[ai]                              # what AI prompt copies; placeholders {note} {wiki} {events} {today}
+# wiki_prompt = """
+# Wiki: {wiki}
+# Unprocessed events:
+# {events}
+# Process the unprocessed events under this dossier and add new information to this wiki. …
+# """
+# event_prompt = "Event: {note}\nWiki: {wiki}\n\nProcess this note … Set `processed: {today}`.\n"
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
@@ -88,3 +105,5 @@ index-missing-child = "off"
 index-dead-link = "off"
 index-orphan = "off"
 navigation-tile-style = "report"
+raw-package = "report"
+wiki-raw-link = "report"

@@ -21,11 +21,13 @@ Bubble Vault puts the habits in one place:
 | --- | --- | --- |
 | **Area** | top-level folder (`inbox/`, `dossiers/`, `daily/`, `contacts/`, `system/`) | Names come from the profile. |
 | **Dossier** | `dossiers/<slug>/<slug>.md` plus its children | The folder note is the dossier's **wiki**: navigation, summary and sections. |
-| **Event note** | `<dossier>/<YYYYMMDD>-<slug>/<YYYYMMDD>-<slug>.md` | A dated package. Attachments live in the same folder. Always shows up in the dossier's Events base. |
+| **Event note** | `<dossier>/<YYYYMMDD>-<slug>/<YYYYMMDD>-<slug>.md` | A dated package. Attachments live in the same folder. Always shows up in the dossier's Events base. `processed: YYYY-MM-DD` in its frontmatter records that it was worked into the wiki; filter a base on `processed` being empty to see what is left. |
 | **Activity** | last `## Activity` section of a note | A day header callout followed by message bubbles, oldest first. |
 | **Bubble** | an `activity-message` callout | Author, text and a footer with time, author and source. |
 | **Task** | an event note with a `status` field | States and labels come from the profile. |
 | **Capture** | a new event package in the inbox | Created by Quick Note or Quick Task, processed later. |
+| **Templates** | the folder in `folders.templates` | Left out of every rule; it can still be read as a source. |
+| **Layers** | `<topic>/<raw>/` and `<topic>/<wiki>/` (names from `[layers]`) | Optional. Each source in the raw layer is a **raw package** `<raw>/<slug>/<slug>.md` next to the files it keeps. Wiki notes link to the package note, not to its files. |
 
 A bubble on disk:
 
@@ -57,6 +59,7 @@ dossiers = "dossiers"
 daily = "daily"
 contacts = "contacts"
 system = "system"
+templates = ""                    # templates folder: left out of every rule; "" = none
 ignore = ["archive", ".trash"]    # never checked, never written
 
 [naming]
@@ -81,11 +84,27 @@ states = [
 ]
 plan_field = "work_date"          # date set by Plan and Today
 deadline_field = "due"            # date set by Deadline
+id_pattern = "{code}-T{nn}"       # id of `bvault task stage`; {code} from the project note
 
 [capture]
 task_state = "todo"               # state id a new Quick Task starts in
 note_source = "Quick Note"        # source label on the first bubble
 task_source = "Quick Task"
+
+[layers]                          # topics with a raw and a wiki layer; "" = off
+raw = ""                          # e.g. "raw"
+wiki = ""                         # e.g. "wiki"
+raw_id_pattern = "{code}-R{nn}"   # id of `bvault raw adopt`
+adopt_bubble = false              # adopting adds a bubble to the topic note
+
+[ai]                              # what AI prompt copies; placeholders {note} {wiki} {events} {today}
+# wiki_prompt = """
+# Wiki: {wiki}
+# Unprocessed events:
+# {events}
+# Process the unprocessed events under this dossier and add new information to this wiki. …
+# """
+# event_prompt = "Event: {note}\nWiki: {wiki}\n\nProcess this note … Set `processed: {today}`.\n"
 
 [rules]                           # off | report | fix
 empty-folder = "fix"
@@ -99,6 +118,8 @@ folder-out-of-place = "report"
 bubble-malformed = "report"
 link-style = "report"
 ```
+
+The profile is checked on load: `folders.templates` must be a visible folder inside the vault that is not the inbox, dossiers, daily or contacts folder, and `layers.raw` and `layers.wiki` must be single folder names that differ. `tasks.id_pattern` and `layers.raw_id_pattern` need exactly one counter (`{n}`, `{nn}`, …; the number of `n`s is the minimum width) and may hold `{code}`, the `code` in the frontmatter of the topic's folder note; other characters are letters, digits, `-`, `_` and `.`. Files in the templates folder are never reported.
 
 Profiles are versioned. A newer engine reads older versions. An older engine refuses a newer version instead of guessing.
 
@@ -117,10 +138,14 @@ Every action has one id. The same id is used as the Obsidian command, the sideba
 | Task status | `task.status <state>` | yes | `status` field plus a bubble recording the change and reason |
 | Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | yes | date fields |
 | Move note | `note.move` | yes | package moved, links updated |
+| Stage task | `task stage <file>` (CLI only) | no (`--project`) | new raw package with a task folder note; the file moved in or copied |
+| Adopt source | `raw adopt <file>` (CLI only) | no (`--into`) | new raw package with `id`, `source`, `adopted`; a bubble on the topic note with `layers.adopt_bubble` |
+| Resolve id | `resolve <id>` (CLI only) | no | none |
+| AI prompt | `note.ai-prompt` (CLI: `prompt <note>`) | yes (a wiki or an event) | none; the prompt goes to the clipboard |
 | Check | `check.note`, `check.folder`, `check.vault` | scope | none |
 | Fix | `fix <finding>` / `fix --all` | scope | as planned by the rule |
 
-The sidebar shows the actions that apply to the open note. A wiki gets **+ Event**. A task gets a **Task** section: its status (click to change it, with an optional reason) and **Plan**, **Today** and **Deadline** with their current dates. Every note gets **Add Bubble**, **Note to Bubbles**, **Task from selection**, **Move note** and **Check**.
+The sidebar shows the actions that apply to the open note. A wiki gets **+ Event**. A wiki or an event gets **AI prompt**; a navigation page does not. A task gets a **Task** section: its status (click to change it, with an optional reason) and **Plan**, **Today** and **Deadline** with their current dates. Every note gets **Add Bubble**, **Note to Bubbles**, **Task from selection**, **Move note** and **Check**.
 
 Task details, as built in M4:
 
@@ -128,6 +153,9 @@ Task details, as built in M4:
 - Every status change adds a bubble `Status: 🔴 to-do → 🟠 in progress`, with the reason below it when one is given. A note without a status can get one; its bubble has no arrow. Choosing the status, plan date or deadline the task already has reconfirms it: a bubble `Status stays 🟠 in progress` or `Plan stays 2026-12-05` with the optional reason, and only an existing `updated` field changes. The CLI reconfirms the status this way; its `task plan` and `task deadline` leave a same date as it is.
 - Plan, Today and Deadline write `tasks.plan_field` (default `work_date`) and `tasks.deadline_field` (default `due`) as `YYYY-MM-DD`, or remove the field. They only work on a task. Only that one frontmatter line changes.
 - Task from Note takes the selected lines (in the CLI `--lines a-b`, counted from 1). List markers, checkboxes and quote marks are dropped from the text. The new task package lands next to the source: beside its package folder for an event package, in the same folder otherwise. Its first bubble holds the text and `From [[source]]`; the source gets a bubble `Task created: [[task]]`. Links use the shortest unique form.
+- AI prompt builds a ready-made instruction from `[ai] wiki_prompt` or `event_prompt` and copies it; nothing runs an agent, calls a network or starts a process. On a wiki it lists the unprocessed events (no `processed` value) whose nearest wiki is this one, as absolute paths with their links; on an event it covers that event and the nearest wiki above it. Placeholders: `{note}`, `{wiki}`, `{events}`, `{today}`; other `{name}`s are refused when the profile loads. With nothing unprocessed, or an event without a wiki above it, no prompt is built and a notice says why. The toast reads "Prompt copied (n events)" ("Prompt gekopieerd (n events)" with `locale = "nl"`).
+- Stage task (needs `[layers] raw`) puts a file in a new raw package `<topic>/<raw>/<slug>/<slug>.md`. The folder note gets `id` (the next free one from `tasks.id_pattern`, counted over every note in the vault, ignored folders included), `type: task`, the status of `capture.task_state`, `source` (the file's vault path, its absolute path when it came from outside, or `--source`) and `created`. A file in the vault is moved and its links are updated; a text file from outside is copied byte for byte (other files from outside are refused). A note keeps its text as `<slug>-original.md`. The write set is checked like `bvault apply` before anything is written. `id` and `source` are never rewritten, so a moved package keeps both and `resolve` finds it, also after `bvault move <folder> <target>` (`move_note::plan_folder_move`).
+- Adopt source works like Stage task, with an id from `layers.raw_id_pattern` and a folder note holding only `id`, `source` and `adopted`. With `layers.adopt_bubble` the topic's folder note gets a bubble `Adopted [[package]] (<id>).` (source `Raw adopt`). The original is moved or copied unchanged, byte for byte; a binary file from outside the vault has to be moved into the vault first, because write sets carry text.
 - Move note moves a package note or folder note together with its folder; any other note moves alone. It refuses a target with `..`, a hidden or ignored folder, the folder it is already in, a folder inside itself and a name that is taken. The plugin moves through Obsidian, so its own link-update setting applies; the CLI always updates links.
 
 ## 5. Two routes for launchers
@@ -177,6 +205,8 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `index-dead-link` | a navigation page linking to a note that does not exist (off by default) | remove the dead rows from the tile block |
 | `index-orphan` | a wiki or navigation page no folder note links to (off by default; needs every note) | report only |
 | `navigation-tile-style` | a CSS rule in an active snippet that styles one navigation tile (`a[data-href…]` under `.vault-dashboard`/`.vault-navigation`), on the page with the tile; rules for notes that no longer exist on the snippet | back up the snippet and remove only those rules |
+| `raw-package` | with `[layers] raw` set: a loose file directly in a raw folder, or a raw package without its folder note | move the file into its own package with a folder note; create the missing folder note |
+| `wiki-raw-link` | with `[layers]` set: a note in a wiki layer that links to a file inside a raw package (embeds are left alone) | link to the package note instead |
 
 ## 7. Architecture
 

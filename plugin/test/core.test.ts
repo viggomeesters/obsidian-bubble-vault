@@ -101,7 +101,13 @@ test("profile settings read and write one key", () => {
   const s = JSON.parse(wasm.profileSettings(""));
   assert.equal(s.values["folders.inbox"], "inbox");
   assert.equal(s.values["rules.empty-folder"], "fix");
-  assert.equal(s.rules.length, 21);
+  assert.equal(s.rules.length, 23);
+  assert.equal(s.values["folders.templates"], "");
+  assert.equal(s.values["tasks.id_pattern"], "{code}-T{nn}");
+  assert.equal(s.values["layers.adopt_bubble"], false);
+  assert.throws(() => wasm.profileSet("", "tasks.id_pattern", JSON.stringify("T")), /tasks\.id_pattern/);
+  assert.equal(wasm.profileSet("", "layers.raw", JSON.stringify("raw")), '[layers]\nraw = "raw"\n');
+  assert.throws(() => wasm.profileSet("", "layers.raw", JSON.stringify("a/b")), /layers\.raw/);
   assert.ok(s.states.includes("todo"));
   assert.equal(wasm.profileSet("", "author", JSON.stringify("Me")), "");
   const out = wasm.profileSet("", "naming.folder_notes", "false");
@@ -150,4 +156,34 @@ test("check fixes a wrong Back button with the vault's Finder link", () => {
     change.after,
     "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n> - [Finder](file:///v/dossiers/x)\n",
   );
+});
+
+test("prompt lists the unprocessed events of a wiki", () => {
+  const snapshot = {
+    entries: [
+      { path: "dossiers", kind: "folder" },
+      { path: "dossiers/house", kind: "folder" },
+      { path: "dossiers/house/house.md", kind: "file" },
+      { path: "dossiers/house/20261201-offer/20261201-offer.md", kind: "file" },
+      { path: "dossiers/house/20261130-old/20261130-old.md", kind: "file" },
+    ],
+    notes: {
+      "dossiers/house/20261201-offer/20261201-offer.md": "# Offer\n",
+      "dossiers/house/20261130-old/20261130-old.md": "---\nprocessed: 2026-12-01\n---\n",
+    },
+    today: "2026-12-02",
+    base: "/vault",
+  };
+  const out = JSON.parse(wasm.prompt("", JSON.stringify(snapshot), "dossiers/house/house.md"));
+  assert.deepEqual(out.events, ["dossiers/house/20261201-offer/20261201-offer.md"]);
+  assert.match(out.text, /- \/vault\/dossiers\/house\/20261201-offer\/20261201-offer\.md \(\[\[20261201-offer\]\]\)/);
+  assert.match(out.text, /processed: 2026-12-02/);
+  assert.throws(
+    () => wasm.prompt("", JSON.stringify(snapshot), "dossiers/house/20261130-old/20261130-old.md"),
+    /no unprocessed events/,
+  );
+  assert.throws(() => wasm.prompt("", JSON.stringify(snapshot), "dossiers/dossiers.md"), /not a wiki or an event/);
+  const s = JSON.parse(wasm.profileSettings(""));
+  assert.match(s.values["ai.event_prompt"], /\{note\}/);
+  assert.throws(() => wasm.profileSet("", "ai.wiki_prompt", JSON.stringify("{it}")), /ai\.wiki_prompt/);
 });
