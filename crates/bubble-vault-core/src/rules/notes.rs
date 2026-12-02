@@ -1,0 +1,380 @@
+//! Note rules: the Activity section and link style.
+//!
+//! - `activity-not-last`: a `#` or `##` heading follows the Activity section.
+//! - `bubble-malformed`: callouts glued to the quote above them (Obsidian
+//!   merges them), bubbles without a footer or before the first day header,
+//!   and day headers out of order.
+//! - `link-style`: wikilinks with an alias, or with a folder path where the
+//!   name alone is unique.
+
+use std::collections::BTreeMap;
+
+use super::{EntryKind, Finding, Snapshot, finding, is_skipped, split};
+use crate::date::Date;
+use crate::links::{fence_marker, rewrite_links, without_md};
+use crate::profile::Profile;
+use crate::writeset::{Change, WriteSet};
+
+pub const ACTIVITY: &str = "activity-not-last";
+pub const BUBBLE: &str = "bubble-malformed";
+pub const LINKS: &str = "link-style";
+
+pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
+    // File names in the vault, lowercased, with how often each occurs.
+    let mut names: BTreeMap<String, usize> = BTreeMap::new();
+    for entry in &snapshot.entries {
+        if entry.kind == EntryKind::File {
+            *names
+                .entry(split(&entry.path).1.to_lowercase())
+                .or_default() += 1;
+        }
+    }
+    let system = profile.folders.system.trim_matches('/');
+    let mut out = Vec::new();
+    for (path, text) in &snapshot.notes {
+        if is_skipped(path, &profile.folders.ignore)
+            || path.starts_with(&format!("{system}/"))
+            || !path.ends_with(".md")
+        {
+            continue;
+        }
+        activity(profile, path, text, &mut out);
+        links(profile, path, text, &names, &mut out);
+    }
+    out
+}
+
+/// Lines outside front matter and code fences, as (line number, text).
+fn prose_lines(text: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut fence: Option<(u8, usize)> = None;
+    let mut front_matter = false;
+    for (index, line) in text.lines().enumerate() {
+        if index == 0 && line.trim_end() == "---" {
+            front_matter = true;
+            continue;
+        }
+        if front_matter {
+            if line.trim_end() == "---" {
+                front_matter = false;
+            }
+            continue;
+        }
+        let trimmed = line.trim_start();
+        if let Some((ch, len)) = fence_marker(trimmed) {
+            match fence {
+                None => fence = Some((ch, len)),
+                Some((open, open_len))
+                    if open == ch
+                        && len >= open_len
+                        && trimmed.trim_end().bytes().all(|b| b == ch) =>
+                {
+                    fence = None
+                }
+                Some(_) => {}
+            }
+            continue;
+        }
+        if fence.is_none() {
+            out.push((index + 1, line));
+        }
+    }
+    out
+}
+
+/// `#` and `##` headings end the Activity section, as in `add_bubble`.
+fn is_section_heading(line: &str) -> bool {
+    let hashes = line.bytes().take_while(|b| *b == b'#').count();
+    (hashes == 1 || hashes == 2) && line.as_bytes().get(hashes) == Some(&b' ')
+}
+
+fn is_footer(line: &str) -> bool {
+    line.trim_end()
+        .strip_prefix("> *")
+        .and_then(|rest| rest.strip_suffix('*'))
+        .is_some_and(|inner| inner.split(" · ").count() == 3)
+}
+
+fn activity(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
+    let heading = format!("## {}", profile.activity.heading);
+    let lines = prose_lines(text);
+    let Some(start) = lines.iter().position(|(_, l)| l.trim_end() == heading) else {
+        return;
+    };
+    let rest = &lines[start + 1..];
+    let end = rest
+        .iter()
+        .position(|(_, l)| is_section_heading(l))
+        .unwrap_or(rest.len());
+    if let Some((line, _)) = rest.get(end) {
+        out.extend(finding(
+            profile,
+            ACTIVITY,
+            path,
+            Some(*line),
+            format!(
+                "A heading follows {heading} on line {line}; Activity must be the last section."
+            ),
+            None,
+        ));
+    }
+    let section = &rest[..end];
+
+    let day_prefix = format!("> [!{}|", profile.activity.day_callout);
+    let message_prefix = format!("> [!{}|", profile.activity.message_callout);
+    let mut glued = Vec::new();
+    let mut last_day: Option<Date> = None;
+    for (i, (number, line)) in section.iter().enumerate() {
+        if !line.starts_with("> [!") {
+            continue;
+        }
+        let quote_above = i > 0 && {
+            let (above, text) = section[i - 1];
+            above + 1 == *number && text.starts_with('>')
+        };
+        if quote_above {
+            glued.push(*number);
+        }
+        if let Some(rest) = line.strip_prefix(&day_prefix) {
+            let date = rest.split_once(']').and_then(|(d, _)| Date::parse(d).ok());
+            let problem = match (date, last_day) {
+                (None, _) => Some("Day header has no valid YYYY-MM-DD date.".to_string()),
+                (Some(d), Some(last)) if d <= last => Some(format!(
+                    "Day {d} does not come after {last}; days must ascend."
+                )),
+                _ => None,
+            };
+            last_day = date.or(last_day);
+            if let Some(message) = problem {
+                out.extend(finding(profile, BUBBLE, path, Some(*number), message, None));
+            }
+        } else if line.starts_with(&message_prefix) {
+            if last_day.is_none() {
+                out.extend(finding(
+                    profile,
+                    BUBBLE,
+                    path,
+                    Some(*number),
+                    "Bubble comes before the first day header.",
+                    None,
+                ));
+            }
+            // The bubble's last line: the end of the run of quote lines,
+            // stopping at the next callout.
+            let mut last = *line;
+            let mut expect = number + 1;
+            for (n, l) in &section[i + 1..] {
+                if *n != expect || !l.starts_with('>') || l.starts_with("> [!") {
+                    break;
+                }
+                last = l;
+                expect += 1;
+            }
+            if !is_footer(last) {
+                out.extend(finding(
+                    profile,
+                    BUBBLE,
+                    path,
+                    Some(*number),
+                    "Bubble has no footer line (> *time · author · source*).",
+                    None,
+                ));
+            }
+        }
+    }
+    if !glued.is_empty() {
+        let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let mut after = String::with_capacity(text.len() + glued.len() * 2);
+        for (index, chunk) in text.split_inclusive('\n').enumerate() {
+            if glued.contains(&(index + 1)) {
+                after.push_str(newline);
+            }
+            after.push_str(chunk);
+        }
+        let list: Vec<String> = glued.iter().map(ToString::to_string).collect();
+        out.extend(finding(
+            profile,
+            BUBBLE,
+            path,
+            None,
+            format!(
+                "Callouts on line {} follow a quote line without a blank line; Obsidian merges them.",
+                list.join(", ")
+            ),
+            Some(WriteSet::single(Change::Replace {
+                path: path.to_string(),
+                before: text.to_string(),
+                after,
+            })),
+        ));
+    }
+}
+
+fn links(
+    profile: &Profile,
+    path: &str,
+    text: &str,
+    names: &BTreeMap<String, usize>,
+    out: &mut Vec<Finding>,
+) {
+    let mut first: Option<usize> = None;
+    let mut count = 0;
+    let after = rewrite_links(text, |link| {
+        if link.embed {
+            return None;
+        }
+        let mut target = link.target;
+        if let Some((_, name)) = target.rsplit_once('/') {
+            let note = format!("{}.md", without_md(name)).to_lowercase();
+            let matches = match names.get(&note) {
+                Some(n) => *n,
+                None => names.get(&name.to_lowercase()).copied().unwrap_or(0),
+            };
+            if matches == 1 {
+                target = name;
+            }
+        }
+        if target == link.target && link.alias.is_none() {
+            return None;
+        }
+        first.get_or_insert(link.line);
+        count += 1;
+        Some(link.render(target, None))
+    });
+    if count > 0 {
+        out.extend(finding(
+            profile,
+            LINKS,
+            path,
+            first,
+            format!(
+                "{count} {} with an alias or an unneeded folder path.",
+                if count == 1 { "link" } else { "links" }
+            ),
+            Some(WriteSet::single(Change::Replace {
+                path: path.to_string(),
+                before: text.to_string(),
+                after,
+            })),
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rules::Entry;
+    use crate::rules::folders::test_day;
+
+    fn snap(notes: &[(&str, &str)], files: &[&str]) -> Snapshot {
+        Snapshot {
+            entries: notes
+                .iter()
+                .map(|(p, _)| *p)
+                .chain(files.iter().copied())
+                .map(|p| Entry {
+                    path: p.into(),
+                    kind: EntryKind::File,
+                })
+                .collect(),
+            notes: notes
+                .iter()
+                .map(|(p, t)| (p.to_string(), t.to_string()))
+                .collect(),
+            today: test_day(),
+        }
+    }
+
+    fn run(notes: &[(&str, &str)], files: &[&str]) -> Vec<Finding> {
+        check(&Profile::default(), &snap(notes, files))
+    }
+
+    const DAY: &str = "> [!activity-day|2026-12-02] Wednesday 2 December 2026";
+    const BUBBLE_OK: &str =
+        "> [!activity-message|human] Alex\n> Hi.\n>\n> *14:05 · Alex · Add Bubble*";
+
+    #[test]
+    fn clean_activity_has_no_findings() {
+        let note = format!("# N\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n{BUBBLE_OK}\n");
+        assert!(run(&[("n.md", &note)], &[]).is_empty());
+    }
+
+    #[test]
+    fn heading_after_activity_is_reported() {
+        let note = format!("# N\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n### Kept\n\n## Later\n");
+        let found = run(&[("n.md", &note)], &[]);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].rule, found[0].line), (ACTIVITY, Some(14)));
+        assert!(found[0].fix.is_none());
+    }
+
+    #[test]
+    fn glued_callouts_get_blank_lines() {
+        let note = format!("## Activity\n{DAY}\n{BUBBLE_OK}\n{BUBBLE_OK}\n");
+        let found = run(&[("n.md", &note)], &[]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].rule, BUBBLE);
+        assert!(!found[0].auto);
+        let Change::Replace { after, .. } = &found[0].fix.as_ref().unwrap().changes[0] else {
+            panic!()
+        };
+        assert_eq!(
+            after,
+            &format!("## Activity\n{DAY}\n\n{BUBBLE_OK}\n\n{BUBBLE_OK}\n")
+        );
+        assert!(run(&[("n.md", after)], &[]).is_empty());
+    }
+
+    #[test]
+    fn footer_order_and_orphans_are_reported() {
+        let note = format!(
+            "## Activity\n\n> [!activity-message|human] A\n> no day yet\n>\n> *1:00 · A · B*\n\n{DAY}\n\n> [!activity-message|human] A\n> no footer\n\n{DAY}\n"
+        );
+        let found = run(&[("n.md", &note)], &[]);
+        let lines: Vec<_> = found.iter().map(|f| (f.line, f.message.as_str())).collect();
+        assert_eq!(found.len(), 3, "{lines:?}");
+        assert_eq!(found[0].line, Some(3));
+        assert!(found[0].message.contains("before the first day"));
+        assert_eq!(found[1].line, Some(10));
+        assert!(found[1].message.contains("footer"));
+        assert_eq!(found[2].line, Some(13));
+        assert!(found[2].message.contains("ascend"));
+    }
+
+    #[test]
+    fn fenced_activity_examples_are_ignored() {
+        let note = "---\ntitle: x\n---\n```\n## Activity\n> [!activity-message|human] A\n```\n";
+        assert!(run(&[("n.md", note)], &[]).is_empty());
+    }
+
+    #[test]
+    fn link_style_drops_aliases_and_unique_paths() {
+        let note = "[[a/garden|Garden]] [[b/plan]] [[x/dup]] ![[img/p.png|200]] | [[a/garden\\|G]] |\n[[ok]]\n";
+        let found = run(
+            &[("n.md", note)],
+            &[
+                "a/garden.md",
+                "b/plan.md",
+                "x/dup.md",
+                "y/dup.md",
+                "img/p.png",
+            ],
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].rule, found[0].line), (LINKS, Some(1)));
+        assert!(found[0].message.starts_with("3 links"));
+        let Change::Replace { after, .. } = &found[0].fix.as_ref().unwrap().changes[0] else {
+            panic!()
+        };
+        assert_eq!(
+            after,
+            "[[garden]] [[plan]] [[x/dup]] ![[img/p.png|200]] | [[garden]] |\n[[ok]]\n"
+        );
+    }
+
+    #[test]
+    fn system_and_ignored_notes_are_skipped() {
+        let note = "[[a|b]]";
+        assert!(run(&[("system/t.md", note), ("archive/o.md", note)], &[]).is_empty());
+    }
+}

@@ -2,14 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use super::{Entry, EntryKind, Finding, is_skipped};
+use super::{Entry, EntryKind, Finding, finding, is_skipped};
 use crate::profile::{Profile, RuleMode};
 use crate::writeset::{Change, WriteSet};
 
 pub const RULE: &str = "empty-folder";
 
 /// Operating-system files that do not make a folder "used".
-const SYSTEM_FILES: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
+pub const SYSTEM_FILES: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
 
 /// Report the top-most empty folders. A folder whose only contents are
 /// other empty folders is reported once, at the top.
@@ -57,17 +57,16 @@ pub fn check(profile: &Profile, entries: &[Entry]) -> Vec<Finding> {
             continue;
         }
         last_reported = Some(path);
-        findings.push(Finding {
-            rule: RULE,
-            path: path.to_string(),
-            line: None,
-            message: "Folder holds no notes or attachments.".into(),
-            fix: (mode == RuleMode::Fix).then(|| {
-                WriteSet::single(Change::DeleteEmptyFolder {
-                    path: path.to_string(),
-                })
-            }),
-        });
+        findings.extend(finding(
+            profile,
+            RULE,
+            path,
+            None,
+            "Folder holds no notes or attachments.",
+            Some(WriteSet::single(Change::DeleteEmptyFolder {
+                path: path.to_string(),
+            })),
+        ));
     }
     findings
 }
@@ -132,7 +131,9 @@ mod tests {
     #[test]
     fn respects_rule_mode() {
         let report = Profile::from_toml("[rules]\nempty-folder = \"report\"").unwrap();
-        assert_eq!(check(&report, &[folder("e")])[0].fix, None);
+        let found = &check(&report, &[folder("e")])[0];
+        assert!(found.fix.is_some() && !found.auto);
+        assert!(check(&Profile::default(), &[folder("e")])[0].auto);
         let off = Profile::from_toml("[rules]\nempty-folder = \"off\"").unwrap();
         assert!(check(&off, &[folder("e")]).is_empty());
     }

@@ -93,6 +93,8 @@ event-package-mismatch = "fix"
 name-case = "report"
 activity-not-last = "report"
 stray-file-in-area-root = "report"
+bubble-malformed = "report"
+link-style = "report"
 ```
 
 Profiles are versioned. A newer engine reads older versions. An older engine refuses a newer version instead of guessing.
@@ -137,18 +139,24 @@ M2 confirmed that `open -g` keeps Obsidian in the background on macOS. `bvault o
 
 ## 6. Rules and quick fixes
 
-Every rule produces **findings**. A finding has a rule id, a path, an optional line, a message and, when the rule can fix it, a planned **WriteSet**. Nothing is written until you apply the fix. In Obsidian, renames go through Obsidian's file manager, so links are updated. The CLI only applies fixes that do not touch links unless `--with-links` is given.
+Every rule produces **findings**. A finding has a rule id, a path, an optional line, a message and, when the rule can fix it, a planned **WriteSet**. Nothing is written until you apply the fix.
+
+- **Id.** `rule:path` or `rule:path:line`, for example `name-case:dossiers/Plan-B`. `bvault fix <id>` and the checker view use it.
+- **Mode.** Each rule is `off`, `report` or `fix` in `[rules]` of the profile. `off` hides the rule. In `report` the fix is still offered, one finding at a time. In `fix` the finding is **automatic**: `bvault fix --all` and "Fix all automatic" apply it. Defaults: `fix` for `empty-folder`, `folder-note-missing`, `readme-instead-of-folder-note` and `event-package-mismatch`, `report` for the rest.
+- **Applying.** Every fix is planned again from the current vault just before it runs, and stops at the first change that no longer fits (a target that exists, a note that changed, a folder that is no longer empty). `fix --all` plans after every fix, so one fix can make room for the next.
+- **Links.** In Obsidian, renames go through Obsidian's file manager, so links follow its "Automatically update internal links" setting. The CLI plans the link edits itself and refuses a rename that changes links in other notes unless `--with-links` is given.
+- **Deleting.** Obsidian moves an empty folder to the trash. The CLI deletes it only when it still holds nothing but empty folders and system files.
 
 | Rule | Finds | Quick fix |
 | --- | --- | --- |
 | `empty-folder` | a folder with no notes or attachments (system files such as `.DS_Store` do not count) | delete the folder |
-| `folder-note-missing` | a dossier folder without `<dir>/<dir>.md` | create a wiki from the profile template |
+| `folder-note-missing` | a used event package or top-level dossier folder without `<dir>/<dir>.md` | create `<dir>.md` with a title |
 | `readme-instead-of-folder-note` | `README.md` or `index.md` as folder note | rename to `<dir>.md` |
-| `event-package-mismatch` | `20261202-foo/20261201-bar.md` | rename the note to match its folder |
+| `event-package-mismatch` | `20261202-foo/20261201-bar.md` | rename the only note to match its folder; report when there are several |
 | `name-case` | names that break the naming case | rename (report only by default) |
 | `activity-not-last` | a section after `## Activity` | report; moving content is a human call |
-| `stray-file-in-area-root` | loose files directly in an area root | report, with "move to inbox" offered |
-| `bubble-malformed` | a bubble without footer or a day header out of order | rewrite the bubble |
+| `stray-file-in-area-root` | loose files directly in the inbox, dossiers or contacts root | move a note into its own inbox event package |
+| `bubble-malformed` | a bubble without footer or day header, an invalid or out-of-order day, callouts without a blank line between them | insert the missing blank lines; report the rest |
 | `link-style` | aliased or path-qualified wikilinks where the profile wants bare `[[slug]]` | rewrite the link |
 
 ## 7. Architecture
@@ -192,7 +200,7 @@ Migration is gradual. A launcher entry moves to `bvault` once that action reache
 | **M0 foundation** | this design, the README, the repository, the core skeleton (profile defaults, event package naming, bubble rendering and insertion, `empty-folder`), and the first CLI commands including `bvault bubble --note` with atomic, drift-checked apply |
 | **M1 CLI capture** | `bvault capture note/task` (atomic create, numbered suffix on a taken name, `--stdin`), launcher examples in `examples/launchers/` and `docs/launchers.md` |
 | **M2 plugin shell** | WASM build, sidebar view, commands, URI bridge (Route B), Add Bubble and Note to Bubbles in the editor, `styles.css` |
-| **M3 checker** | all rules in section 6, checker view, quick fixes with preview |
+| **M3 checker** | all rules in section 6, checker view, quick fixes with preview, `bvault fix` with `--with-links` |
 | **M4 tasks** | Task from Note, status, plan, today, deadline, move |
 | **M5 release** | settings UI for the profile, documentation and screenshots, Obsidian Community submission |
 
