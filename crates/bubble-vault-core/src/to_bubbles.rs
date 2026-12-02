@@ -203,6 +203,23 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
             index += 1;
             continue;
         }
+        if let Some(closer) = unclosed(trimmed) {
+            // A comment or math block runs to its closer, blank lines included.
+            let mut end = index + 1;
+            while end < lines.len() {
+                end += 1;
+                if lines[end - 1].contains(closer) {
+                    break;
+                }
+            }
+            out.push(Scanned {
+                inner: block(index, end, closer == "$$", false),
+                section_end: false,
+                subsection: false,
+            });
+            index = end;
+            continue;
+        }
         if let Some((ch, len)) = fence(trimmed) {
             let mut end = index + 1;
             while end < lines.len() {
@@ -221,7 +238,9 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
             index = end;
             continue;
         }
+        let fixed = stays(trimmed) || is_rule(trimmed);
         let mut end = index + 1;
+        let mut setext = None;
         while end < lines.len() {
             let next = lines[end];
             let t = next.trim_start();
@@ -229,25 +248,56 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
                 || next.trim_end() == activity
                 || fence(t).is_some()
                 || (t.starts_with('#') && t.trim_start_matches('#').starts_with(' '))
+                // Something that stays starts a block of its own.
+                || (!fixed && (stays(t) || t.starts_with("$$")))
             {
+                break;
+            }
+            let u = t.trim_end();
+            if !fixed
+                && !u.is_empty()
+                && (u.bytes().all(|b| b == b'=') || u.bytes().all(|b| b == b'-'))
+            {
+                // A setext heading: the paragraph is its title.
+                setext = Some(u.starts_with('-'));
+                end += 1;
                 break;
             }
             end += 1;
         }
-        let movable = !(trimmed.starts_with('>')
-            || trimmed.starts_with('|')
-            || trimmed.starts_with("<!--")
-            || trimmed.starts_with("![[")
-            || trimmed.starts_with("%%")
-            || is_rule(trimmed));
         out.push(Scanned {
-            inner: block(index, end, movable, is_list_item(trimmed)),
+            inner: block(
+                index,
+                end,
+                !fixed && setext.is_none(),
+                is_list_item(trimmed),
+            ),
             section_end: false,
-            subsection: false,
+            subsection: setext == Some(true),
         });
         index = end;
     }
     out
+}
+
+/// Lines that never move, and that also end a paragraph above them:
+/// callouts, quotes, tables, comments and embeds.
+fn stays(line: &str) -> bool {
+    line.starts_with('>')
+        || line.starts_with('|')
+        || line.starts_with("<!--")
+        || line.starts_with("![[")
+        || line.starts_with("%%")
+}
+
+/// The closer of a comment or math block opened but not closed on this line.
+fn unclosed(line: &str) -> Option<&'static str> {
+    if let Some(rest) = line.strip_prefix("<!--") {
+        return (!rest.contains("-->")).then_some("-->");
+    }
+    ["%%", "$$"]
+        .into_iter()
+        .find(|mark| line.starts_with(mark) && line.matches(mark).count() % 2 == 1)
 }
 
 fn block(start: usize, end: usize, movable: bool, list: bool) -> Block {
@@ -338,6 +388,30 @@ mod tests {
         assert_eq!(
             run("# N\n\n> [!info] x\n\n![[img.png]]\n\n---\n", None),
             Err(ToBubblesError::NothingToMove)
+        );
+    }
+
+    #[test]
+    fn comments_math_and_callouts_stay_whole() {
+        let note = "# N\n\n<!--\n\nhidden\n\n-->\n\n%%\nprivate\n\nsecret\n%%\n\nText.\n> [!info] stays\n\n$$\na\n\nb\n$$\n";
+        let moved = run(note, None).unwrap();
+        assert_eq!(moved.count, 2);
+        assert!(moved.note.starts_with(
+            "# N\n\n<!--\n\nhidden\n\n-->\n\n%%\nprivate\n\nsecret\n%%\n\n> [!info] stays\n\n## Activity\n"
+        ));
+        assert!(moved.note.contains("> Text.\n>\n> *14:05"));
+        assert!(moved.note.contains("> $$\n> a\n>\n> b\n> $$\n"));
+    }
+
+    #[test]
+    fn setext_heading_stays_and_ends_the_loose_text() {
+        let note = "# N\n\nOne.\n\nDetails\n---\n\nNot loose.\n";
+        let moved = run(note, None).unwrap();
+        assert_eq!(moved.count, 1);
+        assert!(
+            moved
+                .note
+                .starts_with("# N\n\nDetails\n---\n\nNot loose.\n\n## Activity\n")
         );
     }
 
