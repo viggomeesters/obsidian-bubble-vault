@@ -59,7 +59,7 @@ navigation_tile_icon = "folder"   # the one icon of every navigation tile
 # > ![[vault-events.base#Event notes]]
 # """
 # Frontmatter of a new wiki made with Add, per folder (the longest match
-# wins; default "type: reference"). May use {title}, {date} and {id}.
+# wins; default "type: reference"). May use {title}, {date}, {month} and {id}.
 # [[layout.add]]
 # folder = "contacts/people"
 # frontmatter = """
@@ -96,7 +96,7 @@ project_meta = ["status", "start"]
 
 # One wiki template per category; the first is the fallback. A new wiki
 # under `folder` gets that template; otherwise it goes to folders.dossiers.
-# `frontmatter` may use {title}, {date} and {id}. layout.add, when it
+# `frontmatter` may use {title}, {date}, {month} (YYYY-MM) and {id}. layout.add, when it
 # matches the folder, replaces these lines. `blocks` lists the wiki's blocks
 # in order below the buttons: events and tasks (the wiki's own
 # <name>-events.base and <name>-taken.base, embedded, with buttons to their
@@ -119,6 +119,7 @@ category = "project"
 type = "project"
 frontmatter = """
 status: active
+start: {month}
 layer: wiki
 created: {date}
 title: {title}

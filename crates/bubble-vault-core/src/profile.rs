@@ -129,7 +129,7 @@ pub struct Layout {
 }
 
 /// The frontmatter lines (without `---`) of a new wiki under `folder` or a
-/// subfolder of it. May use `{title}`, `{date}` and `{id}`.
+/// subfolder of it. May use `{title}`, `{date}`, `{month}` and `{id}`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AddTemplate {
@@ -248,7 +248,7 @@ pub struct WikiTemplate {
     #[serde(default)]
     pub folder: String,
     /// More frontmatter lines (without `---`) of a new wiki. May use
-    /// `{title}`, `{date}` and `{id}`.
+    /// `{title}`, `{date}`, `{month}` (`YYYY-MM`) and `{id}`.
     #[serde(default)]
     pub frontmatter: String,
     /// The blocks of the wiki, in order, below the navigation buttons:
@@ -275,9 +275,13 @@ impl WikiTemplate {
     }
 }
 
-/// The extra frontmatter of a dossier or project wiki.
+/// The extra frontmatter of a dossier wiki.
 const TOPIC: &str =
     "status: active\nlayer: wiki\ncreated: {date}\ntitle: {title}\nobsidianUIMode: preview";
+
+/// The extra frontmatter of a project wiki: as a dossier, with the month it
+/// starts (for the project-meta bar).
+const PROJECT: &str = "status: active\nstart: {month}\nlayer: wiki\ncreated: {date}\ntitle: {title}\nobsidianUIMode: preview";
 
 /// The blocks of a dossier wiki.
 const TOPIC_BLOCKS: &[&str] = &["events", "tasks", "locations", "toc"];
@@ -326,7 +330,7 @@ impl Default for Templates {
                     task_category: "dossier-task".into(),
                     ..WikiTemplate::new("dossier", "collection", "", TOPIC, TOPIC_BLOCKS)
                 },
-                WikiTemplate::new("project", "project", "", TOPIC, PROJECT_BLOCKS),
+                WikiTemplate::new("project", "project", "", PROJECT, PROJECT_BLOCKS),
                 WikiTemplate::new(
                     "person",
                     "entity",

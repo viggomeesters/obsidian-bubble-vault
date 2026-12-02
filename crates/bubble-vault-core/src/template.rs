@@ -155,6 +155,10 @@ pub fn wiki(profile: &Profile, w: &Wiki<'_>) -> String {
         .lines()
         .map(|l| {
             l.replace("{date}", &w.at.date.to_string())
+                .replace(
+                    "{month}",
+                    &format!("{:04}-{:02}", w.at.date.year, w.at.date.month),
+                )
                 .replace("{id}", w.id)
                 // Last, so a title that contains a placeholder stays as typed.
                 .replace("{title}", &yaml_string(w.title))

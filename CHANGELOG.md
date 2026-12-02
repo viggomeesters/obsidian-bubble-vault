@@ -43,6 +43,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Write-set change `copy` (`from` an absolute path outside the vault, `to`, `size`, `sha256`): `bvault task stage` and `bvault raw adopt` now take binary files from outside the vault, such as a PDF, and copy them byte for byte. Size and SHA-256 are checked before anything is written and again after the copy, on the copy and on the original; any difference undoes the transaction.
 - The `layers.adopt_bubble` bubble reads `Adopted [[package]]` (`Opgenomen: [[package]]` with `locale = "nl"`) and has the original path or `--source` URI as its source.
 - Profile key `templates.project_meta` (default `["status", "start"]`, also in Settings): the frontmatter fields the `[!info|project-meta]` bar shows, as `**Label** value` separated by ` · `. A new project wiki gets its bar from its frontmatter, and the `project-meta-format` fix renders the bar from the frontmatter when every part of it is such a field (a missing field is left out). A bar with manual text is reported and left as it is.
+- The default project template sets `start: {month}` (new placeholder `{month}`: the month of creation as `YYYY-MM`), so a new project shows Status and Start in its `[!info|project-meta]` bar. Existing projects are not changed.
 
 ### Changed
 
