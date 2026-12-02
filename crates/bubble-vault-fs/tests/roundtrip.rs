@@ -267,3 +267,72 @@ fn snapshot_reads_enabled_snippets_only_in_the_snippets_folder() {
     );
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn copies_a_file_from_outside_and_checks_its_hash() {
+    let v = vault("copy");
+    fs::create_dir_all(v.join("inbox")).unwrap();
+    let outside = std::env::temp_dir().join(format!("bvault-fs-{}-scan.pdf", std::process::id()));
+    let bytes = [0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x0a];
+    fs::write(&outside, bytes).unwrap();
+    let (size, sha256) = bubble_vault_fs::digest(&outside).unwrap();
+    assert_eq!(size, 7);
+    assert_eq!(sha256.len(), 64);
+    let copy = |to: &str, sha256: &str| {
+        WriteSet::single(Change::Copy {
+            from: outside.to_string_lossy().into_owned(),
+            to: to.into(),
+            size,
+            sha256: sha256.into(),
+        })
+    };
+    // A wrong hash is refused before anything is written.
+    let wrong = "0".repeat(64);
+    let err = bubble_vault_fs::apply(&v, &copy("inbox/a/scan.pdf", &wrong)).unwrap_err();
+    assert!(err.0.contains("SHA-256"), "{err}");
+    assert!(!v.join("inbox/a").exists());
+
+    bubble_vault_fs::apply(&v, &copy("inbox/a/scan.pdf", &sha256)).unwrap();
+    assert_eq!(fs::read(v.join("inbox/a/scan.pdf")).unwrap(), bytes);
+    assert_eq!(
+        fs::read(&outside).unwrap(),
+        bytes,
+        "the original is unchanged"
+    );
+    // The target is taken now.
+    assert!(bubble_vault_fs::apply(&v, &copy("inbox/a/scan.pdf", &sha256)).is_err());
+    // A relative source is refused.
+    let relative = WriteSet::single(Change::Copy {
+        from: "scan.pdf".into(),
+        to: "inbox/b.pdf".into(),
+        size,
+        sha256: sha256.clone(),
+    });
+    assert!(bubble_vault_fs::apply(&v, &relative).is_err());
+    // A source inside the vault is refused: that is a rename.
+    let inside = WriteSet::single(Change::Copy {
+        from: v.join("inbox/a/scan.pdf").to_string_lossy().into_owned(),
+        to: "inbox/c.pdf".into(),
+        size,
+        sha256: sha256.clone(),
+    });
+    let err = bubble_vault_fs::apply(&v, &inside).unwrap_err();
+    assert!(err.0.contains("inside the vault"), "{err}");
+    // A read-only original gives a vault file that can be removed again.
+    let mut ro = fs::metadata(&outside).unwrap().permissions();
+    ro.set_readonly(true);
+    fs::set_permissions(&outside, ro).unwrap();
+    bubble_vault_fs::apply(&v, &copy("inbox/d.pdf", &sha256)).unwrap();
+    assert!(
+        !fs::metadata(v.join("inbox/d.pdf"))
+            .unwrap()
+            .permissions()
+            .readonly()
+    );
+    let mut rw = fs::metadata(&outside).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    rw.set_readonly(false);
+    fs::set_permissions(&outside, rw).unwrap();
+    let _ = fs::remove_file(&outside);
+    fs::remove_dir_all(&v).unwrap();
+}

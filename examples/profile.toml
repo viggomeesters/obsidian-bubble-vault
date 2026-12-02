@@ -89,6 +89,10 @@ event_cssclasses = ["vault-navigation", "vault-dashboard", "vault-event", "vault
 note_category = "source"          # category of a new note event
 task_category = "task"            # category of a new task
 wiki_cssclasses = ["folder-note", "vault-navigation", "vault-dashboard", "vault-wiki", "vault-wiki-direct", "vault-wiki-events"]
+# The frontmatter fields the [!info|project-meta] bar of a project shows,
+# in order, as `**Label** value` separated by ` · `; a field the note lacks
+# is left out. The project-meta-format fix renders the bar from them.
+project_meta = ["status", "start"]
 
 # One wiki template per category; the first is the fallback. A new wiki
 # under `folder` gets that template; otherwise it goes to folders.dossiers.

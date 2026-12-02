@@ -118,6 +118,8 @@ test("profile settings read and write one key", () => {
   assert.equal(s.values["folders.templates"], "");
   assert.equal(s.values["tasks.id_pattern"], "{code}-T{nn}");
   assert.equal(s.values["layers.adopt_bubble"], false);
+  assert.deepEqual(s.values["templates.project_meta"], ["status", "start"]);
+  assert.throws(() => wasm.profileSet("", "templates.project_meta", JSON.stringify(["a b"])), /templates\.project_meta/);
   assert.throws(() => wasm.profileSet("", "tasks.id_pattern", JSON.stringify("T")), /tasks\.id_pattern/);
   assert.equal(wasm.profileSet("", "layers.raw", JSON.stringify("raw")), '[layers]\nraw = "raw"\n');
   assert.throws(() => wasm.profileSet("", "layers.raw", JSON.stringify("a/b")), /layers\.raw/);

@@ -174,10 +174,12 @@ fn adopt_copies_a_file_from_outside_byte_for_byte() {
     let topic = fs::read_to_string(v.join("dossiers/house/house.md")).unwrap();
     assert!(topic.contains("Adopted [["), "{topic}");
 
-    // A binary file from outside the vault is refused; nothing is written.
+    // A binary file from outside the vault is copied too, checked by size
+    // and SHA-256; the bubble's source is the original path.
     let binary = outside.with_extension("bin");
-    fs::write(&binary, [0xff, 0xfe, 0x00, 0x81]).unwrap();
-    let out = bvault(
+    let bytes = [0xff, 0xfe, 0x00, 0x81];
+    fs::write(&binary, bytes).unwrap();
+    let out = json(&bvault(
         &v,
         &[
             "raw",
@@ -185,10 +187,25 @@ fn adopt_copies_a_file_from_outside_byte_for_byte() {
             binary.to_str().unwrap(),
             "--into",
             "dossiers/house",
+            "--json",
         ],
+    ));
+    assert_eq!(out["id"], "HOUSE-R02");
+    let file = out["file"].as_str().unwrap();
+    assert_eq!(fs::read(v.join(file)).unwrap(), bytes);
+    assert_eq!(
+        fs::read(&binary).unwrap(),
+        bytes,
+        "the original is unchanged"
     );
-    assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("not a text file"));
+    assert_eq!(out["changes"][1]["op"], "copy");
+    let absolute = binary.canonicalize().unwrap();
+    assert_eq!(out["changes"][1]["from"], absolute.to_str().unwrap());
+    let topic = fs::read_to_string(v.join("dossiers/house/house.md")).unwrap();
+    assert!(
+        topic.contains(&format!(" · {}*", absolute.display())),
+        "{topic}"
+    );
     let _ = fs::remove_file(&outside);
     let _ = fs::remove_file(&binary);
     let _ = fs::remove_dir_all(&v);

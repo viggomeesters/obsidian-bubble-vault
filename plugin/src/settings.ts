@@ -61,7 +61,7 @@ export const RULES: Record<string, [string, string]> = {
 	"wiki-toc-missing": ["Wiki contents", "Wikis whose template has a contents list show it."],
 	"internal-link-in-locations": ["Internal links in locations", "The locations block holds Finder, GitHub and website links only."],
 	"loose-activity-text": ["Loose text in Activity", "Text in the Activity section outside a bubble (in an event also above it); the fix wraps it into bubbles."],
-	"project-meta-format": ["Project data bar", "The project-meta bar holds its fields on one line, without bullets."],
+	"project-meta-format": ["Project data bar", "The project-meta bar shows the frontmatter fields on one line, without bullets; the fix fills it from the frontmatter."],
 	"index-missing-child": ["Index: missing children", "A navigation page lists every direct subfolder and note (off by default)."],
 	"index-dead-link": ["Index: dead links", "A navigation page links to a note that does not exist (off by default)."],
 	"index-orphan": ["Index: orphans", "A wiki or navigation page no folder note links to (off by default)."],
@@ -395,6 +395,35 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 			"Adopt bubble",
 			"Adopting a source adds a bubble to the topic note.",
 		);
+
+		new Setting(el).setName("Templates").setHeading();
+		{
+			const key = "templates.project_meta";
+			const s = new Setting(el)
+				.setName("Project data bar")
+				.setDesc(
+					"Frontmatter fields the project-meta bar shows, in order. One field per line.",
+				);
+			const error = s.descEl.createDiv({ cls: "bubble-vault-setting-error" });
+			const save = debounce(
+				(v: string) =>
+					void this.write(
+						key,
+						v.split("\n").filter((l) => l.trim()),
+						false,
+						error,
+					),
+				800,
+				true,
+			);
+			this.pending.set(key, () => save.cancel());
+			s.addTextArea((t) =>
+				t
+					.setValue((values[key] as string[]).join("\n"))
+					.onChange((v) => save(v)),
+			);
+			reset(s, key);
+		}
 
 		new Setting(el)
 			.setName("AI prompt")

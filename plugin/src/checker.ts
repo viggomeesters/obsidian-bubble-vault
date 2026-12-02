@@ -149,6 +149,8 @@ export function describe(change: Change): string {
 			return `Rename ${change.from} → ${change.to}`;
 		case "delete-empty-folder":
 			return `Move empty folder ${change.path}/ to the trash`;
+		case "copy":
+			return `Copy ${change.from} → ${change.to}`;
 	}
 }
 
@@ -203,6 +205,8 @@ async function preflight(app: App, changes: Change[]): Promise<void> {
 	const adapter = app.vault.adapter;
 	const made = new Set<string>();
 	for (const change of changes) {
+		if (change.op === "copy")
+			throw new Error(`Copying ${change.from} needs bvault; nothing changed`);
 		const path = change.op === "rename" ? change.to : change.path;
 		if (hidden(path) && !writableHidden(path, app.vault.configDir))
 			throw new Error(`${path} is outside the snippets folder; nothing changed`);
@@ -311,6 +315,8 @@ export async function applyFix(app: App, changes: Change[]): Promise<void> {
 				await app.fileManager.trashFile(folder);
 				break;
 			}
+			case "copy":
+				throw new Error(`Copying ${change.from} needs bvault`);
 		}
 	}
 }

@@ -81,6 +81,8 @@ enum Kind {
     /// A prompt template with placeholders, several lines allowed.
     Prompt,
     Folders,
+    /// A list of frontmatter keys.
+    Fields,
     Field,
     Callout,
     Flag,
@@ -99,6 +101,7 @@ fn kind(key: &str) -> Option<Kind> {
         "folders.templates" => Kind::OptionalFolder,
         "layers.raw" | "layers.wiki" => Kind::Layer,
         "folders.ignore" => Kind::Folders,
+        "templates.project_meta" => Kind::Fields,
         "naming.case" => Kind::Case,
         "naming.event_package" | "naming.folder_notes" | "layers.adopt_bubble" => Kind::Flag,
         "tasks.id_pattern" | "layers.raw_id_pattern" => Kind::IdPattern,
@@ -163,6 +166,10 @@ pub fn values(p: &Profile) -> Vec<(String, Setting)> {
         ("layers.adopt_bubble", Setting::Flag(p.layers.adopt_bubble)),
         ("ai.wiki_prompt", text(&p.ai.wiki_prompt)),
         ("ai.event_prompt", text(&p.ai.event_prompt)),
+        (
+            "templates.project_meta",
+            Setting::List(p.templates.project_meta.clone()),
+        ),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))
@@ -226,9 +233,21 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
             }
             Ok(Value::Array(array))
         }
-        (Kind::Flag | Kind::Folders, _) | (_, Setting::Flag(_) | Setting::List(_)) => {
-            Err(bad(key, "wrong kind of value"))
+        (Kind::Fields, Setting::List(items)) => {
+            let mut array = Array::new();
+            for item in items.iter().map(|i| i.trim()).filter(|i| !i.is_empty()) {
+                if !is_plain_key(item) {
+                    return Err(bad(
+                        key,
+                        &format!("{item:?}: use letters, digits, - and _ only"),
+                    ));
+                }
+                array.push(item);
+            }
+            Ok(Value::Array(array))
         }
+        (Kind::Flag | Kind::Folders | Kind::Fields, _)
+        | (_, Setting::Flag(_) | Setting::List(_)) => Err(bad(key, "wrong kind of value")),
         (kind, Setting::Text(text)) => {
             // A prompt keeps its line breaks and indentation as typed.
             let text = if matches!(kind, Kind::Prompt) {
@@ -288,7 +307,7 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
                         profile.tasks.states.iter().map(|s| s.id.as_str()).collect();
                     one_of(text, &ids)
                 }
-                Kind::Flag | Kind::Folders => unreachable!(),
+                Kind::Flag | Kind::Folders | Kind::Fields => unreachable!(),
             }
         }
     }
@@ -349,8 +368,15 @@ pub fn set(text: &str, key: &str, value: Option<Setting>) -> Result<String, Sett
                         let joined = format!("{prefix}{}", rest.trim_start_matches(' '));
                         decor.set_prefix(joined);
                     };
-                    // The next entry is a [table] header or a plain key.
+                    // The next entry is a [table] header, a [[table]]
+                    // header or a plain key.
                     if let Some(t) = table.get_mut(next).and_then(Item::as_table_mut) {
+                        join(t.decor_mut());
+                    } else if let Some(t) = table
+                        .get_mut(next)
+                        .and_then(Item::as_array_of_tables_mut)
+                        .and_then(|a| a.get_mut(0))
+                    {
                         join(t.decor_mut());
                     } else if let Some(mut key) = table.key_mut(next) {
                         join(key.leaf_decor_mut());
@@ -495,6 +521,22 @@ mod tests {
         )
         .unwrap();
         assert!(out.contains("ignore = [\"archive\", \"old\"]"), "{out}");
+        let out = set(
+            EXAMPLE,
+            "templates.project_meta",
+            Some(Setting::List(vec![
+                " start ".into(),
+                "".into(),
+                "client".into(),
+            ])),
+        )
+        .unwrap();
+        assert!(
+            out.contains("project_meta = [\"start\", \"client\"]"),
+            "{out}"
+        );
+        let p = Profile::from_toml(&out).unwrap();
+        assert_eq!(p.templates.project_meta, ["start", "client"]);
     }
 
     #[test]
@@ -536,6 +578,13 @@ mod tests {
         ));
         assert!(matches!(
             err("tasks.field", text("my status")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
+            err(
+                "templates.project_meta",
+                Some(Setting::List(vec!["start date".into()]))
+            ),
             SettingError::BadValue { .. }
         ));
         assert!(matches!(
@@ -591,7 +640,7 @@ mod tests {
     #[test]
     fn values_cover_every_setting() {
         let list = values(&Profile::default());
-        assert_eq!(list.len(), 28 + RULE_IDS.len());
+        assert_eq!(list.len(), 29 + RULE_IDS.len());
         for (key, _) in &list {
             assert!(kind(key).is_some(), "{key}");
         }

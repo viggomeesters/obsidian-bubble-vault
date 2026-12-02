@@ -92,7 +92,9 @@ pub(crate) fn change_json(change: &Change) -> Value {
 /// A change without its contents: `op` and the paths it touches.
 pub(crate) fn change_summary(change: &Change) -> Value {
     match change {
-        Change::Rename { from, to } => json!({"op": "rename", "from": from, "to": to}),
+        Change::Rename { from, to } | Change::Copy { from, to, .. } => {
+            json!({"op": change_json(change)["op"], "from": from, "to": to})
+        }
         other => {
             let op = change_json(other)["op"].clone();
             json!({"op": op, "path": other.target()})

@@ -3,7 +3,7 @@
 //! matches what the plan was based on.
 //!
 //! As JSON (`bubble-vault.write-set.v1`) a change is an object tagged by
-//! `op`: `create`, `replace`, `rename` or `delete-empty-folder`.
+//! `op`: `create`, `replace`, `rename`, `delete-empty-folder` or `copy`.
 
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +28,16 @@ pub enum Change {
     Rename { from: String, to: String },
     /// Delete a folder that holds no notes or attachments. Refuse otherwise.
     DeleteEmptyFolder { path: String },
+    /// Copy a file from outside the vault (`from`, an absolute path) to the
+    /// vault path `to`, byte for byte. Refuse when `to` exists, or when
+    /// `from` does not hold exactly `size` bytes with this SHA-256 (lowercase
+    /// hex) before and after the copy. The original is never changed.
+    Copy {
+        from: String,
+        to: String,
+        size: u64,
+        sha256: String,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -54,7 +64,7 @@ impl Change {
             Self::Create { path, .. }
             | Self::Replace { path, .. }
             | Self::DeleteEmptyFolder { path } => path,
-            Self::Rename { to, .. } => to,
+            Self::Rename { to, .. } | Self::Copy { to, .. } => to,
         }
     }
 }
@@ -136,6 +146,31 @@ pub fn apply_to_snapshot(
                     .collect();
                 add_parents(&mut out, to);
             }
+            Change::Copy {
+                from, to, sha256, ..
+            } => {
+                if !is_absolute(from) {
+                    return Err(format!("copy needs an absolute source path: {from:?}"));
+                }
+                if sha256.len() != 64 || !sha256.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+                {
+                    return Err(format!("copy needs a lowercase hex SHA-256: {sha256:?}"));
+                }
+                if has(&out, to) {
+                    return Err(format!("{to} already exists"));
+                }
+                // The rules read notes; a note must come as `create` text.
+                if to.to_ascii_lowercase().ends_with(".md") {
+                    return Err(format!(
+                        "copy cannot make a note; create {to} with its text"
+                    ));
+                }
+                add_parents(&mut out, to);
+                out.entries.push(Entry {
+                    path: to.clone(),
+                    kind: EntryKind::File,
+                });
+            }
             Change::DeleteEmptyFolder { path } => {
                 if !out
                     .entries
@@ -166,6 +201,17 @@ fn check_path(path: &str) -> Result<(), String> {
         return Err(format!("not a vault-relative path: {path:?}"));
     }
     Ok(())
+}
+
+/// An absolute path on this or another system: `/…`, `\\…` or `C:\…`.
+fn is_absolute(path: &str) -> bool {
+    let b = path.as_bytes();
+    path.starts_with('/')
+        || path.starts_with("\\\\")
+        || (b.len() > 2
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && matches!(b[2], b'\\' | b'/'))
 }
 
 /// Add folder entries for the missing parents of `path`.
@@ -275,5 +321,41 @@ mod tests {
             content: String::new(),
         });
         assert!(apply_to_snapshot(&p, &snap(), &escape).is_err());
+    }
+
+    #[test]
+    fn copy_adds_a_file_from_outside() {
+        let p = Profile::default();
+        let hash = "0".repeat(64);
+        let copy = |from: &str, to: &str, sha: &str| {
+            WriteSet::single(Change::Copy {
+                from: from.into(),
+                to: to.into(),
+                size: 4,
+                sha256: sha.into(),
+            })
+        };
+        let out = apply_to_snapshot(
+            &p,
+            &snap(),
+            &copy("/tmp/scan.pdf", "inbox/a/scan.pdf", &hash),
+        )
+        .unwrap();
+        assert!(out.entries.iter().any(|e| e.path == "inbox/a/scan.pdf"));
+        assert!(out.entries.iter().any(|e| e.path == "inbox/a"));
+        let text = serde_json::to_string(&copy("/x", "a.pdf", &hash).changes[0]).unwrap();
+        assert!(
+            text.starts_with(r#"{"op":"copy","from":"/x","to":"a.pdf","size":4,"#),
+            "{text}"
+        );
+        for bad in [
+            copy("rel/scan.pdf", "inbox/scan.pdf", &hash),
+            copy("/tmp/scan.pdf", "dossiers/house/house.md", &hash),
+            copy("/tmp/scan.pdf", "../scan.pdf", &hash),
+            copy("/tmp/scan.pdf", "inbox/scan.pdf", "ABC"),
+            copy("/tmp/note.md", "inbox/note.MD", &hash),
+        ] {
+            assert!(apply_to_snapshot(&p, &snap(), &bad).is_err(), "{bad:?}");
+        }
     }
 }

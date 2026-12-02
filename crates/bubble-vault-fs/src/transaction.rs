@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use bubble_vault_core::{Change, WriteSet};
 
-use crate::{Error, Result, check_relative, describe, inside, remove_empty, verify_empty};
+use crate::{
+    Error, Result, check_relative, describe, inside, remove_empty, verify_digest, verify_empty,
+};
 
 /// One step that was taken and how to take it back.
 enum Undo {
@@ -98,9 +100,32 @@ impl Transaction<'_> {
         self.staging.join(index.to_string())
     }
 
-    /// Write every new content to staging before touching the vault.
+    /// Write every new content to staging before touching the vault. A
+    /// copied file is copied into staging and checked against its planned
+    /// size and SHA-256 there.
     fn stage(&self, plan: &WriteSet) -> Result<()> {
         for (index, change) in plan.changes.iter().enumerate() {
+            if let Change::Copy {
+                from, size, sha256, ..
+            } = change
+            {
+                let staged = self.staged(index);
+                fs::copy(from, &staged)
+                    .map_err(|e| format!("could not stage {}: {e}", change.target()))?;
+                // A read-only original must not give a read-only vault file
+                // that rollback or cleanup cannot remove.
+                let mut permissions = fs::metadata(&staged)
+                    .map_err(|e| format!("could not stage {}: {e}", change.target()))?
+                    .permissions();
+                if permissions.readonly() {
+                    #[allow(clippy::permissions_set_readonly_false)]
+                    permissions.set_readonly(false);
+                    fs::set_permissions(&staged, permissions)
+                        .map_err(|e| format!("could not stage {}: {e}", change.target()))?;
+                }
+                verify_digest(&staged, *size, sha256, from)?;
+                continue;
+            }
             let content = match change {
                 Change::Create { content, .. } => content,
                 Change::Replace { after, .. } => after,
@@ -123,6 +148,12 @@ impl Transaction<'_> {
                 } => self.replace(index, path, before, after),
                 Change::Rename { from, to } => self.rename(from, to),
                 Change::DeleteEmptyFolder { path } => self.delete_empty(index, path),
+                Change::Copy {
+                    from,
+                    to,
+                    size,
+                    sha256,
+                } => self.copy(index, from, to, *size, sha256),
             };
             step.map_err(|e| Error(format!("{}: {e}", describe(change))))?;
         }
@@ -155,6 +186,14 @@ impl Transaction<'_> {
         }
         self.undo.push(Undo::Remove(file));
         Ok(())
+    }
+
+    /// Put the staged copy in place, then check both the copy and the
+    /// original against the planned size and SHA-256.
+    fn copy(&mut self, index: usize, from: &str, to: &str, size: u64, sha256: &str) -> Result<()> {
+        self.create(index, to)?;
+        verify_digest(&inside(self.root, to)?, size, sha256, to)?;
+        verify_digest(Path::new(from), size, sha256, from)
     }
 
     fn replace(&mut self, index: usize, rel: &str, before: &str, after: &str) -> Result<()> {
