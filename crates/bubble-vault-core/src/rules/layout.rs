@@ -16,7 +16,7 @@
 use super::folders::dated;
 use super::{EntryKind, Finding, Snapshot, callout_lines, finding, is_skipped, split};
 use crate::links::{LinkIndex, link_to, wikilinks, without_md};
-use crate::profile::{Locale, Profile};
+use crate::profile::{FinderMode, Locale, Profile};
 use crate::writeset::{Change, WriteSet};
 
 pub const SHORTCUTS: &str = "shortcuts";
@@ -105,6 +105,49 @@ pub(crate) fn finder_url(base: &str, folder: &str) -> String {
         }
     }
     out
+}
+
+/// True when `line` is a Finder button to `folder` under some vault root:
+/// `> - [Finder](file://<root>/<folder>)` where `<root>` is an absolute path
+/// (or empty, for a vault at `/`) without `.`, `..` or empty segments. The
+/// root itself cannot be checked on another host, so any such root counts.
+fn finder_points_at(line: &str, folder: &str) -> bool {
+    let Some(url) = line
+        .trim_end()
+        .strip_prefix("> - [Finder](")
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return false;
+    };
+    let Some(path) = url.strip_prefix("file://") else {
+        return false;
+    };
+    // `finder_url` of an empty base gives the encoded `/<folder>` tail.
+    let tail = &finder_url("", folder)["file://".len()..];
+    let Some(root) = path.strip_suffix(tail) else {
+        return false;
+    };
+    if root.is_empty() {
+        return true;
+    }
+    // `/a/b` on Unix, `/C:/a` or `C:/a` on Windows.
+    let rest = match root.strip_prefix('/') {
+        Some(rest) => rest,
+        None => {
+            let b = root.as_bytes();
+            if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+                root
+            } else {
+                return false;
+            }
+        }
+    };
+    let lower = rest.to_ascii_lowercase();
+    !lower.contains("%2e")
+        && !lower.contains('\\')
+        && rest
+            .split('/')
+            .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
 
 pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
@@ -230,6 +273,8 @@ pub(crate) fn fixed_shortcuts(
     let target = back_target(profile, folder);
     let label = &profile.layout.back;
     let back = format!("> - [[{target}|{label}]]");
+    let mode = profile.layout.finder;
+    let base = base.filter(|_| mode != FinderMode::Off);
     let finder = base.map(|base| format!("> - [Finder]({})", finder_url(base, folder)));
 
     let lines: Vec<&str> = text.split('\n').collect();
@@ -262,6 +307,12 @@ pub(crate) fn fixed_shortcuts(
             });
             let mut wanted = vec![back.clone()];
             match (&finder, old_finder) {
+                // Another host's vault root is fine; only the folder counts.
+                (Some(_), Some(old))
+                    if mode == FinderMode::RelativeCheck && finder_points_at(old, folder) =>
+                {
+                    wanted.push(old.to_string())
+                }
                 (Some(f), _) => wanted.push(f.clone()),
                 (None, Some(f)) => wanted.push(match moved_from {
                     Some(from) => moved_finder(f, from, folder),
@@ -788,6 +839,93 @@ mod tests {
             note_kind(&p, "contacts/people/people.md"),
             Some(NoteKind::Navigation)
         );
+    }
+
+    fn relative() -> Profile {
+        let mut p = Profile::default();
+        p.layout.finder = FinderMode::RelativeCheck;
+        p
+    }
+
+    fn note_with_finder(url: &str) -> String {
+        format!(
+            "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n> - [Finder]({url})\n\nBody\n"
+        )
+    }
+
+    #[test]
+    fn relative_check_accepts_the_button_of_another_host() {
+        let path = "dossiers/my x/my x.md";
+        // Written on host A, checked on host A and on host B.
+        let text = note_with_finder("file:///home/a/vault/dossiers/my%20x");
+        for base in ["/home/a/vault", "/Volumes/b/Vault", "C:/sync/vault"] {
+            let out = check(&relative(), &snap(path, &text, Some(base)));
+            assert!(out.is_empty(), "{base}: {out:#?}");
+        }
+        for url in [
+            "file:///dossiers/my%20x",
+            "file:///C:/v/dossiers/my%20x",
+            "file://C:/v/dossiers/my%20x",
+        ] {
+            let text = note_with_finder(url);
+            let out = check(&relative(), &snap(path, &text, Some("/home/b")));
+            assert!(out.is_empty(), "{url}: {out:#?}");
+        }
+        // The default mode still wants this host's root.
+        let out = check(
+            &Profile::default(),
+            &snap(path, &text, Some("/Volumes/b/Vault")),
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(
+            fixed(&out[0]),
+            note_with_finder("file:///Volumes/b/Vault/dossiers/my%20x")
+        );
+    }
+
+    #[test]
+    fn relative_check_rewrites_a_wrong_folder_with_this_host() {
+        let path = "dossiers/x/x.md";
+        for url in [
+            "file:///home/a/vault/dossiers/y",
+            "file:///home/a/vault/dossiers/x/sub",
+            "file:///home/a/other/../vault/dossiers/x",
+            "file:///home/a/./vault/dossiers/x",
+            "file:///home/a/%2E%2E/dossiers/x",
+            "file:///home//dossiers/x",
+            "file://relative/dossiers/x",
+            "file://dossiers/x",
+            "https://example.org/dossiers/x",
+        ] {
+            let text = note_with_finder(url);
+            let out = check(&relative(), &snap(path, &text, Some("/home/b/vault")));
+            assert_eq!(out.len(), 1, "{url}");
+            assert_eq!(out[0].message, "Finder button is missing or out of date.");
+            assert_eq!(
+                fixed(&out[0]),
+                note_with_finder("file:///home/b/vault/dossiers/x"),
+                "{url}"
+            );
+        }
+        // A missing button is written with this host's root.
+        let text = "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n\nBody\n";
+        let out = check(&relative(), &snap(path, text, Some("/home/b/vault")));
+        assert_eq!(
+            fixed(&out[0]),
+            note_with_finder("file:///home/b/vault/dossiers/x")
+        );
+    }
+
+    #[test]
+    fn finder_off_neither_adds_nor_checks_the_button() {
+        let mut p = Profile::default();
+        p.layout.finder = FinderMode::Off;
+        let path = "dossiers/x/x.md";
+        let stale = note_with_finder("file:///elsewhere/dossiers/y");
+        assert!(check(&p, &snap(path, &stale, Some("/v"))).is_empty());
+        let bare = "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n\nBody\n";
+        assert!(check(&p, &snap(path, bare, Some("/v"))).is_empty());
+        assert!(!crate::template::shortcuts(&p, "dossiers/x", Some("/v")).contains("Finder"));
     }
 
     #[test]

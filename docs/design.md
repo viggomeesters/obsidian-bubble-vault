@@ -135,6 +135,8 @@ link-style = "report"
 
 The profile is checked on load: `folders.templates` must be a visible folder inside the vault that is not the inbox, dossiers, daily or contacts folder, and `layers.raw` and `layers.wiki` must be single folder names that differ. `tasks.id_pattern` and `layers.raw_id_pattern` need exactly one counter (`{n}`, `{nn}`, …; the number of `n`s is the minimum width) and may hold `{code}`, the `code` in the frontmatter of the topic's folder note; other characters are letters, digits, `-`, `_` and `.`. Files in the templates folder are never reported.
 
+`layout.finder` sets how the Finder button of a folder note (`> - [Finder](file://…)` in `[!navigation|shortcuts]`) is written and checked. `absolute` (the default) wants this host's vault folder followed by the note's folder, so a button written on another host is rewritten. `relative-check` is for a vault synced between hosts with different vault folders: only the part inside the vault is compared, and any absolute start (`/…`, `C:/…`, or none for a vault at `/`) without `.`, `..` or empty segments counts as the vault root. A missing button, a wrong folder, a `..` in the path or a path that does not end in the note's folder is still a finding, and the fix writes it with this host's vault folder; a move rewrites it as before. `off` writes no Finder buttons in new notes and leaves existing ones alone in the check.
+
 Profiles are versioned. A newer engine reads older versions. An older engine refuses a newer version instead of guessing.
 
 ## 4. Actions

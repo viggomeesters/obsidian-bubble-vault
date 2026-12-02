@@ -1307,6 +1307,28 @@ mod tests {
         }
 
         #[test]
+        fn finder_follows_the_move_under_relative_check() {
+            let mut p = Profile::default();
+            p.layout.finder = crate::profile::FinderMode::RelativeCheck;
+            let snap = vault(&p);
+            let event = note_in(&snap, "dossiers/house").to_string();
+            // The note was written on another host, with another vault root.
+            let text = snap.notes[&event].replace("file:///vault/", "file:///mnt/other/vault/");
+            let m = owner_move(&event, &text, "dossiers/garden", OwnerAction::Move);
+            let changes = plan_owner_move(&p, &snap.entries, &m).unwrap();
+            let Change::Replace { after, .. } = &changes[0] else {
+                panic!("{changes:?}")
+            };
+            let name = crate::links::stem(&event);
+            assert!(
+                after.contains(&format!(
+                    "> - [Finder](file:///vault/dossiers/garden/{name})"
+                )),
+                "{after}"
+            );
+        }
+
+        #[test]
         fn finder_follows_the_move_without_a_base() {
             let p = Profile::default();
             let snap = vault(&p);

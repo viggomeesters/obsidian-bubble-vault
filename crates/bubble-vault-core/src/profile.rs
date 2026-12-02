@@ -126,6 +126,26 @@ pub struct Layout {
     pub add: Vec<AddTemplate>,
     /// The one icon every navigation tile shows (a Lucide name).
     pub navigation_tile_icon: String,
+    /// How Finder buttons are written and checked.
+    pub finder: FinderMode,
+}
+
+/// How the Finder button of a folder note is written and checked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FinderMode {
+    /// The button must hold this host's vault folder followed by the note's
+    /// folder; a button from another host is rewritten.
+    #[default]
+    Absolute,
+    /// Only the part inside the vault is checked: any absolute start of the
+    /// path counts as the vault root, so a vault synced between hosts keeps
+    /// the button each host wrote. A missing or wrong button is still written
+    /// with this host's vault folder.
+    RelativeCheck,
+    /// No Finder buttons: new notes get none and the check leaves existing
+    /// ones alone.
+    Off,
 }
 
 /// The frontmatter lines (without `---`) of a new wiki under `folder` or a
@@ -155,6 +175,7 @@ impl Default for Layout {
             wiki_blocks: Vec::new(),
             add: Vec::new(),
             navigation_tile_icon: "folder".into(),
+            finder: FinderMode::default(),
         }
     }
 }

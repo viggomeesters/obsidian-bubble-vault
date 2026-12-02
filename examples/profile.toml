@@ -49,6 +49,7 @@ home = "HOME"                     # where the Back button of an area root goes
 back = "Back"                     # label of the Back button
 navigation = []                   # more navigation folders, e.g. ["contacts/people"]
 navigation_tile_icon = "folder"   # the one icon of every navigation tile
+finder = "absolute"               # Finder buttons: absolute | relative-check | off
 # Blocks every wiki must contain. `find` marks the block as present; `text`
 # is inserted after the navigation buttons. Both may use {folder} and {name}.
 # [[layout.wiki_blocks]]
