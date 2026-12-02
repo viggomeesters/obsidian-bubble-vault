@@ -83,7 +83,7 @@ impl<'a> Tree<'a> {
 }
 
 /// `YYYYMMDD-rest`: the date part and the rest.
-fn dated(name: &str) -> Option<(&str, &str)> {
+pub(crate) fn dated(name: &str) -> Option<(&str, &str)> {
     let bytes = name.as_bytes();
     (bytes.len() > 9 && bytes[..8].iter().all(u8::is_ascii_digit) && bytes[8] == b'-')
         .then(|| (&name[..8], &name[9..]))
@@ -332,6 +332,7 @@ mod tests {
                 .collect(),
             notes: BTreeMap::new(),
             today: test_day(),
+            base: None,
         }
     }
 

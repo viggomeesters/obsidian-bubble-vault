@@ -143,6 +143,10 @@ pub(crate) fn snapshot(vault: &Path, profile: &Profile, today: Date) -> Result<S
         entries,
         notes,
         today,
+        base: vault
+            .canonicalize()
+            .ok()
+            .and_then(|p| p.to_str().map(str::to_string)),
     })
 }
 

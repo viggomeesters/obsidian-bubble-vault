@@ -125,7 +125,9 @@ The settings tab writes into the same file and keeps your comments and other key
 | `activity-not-last` | a section after `## Activity` | report only |
 | `stray-file-in-area-root` | loose files in an area root | offer "move to inbox" |
 | `bubble-malformed` | bubbles without footer, days out of order | rewrite |
-| `link-style` | aliased or path-qualified wikilinks | rewrite |
+| `link-style` | aliased or path-qualified wikilinks (navigation buttons keep their labels) | rewrite |
+| `shortcuts` | a folder note without the Back and Finder buttons, or with a wrong Back button | rewrite the button callout |
+| `wiki-blocks` | a wiki without the blocks in `layout.wiki_blocks` | insert them after the buttons |
 
 Each rule can be set to `off`, `report` or `fix` in the profile.
 

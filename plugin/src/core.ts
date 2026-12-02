@@ -66,7 +66,11 @@ export interface Snapshot {
   entries: { path: string; kind: "file" | "folder" }[];
   notes: Record<string, string>;
   today: string;
+  /** The vault folder on disk, for Finder links. */
+  base?: string;
 }
+
+export type NoteKind = "navigation" | "wiki" | "event";
 
 export type SettingValue = string | boolean | string[];
 
@@ -80,6 +84,10 @@ export interface ProfileSettings {
 export const core = {
   check(toml: string, snapshot: Snapshot): Finding[] {
     return JSON.parse(init().check(toml, JSON.stringify(snapshot))) as Finding[];
+  },
+  /** The kind of a folder note, or null for other notes. */
+  noteKind(toml: string, path: string): NoteKind | null {
+    return (init().noteKind(toml, path) || null) as NoteKind | null;
   },
   loadProfile(toml: string): ProfileInfo {
     return JSON.parse(init().loadProfile(toml)) as ProfileInfo;

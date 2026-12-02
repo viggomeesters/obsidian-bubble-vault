@@ -1,0 +1,388 @@
+//! Layout rules for folder notes: the navigation buttons and wiki blocks.
+//!
+//! - `shortcuts`: a folder note has a `[!navigation|shortcuts]` callout that
+//!   starts with a Back button to the parent folder note (the home note for
+//!   area roots) and, when the vault folder is known, a Finder button.
+//! - `wiki-blocks`: a wiki contains every block of `layout.wiki_blocks`.
+
+use super::folders::dated;
+use super::{Finding, Snapshot, finding, is_skipped, split};
+use crate::links::{wikilinks, without_md};
+use crate::profile::Profile;
+use crate::writeset::{Change, WriteSet};
+
+pub const SHORTCUTS: &str = "shortcuts";
+pub const WIKI_BLOCKS: &str = "wiki-blocks";
+
+const SHORTCUTS_HEAD: &str = "> [!navigation|shortcuts]";
+
+/// The kind of a folder note, from its folder and name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteKind {
+    /// The folder note of an area root or a configured navigation folder.
+    Navigation,
+    /// The folder note of a dossier, contact or other topic.
+    Wiki,
+    /// The note of a dated event package.
+    Event,
+}
+
+impl NoteKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Navigation => "navigation",
+            Self::Wiki => "wiki",
+            Self::Event => "event",
+        }
+    }
+}
+
+/// The kind of the note at `path`; `None` for notes that are not folder
+/// notes, and for hidden, ignored and system notes.
+pub fn note_kind(profile: &Profile, path: &str) -> Option<NoteKind> {
+    let system = profile.folders.system.trim_matches('/');
+    if is_skipped(path, &profile.folders.ignore)
+        || path == system
+        || path.starts_with(&format!("{system}/"))
+    {
+        return None;
+    }
+    let stem = path.strip_suffix(".md")?;
+    let (folder, name) = split(stem);
+    if folder.is_empty() || split(folder).1 != name {
+        return None;
+    }
+    let navigation = profile
+        .layout
+        .navigation
+        .iter()
+        .any(|n| n.trim_matches('/') == folder);
+    Some(if !folder.contains('/') || navigation {
+        NoteKind::Navigation
+    } else if dated(name).is_some() {
+        NoteKind::Event
+    } else {
+        NoteKind::Wiki
+    })
+}
+
+/// The note the Back button of a folder note points at, without `.md`.
+fn back_target(profile: &Profile, folder: &str) -> String {
+    let parent = split(folder).0;
+    if parent.is_empty() {
+        profile.layout.home.clone()
+    } else {
+        format!("{parent}/{}", split(parent).1)
+    }
+}
+
+/// A `file://` URL for a folder inside the vault.
+fn finder_url(base: &str, folder: &str) -> String {
+    let full = format!("{}/{folder}", base.trim_end_matches('/'));
+    let mut out = String::from("file://");
+    for c in full.chars() {
+        match c {
+            ' ' => out.push_str("%20"),
+            '%' => out.push_str("%25"),
+            '#' => out.push_str("%23"),
+            '?' => out.push_str("%3F"),
+            '(' => out.push_str("%28"),
+            ')' => out.push_str("%29"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for (path, text) in &snapshot.notes {
+        let Some(kind) = note_kind(profile, path) else {
+            continue;
+        };
+        let folder = split(path).0;
+        shortcuts(profile, snapshot, path, folder, text, &mut out);
+        if kind == NoteKind::Wiki {
+            blocks(profile, path, folder, text, &mut out);
+        }
+    }
+    out
+}
+
+/// Where the body starts: after the front matter and the `#` title.
+fn body_start(lines: &[&str]) -> usize {
+    let mut i = 0;
+    if lines.first().is_some_and(|l| l.trim_end() == "---") {
+        i = 1;
+        while i < lines.len() && lines[i].trim_end() != "---" {
+            i += 1;
+        }
+        i = (i + 1).min(lines.len());
+    }
+    let mut j = i;
+    while j < lines.len() && lines[j].trim().is_empty() {
+        j += 1;
+    }
+    if j < lines.len() && lines[j].starts_with("# ") {
+        j + 1
+    } else {
+        i
+    }
+}
+
+/// The shortcuts callout as (first line, one past the last line).
+fn shortcuts_span(lines: &[&str]) -> Option<(usize, usize)> {
+    let start = lines
+        .iter()
+        .position(|l| l.trim_end() == SHORTCUTS_HEAD)?;
+    let mut end = start + 1;
+    while end < lines.len() && lines[end].starts_with('>') {
+        end += 1;
+    }
+    Some((start, end))
+}
+
+/// True for an item that is a Back button in some other form: a link to the
+/// back target, an item labelled like the Back button, or a `←` item.
+fn is_back(item: &str, target: &str, label: &str) -> bool {
+    if item.contains('←') {
+        return true;
+    }
+    let target_name = split(target).1;
+    wikilinks(item).iter().any(|link| {
+        let t = without_md(link.target);
+        t == target || t == target_name || link.alias == Some(label)
+    })
+}
+
+fn shortcuts(
+    profile: &Profile,
+    snapshot: &Snapshot,
+    path: &str,
+    folder: &str,
+    text: &str,
+    out: &mut Vec<Finding>,
+) {
+    let target = back_target(profile, folder);
+    let label = &profile.layout.back;
+    let back = format!("> - [[{target}|{label}]]");
+    let finder = snapshot
+        .base
+        .as_deref()
+        .map(|base| format!("> - [Finder]({})", finder_url(base, folder)));
+
+    let lines: Vec<&str> = text.split('\n').collect();
+    let (message, line, after) = match shortcuts_span(&lines) {
+        None => {
+            let at = body_start(&lines);
+            let mut block = vec![String::new(), SHORTCUTS_HEAD.to_string(), back.clone()];
+            block.extend(finder.clone());
+            let mut new: Vec<String> = lines[..at].iter().map(|l| l.to_string()).collect();
+            new.extend(block);
+            let rest = &lines[at..];
+            if rest.first().is_some_and(|l| !l.trim().is_empty()) || rest.is_empty() {
+                new.push(String::new());
+            }
+            new.extend(rest.iter().map(|l| l.to_string()));
+            ("Navigation buttons are missing.".to_string(), at + 1, new.join("\n"))
+        }
+        Some((start, end)) => {
+            let items = &lines[start + 1..end];
+            let old_finder = items
+                .iter()
+                .find(|l| l.trim_start_matches(['>', ' ']).starts_with("- [Finder]("));
+            let rest = items.iter().filter(|l| {
+                let item = l.trim_start_matches(['>', ' ']);
+                !(item.starts_with("- [Finder](") || is_back(item, &target, label))
+            });
+            let mut wanted = vec![back.clone()];
+            match (&finder, old_finder) {
+                (Some(f), _) => wanted.push(f.clone()),
+                (None, Some(f)) => wanted.push(f.to_string()),
+                (None, None) => {}
+            }
+            wanted.extend(rest.map(|l| l.to_string()));
+            if wanted.iter().map(String::as_str).eq(items.iter().copied()) {
+                return;
+            }
+            let message = if items.first().map(|l| l.trim_end()) == Some(back.as_str()) {
+                "Finder button is missing or out of date.".to_string()
+            } else if items.iter().any(|l| is_back(l.trim_start_matches(['>', ' ']), &target, label)) {
+                format!("Back button should be [[{target}|{label}]].")
+            } else {
+                "Back button is missing.".to_string()
+            };
+            let mut new: Vec<String> = lines[..=start].iter().map(|l| l.to_string()).collect();
+            new.extend(wanted);
+            new.extend(lines[end..].iter().map(|l| l.to_string()));
+            (message, start + 1, new.join("\n"))
+        }
+    };
+    out.extend(finding(
+        profile,
+        SHORTCUTS,
+        path,
+        Some(line),
+        message,
+        Some(WriteSet::single(Change::Replace {
+            path: path.to_string(),
+            before: text.to_string(),
+            after,
+        })),
+    ));
+}
+
+fn fill(template: &str, folder: &str) -> String {
+    template
+        .replace("{folder}", folder)
+        .replace("{name}", split(folder).1)
+}
+
+fn blocks(profile: &Profile, path: &str, folder: &str, text: &str, out: &mut Vec<Finding>) {
+    let missing: Vec<String> = profile
+        .layout
+        .wiki_blocks
+        .iter()
+        .filter(|b| !text.contains(&fill(&b.find, folder)))
+        .map(|b| fill(b.text.trim_end(), folder))
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    let at = shortcuts_span(&lines).map_or_else(|| body_start(&lines), |(_, end)| end);
+    let mut new: Vec<String> = lines[..at].iter().map(|l| l.to_string()).collect();
+    for block in &missing {
+        new.push(String::new());
+        new.push(block.clone());
+    }
+    let rest = &lines[at..];
+    if rest.first().is_some_and(|l| !l.trim().is_empty()) || rest.is_empty() {
+        new.push(String::new());
+    }
+    new.extend(rest.iter().map(|l| l.to_string()));
+    out.extend(finding(
+        profile,
+        WIKI_BLOCKS,
+        path,
+        Some(at + 1),
+        format!(
+            "{} wiki {} missing.",
+            missing.len(),
+            if missing.len() == 1 { "block is" } else { "blocks are" }
+        ),
+        Some(WriteSet::single(Change::Replace {
+            path: path.to_string(),
+            before: text.to_string(),
+            after: new.join("\n"),
+        })),
+    ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile::WikiBlock;
+    use crate::rules::folders::test_day;
+    use crate::rules::{Entry, EntryKind};
+
+    fn snap(path: &str, text: &str, base: Option<&str>) -> Snapshot {
+        Snapshot {
+            entries: vec![Entry {
+                path: path.into(),
+                kind: EntryKind::File,
+            }],
+            notes: [(path.to_string(), text.to_string())].into(),
+            today: test_day(),
+            base: base.map(str::to_string),
+        }
+    }
+
+    fn fixed(f: &Finding) -> String {
+        match &f.fix.as_ref().unwrap().changes[0] {
+            Change::Replace { after, .. } => after.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn kinds_follow_folder_and_name() {
+        let p = Profile::default();
+        assert_eq!(note_kind(&p, "dossiers/dossiers.md"), Some(NoteKind::Navigation));
+        assert_eq!(note_kind(&p, "dossiers/x/x.md"), Some(NoteKind::Wiki));
+        assert_eq!(
+            note_kind(&p, "dossiers/x/20261202-a/20261202-a.md"),
+            Some(NoteKind::Event)
+        );
+        assert_eq!(note_kind(&p, "dossiers/x/other.md"), None);
+        assert_eq!(note_kind(&p, "HOME.md"), None);
+        assert_eq!(note_kind(&p, "system/system.md"), None);
+        let mut p = Profile::default();
+        p.layout.navigation = vec!["contacts/people".into()];
+        assert_eq!(note_kind(&p, "contacts/people/people.md"), Some(NoteKind::Navigation));
+    }
+
+    #[test]
+    fn wrong_back_button_is_replaced_and_other_items_kept() {
+        let text = "---\na: 1\n---\n\n# X\n\n> [!navigation|shortcuts]\n> - [[dossiers]]\n> - [Finder](file:///v/dossiers/x)\n> - [[x-taken.base#Alle|Taken →]]\n\nBody\n";
+        let out = check(&Profile::default(), &snap("dossiers/x/x.md", text, Some("/v")));
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].rule, SHORTCUTS);
+        assert!(out[0].message.starts_with("Back button should be"));
+        assert_eq!(
+            fixed(&out[0]),
+            "---\na: 1\n---\n\n# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n> - [Finder](file:///v/dossiers/x)\n> - [[x-taken.base#Alle|Taken →]]\n\nBody\n"
+        );
+    }
+
+    #[test]
+    fn arrow_item_is_a_back_button() {
+        let text = "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|← dossiers]]\n";
+        let out = check(&Profile::default(), &snap("dossiers/x/x.md", text, None));
+        assert_eq!(
+            fixed(&out[0]),
+            "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n"
+        );
+    }
+
+    #[test]
+    fn missing_callout_is_inserted_after_the_title() {
+        let text = "---\na: 1\n---\n\n# Inbox\n\nBody\n";
+        let out = check(&Profile::default(), &snap("inbox/inbox.md", text, Some("/my vault")));
+        assert_eq!(out[0].message, "Navigation buttons are missing.");
+        assert_eq!(
+            fixed(&out[0]),
+            "---\na: 1\n---\n\n# Inbox\n\n> [!navigation|shortcuts]\n> - [[HOME|Back]]\n> - [Finder](file:///my%20vault/inbox)\n\nBody\n"
+        );
+    }
+
+    #[test]
+    fn event_goes_back_to_its_owner_and_clean_notes_pass() {
+        let path = "dossiers/x/20261202-a/20261202-a.md";
+        let text = "# A\n\n> [!navigation|shortcuts]\n> - [[dossiers/x/x|Back]]\n";
+        assert!(check(&Profile::default(), &snap(path, text, None)).is_empty());
+    }
+
+    #[test]
+    fn missing_wiki_blocks_go_after_the_shortcuts() {
+        let mut p = Profile::default();
+        p.layout.wiki_blocks = vec![
+            WikiBlock {
+                find: "events.base".into(),
+                text: "> [!info|event-summary] Event notes\n>\n> ![[vault-events.base#Event notes]]\n".into(),
+            },
+            WikiBlock {
+                find: "tasks.base".into(),
+                text: "> [!info|event-summary] Tasks\n>\n> ![[vault-tasks.base#Summary]]".into(),
+            },
+        ];
+        let text = "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n\n> [!info|event-summary] Event notes\n>\n> ![[vault-events.base#Event notes]]\n\n## Activity\n";
+        let out = check(&p, &snap("dossiers/x/x.md", text, None));
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].rule, WIKI_BLOCKS);
+        assert_eq!(
+            fixed(&out[0]),
+            "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n\n> [!info|event-summary] Tasks\n>\n> ![[vault-tasks.base#Summary]]\n\n> [!info|event-summary] Event notes\n>\n> ![[vault-events.base#Event notes]]\n\n## Activity\n"
+        );
+    }
+}

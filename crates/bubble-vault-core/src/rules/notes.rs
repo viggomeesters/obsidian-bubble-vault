@@ -198,10 +198,23 @@ fn activity(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
 }
 
 fn links(profile: &Profile, path: &str, text: &str, index: &LinkIndex<'_>, out: &mut Vec<Finding>) {
+    // Navigation callouts keep their aliases: they are button labels.
+    let mut in_nav = false;
+    let nav_lines: Vec<bool> = text
+        .split('\n')
+        .map(|line| {
+            if line.starts_with("> [!navigation") {
+                in_nav = true;
+            } else if !line.starts_with('>') {
+                in_nav = false;
+            }
+            in_nav
+        })
+        .collect();
     let mut first: Option<usize> = None;
     let mut count = 0;
     let after = rewrite_links(text, |link| {
-        if link.embed {
+        if link.embed || nav_lines.get(link.line - 1) == Some(&true) {
             return None;
         }
         let mut target = link.target;
@@ -261,6 +274,7 @@ mod tests {
                 .map(|(p, t)| (p.to_string(), t.to_string()))
                 .collect(),
             today: test_day(),
+            base: None,
         }
     }
 
@@ -333,6 +347,12 @@ mod tests {
     fn fenced_activity_examples_are_ignored() {
         let note = "---\ntitle: x\n---\n```\n## Activity\n> [!activity-message|human] A\n```\n> ```\n> ## Activity\n> ```\n";
         assert!(run(&[("n.md", note)], &[]).is_empty());
+    }
+
+    #[test]
+    fn link_style_keeps_navigation_buttons() {
+        let note = "> [!navigation|shortcuts]\n> - [[a/garden|Back]]\n\n[[ok]]\n";
+        assert!(run(&[("n.md", note)], &["a/garden.md", "ok.md"]).is_empty());
     }
 
     #[test]

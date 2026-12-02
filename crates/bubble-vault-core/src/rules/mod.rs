@@ -3,6 +3,7 @@
 
 pub mod empty_folder;
 pub mod folders;
+pub mod layout;
 pub mod notes;
 
 use std::collections::BTreeMap;
@@ -32,6 +33,8 @@ pub struct Snapshot {
     pub entries: Vec<Entry>,
     pub notes: BTreeMap<String, String>,
     pub today: Date,
+    /// The vault's folder on disk, for Finder links; `None` when unknown.
+    pub base: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +66,7 @@ pub fn check_all(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     let mut out = empty_folder::check(profile, &snapshot.entries);
     out.extend(folders::check(profile, snapshot));
     out.extend(notes::check(profile, snapshot));
+    out.extend(layout::check(profile, snapshot));
     out.sort_by(|a, b| (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule)));
     out
 }

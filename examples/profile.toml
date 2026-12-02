@@ -41,6 +41,20 @@ task_state = "todo"               # state id a new Quick Task starts in
 note_source = "Quick Note"        # source label on the first bubble
 task_source = "Quick Task"
 
+[layout]
+home = "HOME"                     # where the Back button of an area root goes
+back = "Back"                     # label of the Back button
+navigation = []                   # more navigation folders, e.g. ["contacts/people"]
+# Blocks every wiki must contain. `find` marks the block as present; `text`
+# is inserted after the navigation buttons. Both may use {folder} and {name}.
+# [[layout.wiki_blocks]]
+# find = "events.base"
+# text = """
+# > [!info|event-summary] Event notes
+# >
+# > ![[vault-events.base#Event notes]]
+# """
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
@@ -51,3 +65,5 @@ activity-not-last = "report"
 stray-file-in-area-root = "report"
 bubble-malformed = "report"
 link-style = "report"
+shortcuts = "report"
+wiki-blocks = "report"
