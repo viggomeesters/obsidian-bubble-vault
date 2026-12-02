@@ -112,7 +112,7 @@ The `[!info|project-meta]` bar of a project shows the fields of `templates.proje
 
 `[ai] wiki_prompt` and `event_prompt` set the text that **AI prompt** copies (and `bvault prompt <note>` prints). Placeholders: `{note}`, `{wiki}`, `{events}` (one line per unprocessed event: absolute path and link) and `{today}`. An event is unprocessed until its frontmatter has `processed: YYYY-MM-DD`; filter a base on an empty `processed` to see what is left. The plugin only copies the prompt: nothing is sent, run or started.
 
-Every key with its default is in [`examples/profile.toml`](examples/profile.toml). The profile is versioned: an older engine refuses a newer profile instead of guessing. Set `engine = ">=1.1, <2"` to pin the Bubble Vault versions a vault expects; a script can check the same with `bvault version --require ">=1.1, <2"`.
+Every key with its default is in [`examples/profile.toml`](examples/profile.toml). The profile is versioned: an older engine refuses a newer profile instead of guessing. Set `engine = ">=2.0, <3"` to pin the Bubble Vault versions a vault expects; a script can check the same with `bvault version --require ">=2.0, <3"`.
 
 The settings tab writes into the same file and keeps your comments and other keys. A reset button appears next to every value that differs from its default; a reset removes the key again. **Create with comments** writes the example profile when there is none yet. Task states and the project-meta maps `templates.project_meta_labels` and `templates.project_meta_values` are edited in the file itself.
 

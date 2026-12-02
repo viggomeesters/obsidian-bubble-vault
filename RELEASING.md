@@ -57,9 +57,9 @@ The script refuses a working tree with uncommitted changes, builds with `--locke
 A tool that depends on `bvault` pins one version and its checksum:
 
 ```bash
-shasum -a 256 -c bvault-1.1.0-aarch64-apple-darwin.sha256   # must print "OK"
-./bvault-1.1.0-aarch64-apple-darwin version --require "=1.1.0"   # exits 2 for another version
-./bvault-1.1.0-aarch64-apple-darwin version --json
+shasum -a 256 -c bvault-2.0.0-aarch64-apple-darwin.sha256   # must print "OK"
+./bvault-2.0.0-aarch64-apple-darwin version --require "=2.0.0"   # exits 2 for another version
+./bvault-2.0.0-aarch64-apple-darwin version --json
 ```
 
 `version --json` prints the `version`, the `commit` it was built from, the `profile_version` it reads and the JSON `schemas` it speaks. A vault can pin the engine as well with `engine = ">=1.1, <2"` in its profile; another version then refuses the vault instead of checking it with different rules. There is no auto-update: a new version is a new download and a new checksum.
