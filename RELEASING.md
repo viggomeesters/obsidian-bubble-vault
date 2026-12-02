@@ -62,4 +62,4 @@ shasum -a 256 -c bvault-2.0.0-aarch64-apple-darwin.sha256   # must print "OK"
 ./bvault-2.0.0-aarch64-apple-darwin version --json
 ```
 
-`version --json` prints the `version`, the `commit` it was built from, the `profile_version` it reads and the JSON `schemas` it speaks. A vault can pin the engine as well with `engine = ">=1.1, <2"` in its profile; another version then refuses the vault instead of checking it with different rules. There is no auto-update: a new version is a new download and a new checksum.
+`version --json` prints the `version`, the `commit` it was built from, the `profile_version` it reads and the JSON `schemas` it speaks. A vault can pin the engine as well with `engine = ">=2.0, <3"` in its profile; another version then refuses the vault instead of checking it with different rules. There is no auto-update: a new version is a new download and a new checksum.
