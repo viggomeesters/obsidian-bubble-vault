@@ -26,14 +26,14 @@ const MAX_FIXES: usize = 1000;
 pub(crate) fn check(flags: &Flags) -> Result<Exit, String> {
     let (vault, profile, _) = load(flags)?;
     let scope = scope(&vault, flags)?;
-    let in_scope = |path: &str| {
-        scope.is_empty()
-            || scope.iter().any(|s| {
-                path == s
-                    || path
-                        .strip_prefix(s.as_str())
-                        .is_some_and(|r| r.starts_with('/'))
-            })
+    let in_scope = |path: &str| match &scope {
+        None => true,
+        Some(scope) => scope.iter().any(|s| {
+            path == s
+                || path
+                    .strip_prefix(s.as_str())
+                    .is_some_and(|r| r.starts_with('/'))
+        }),
     };
     let snapshot = snapshot(&vault, &profile, today(flags)?)?;
     let findings: Vec<Finding> = check_all(&profile, &snapshot)
@@ -74,11 +74,21 @@ pub(crate) fn check(flags: &Flags) -> Result<Exit, String> {
     })
 }
 
-/// The vault-relative paths given with `--paths` or `--folder`; empty for
-/// the whole vault. Each one must exist.
-fn scope(vault: &Path, flags: &Flags) -> Result<Vec<String>, String> {
+/// The vault-relative paths given with `--paths` or `--folder`, or the
+/// files changed since `--changed-since`; `None` for the whole vault. Each
+/// given path must exist.
+fn scope(vault: &Path, flags: &Flags) -> Result<Option<Vec<String>>, String> {
     let mut given = flags.all("paths");
     given.extend(flags.all("folder"));
+    if let Some(rev) = flags.get("changed-since") {
+        if !given.is_empty() {
+            return Err("use --changed-since or --paths/--folder, not both".into());
+        }
+        return crate::changed::changed_since(vault, rev).map(Some);
+    }
+    if given.is_empty() {
+        return Ok(None);
+    }
     given
         .into_iter()
         .map(|raw| {
@@ -94,7 +104,8 @@ fn scope(vault: &Path, flags: &Flags) -> Result<Vec<String>, String> {
             }
             Ok(path.to_string())
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
 }
 
 /// `fix --stdin --path <p>`: clean one note's text read from stdin and

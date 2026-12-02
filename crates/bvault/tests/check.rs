@@ -205,6 +205,116 @@ fn exit_codes_and_scope() {
     fs::remove_dir_all(&v).unwrap();
 }
 
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+#[test]
+fn changed_since_checks_only_changed_files() {
+    let v = vault("changed");
+    // No git repository yet: an error.
+    let out = bvault(&v, &["check", "--changed-since", "HEAD"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("git repository"),
+        "{out:?}"
+    );
+
+    write(&v, "inbox/old.md", "t\n");
+    write(&v, "inbox/gone.md", "t\n");
+    write(&v, "dossiers/house/house.md", "# House\n");
+    git(&v, &["init", "-q"]);
+    git(&v, &["add", "-A"]);
+    git(&v, &["commit", "-q", "-m", "start"]);
+
+    // Nothing changed: nothing checked, even though the vault has findings.
+    let out = bvault(&v, &["check", "--changed-since", "HEAD", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["checked"], 0, "{report}");
+
+    // A change, a new (untracked) file and a deleted file.
+    write(
+        &v,
+        "dossiers/house/house.md",
+        "# House\n\nSee [the note](../../inbox/gone.md).\n",
+    );
+    write(&v, "inbox/new.md", "t\n");
+    fs::remove_file(v.join("inbox/gone.md")).unwrap();
+
+    let out = bvault(&v, &["check", "--changed-since", "HEAD", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let found: Vec<(&str, &str)> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["rule"].as_str().unwrap(), f["path"].as_str().unwrap()))
+        .collect();
+    // Only the changed and the new file; the link to the deleted file is
+    // reported by the usual rule.
+    assert!(
+        found
+            .iter()
+            .all(|(_, p)| ["dossiers/house/house.md", "inbox/new.md"].contains(p)),
+        "{report}"
+    );
+    assert!(
+        found.contains(&("link-style", "dossiers/house/house.md")),
+        "{report}"
+    );
+    assert!(
+        found.contains(&("stray-file-in-area-root", "inbox/new.md")),
+        "{report}"
+    );
+    assert_eq!(report["checked"], 2, "{report}");
+
+    // The same as --paths with that list.
+    let paths = bvault(
+        &v,
+        &[
+            "check",
+            "--paths",
+            "dossiers/house/house.md",
+            "inbox/new.md",
+            "--json",
+        ],
+    );
+    assert_eq!(paths.stdout, out.stdout);
+
+    // Staged changes count too; a later commit narrows the range.
+    git(&v, &["add", "-A"]);
+    git(&v, &["commit", "-q", "-m", "second"]);
+    let out = bvault(&v, &["check", "--changed-since", "HEAD~1", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let out = bvault(&v, &["check", "--changed-since", "HEAD", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+
+    // Errors: an unknown revision, or combined with --paths.
+    let out = bvault(&v, &["check", "--changed-since", "nope"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let out = bvault(
+        &v,
+        &["check", "--changed-since", "HEAD", "--paths", "inbox"],
+    );
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    fs::remove_dir_all(&v).unwrap();
+}
+
 #[test]
 fn fix_and_version_print_json() {
     let v = vault("fixjson");
