@@ -358,8 +358,19 @@ export default class BubbleVaultPlugin extends Plugin {
 				await this.addBubble(text, file.path);
 				return;
 			}
-			// The note and, for a wiki, its own Bases.
-			await applyFix(this.app, plan.changes);
+			// The note and, for a wiki, its own Bases and a tile on its navigation page.
+			const changes = [...plan.changes];
+			const page = plan.tile && this.app.vault.getAbstractFileByPath(plan.tile.page);
+			if (plan.tile && page instanceof TFile) {
+				const tile = core.addTile(
+					page.path,
+					await this.app.vault.read(page),
+					plan.path,
+					plan.tile.title,
+				);
+				if (tile) changes.push(tile);
+			}
+			await applyFix(this.app, changes);
 			const made = this.app.vault.getAbstractFileByPath(plan.path);
 			if (!(made instanceof TFile)) throw new Error(`${plan.path} was not created`);
 			// Give the new note its buttons and blocks straight away.

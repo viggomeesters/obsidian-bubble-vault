@@ -148,6 +148,9 @@ test("planAdd picks the next item by note kind", () => {
       "dossiers/garden-2/garden-2-taken.base",
     ],
   );
+  assert.deepEqual(wiki.tile, { page: "dossiers/dossiers.md", title: "Garden" });
+  const tile = JSON.parse(wasm.addTile("dossiers/dossiers.md", "# Dossiers\n", wiki.path, "Garden"));
+  assert.equal(tile.after, "# Dossiers\n\n> [!navigation]\n> - [[dossiers/garden-2/garden-2|Garden]]\n");
 });
 
 test("check fixes a wrong Back button with the vault's Finder link", () => {

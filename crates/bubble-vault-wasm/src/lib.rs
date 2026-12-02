@@ -300,8 +300,10 @@ pub fn add_target(toml: &str, path: &str) -> Result<String, JsError> {
         .to_string())
 }
 
-/// `{ "bubble": true }` or `{ "path": …, "changes": [change…] }` for Add on
-/// the note at `path` (`path` is the new note to open). `taken` lists the vault-relative folders that already exist.
+/// `{ "bubble": true }` or `{ "path": …, "changes": [change…], "tile":
+/// { "page", "title" } | null }` for Add on the note at `path` (`path` is
+/// the new note to open; `tile` is the navigation page that should list a
+/// new wiki, see `addTile`). `taken` lists the vault-relative folders that already exist.
 #[wasm_bindgen(js_name = planAdd)]
 pub fn plan_add(
     toml: &str,
@@ -320,12 +322,27 @@ pub fn plan_add(
     .map_err(js)?;
     Ok(match plan {
         Plan::Bubble => serde_json::json!({ "bubble": true }),
-        Plan::Create { path, changes } => serde_json::json!({
+        Plan::Create {
+            path,
+            changes,
+            tile,
+        } => serde_json::json!({
             "path": path,
             "changes": changes.iter().map(change).collect::<Vec<_>>(),
+            "tile": tile.map(|t| json!({"page": t.page, "title": t.title})),
         }),
     }
     .to_string())
+}
+
+/// The replace change that adds a tile for the new note `note` (titled
+/// `title`) to the navigation page `page` with `text`, as JSON, or `null`
+/// when the page already links to it.
+#[wasm_bindgen(js_name = addTile)]
+pub fn add_tile(page: &str, text: &str, note: &str, title: &str) -> String {
+    bubble_vault_core::rules::navigation::add_tile(page, text, note, title)
+        .map_or(Value::Null, |c| change(&c))
+        .to_string()
 }
 
 /// One planned change as JSON: `{ op: "create" | "replace" | "rename" |

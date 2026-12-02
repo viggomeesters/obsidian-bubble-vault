@@ -16,8 +16,21 @@ use crate::writeset::Change;
 pub enum Plan {
     /// Add a bubble to the note itself.
     Bubble,
-    /// Make these files; `path` is the new note to open.
-    Create { path: String, changes: Vec<Change> },
+    /// Make these files; `path` is the new note to open. A new wiki also
+    /// gets a tile on the navigation page of its folder (`tile`).
+    Create {
+        path: String,
+        changes: Vec<Change>,
+        tile: Option<Tile>,
+    },
+}
+
+/// The tile a new wiki gets: on the navigation page `page`, with `title`.
+/// See [`crate::rules::navigation::add_tile`].
+#[derive(Debug, PartialEq, Eq)]
+pub struct Tile {
+    pub page: String,
+    pub title: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -67,6 +80,7 @@ pub fn plan(
         Ok(Plan::Create {
             path: change.target().to_string(),
             changes: vec![change],
+            tile: None,
         })
     };
     match target(profile, path).ok_or(AddError::NotANote)? {
@@ -169,7 +183,20 @@ fn wiki(
                 content,
             }),
     );
-    Ok(Plan::Create { path, changes })
+    // The folder note of the wiki's folder lists it, when it is a navigation page.
+    let page = (!parent.is_empty())
+        .then(|| {
+            format!(
+                "{parent}/{}.md",
+                parent.rsplit('/').next().unwrap_or(&parent)
+            )
+        })
+        .filter(|page| note_kind(profile, page) == Some(NoteKind::Navigation));
+    Ok(Plan::Create {
+        path,
+        changes,
+        tile: page.map(|page| Tile { page, title }),
+    })
 }
 
 fn clean(folder: &str) -> String {
@@ -196,7 +223,7 @@ mod tests {
 
     fn created(plan: Plan) -> (String, String) {
         match plan {
-            Plan::Create { path, changes } => match &changes[0] {
+            Plan::Create { path, changes, .. } => match &changes[0] {
                 Change::Create { content, .. } => (path, content.clone()),
                 other => panic!("{other:?}"),
             },
@@ -267,6 +294,56 @@ mod tests {
             let found = crate::rules::findings_for(&p, &all, Some("/v"));
             assert!(found.is_empty(), "{page}: {found:#?}");
         }
+    }
+
+    #[test]
+    fn a_new_wiki_gets_one_tile_on_its_navigation_page() {
+        use crate::rules::navigation::add_tile;
+        let p = Profile::from_toml("[layout]\nnavigation = [\"contacts/people\"]").unwrap();
+        let tile = |page: &str| match plan(&p, page, "Garden | Tools", at(), "c-1", None, |_| false)
+            .unwrap()
+        {
+            Plan::Create { tile, path, .. } => (tile, path),
+            Plan::Bubble => panic!("expected Create"),
+        };
+        // From `contacts` the wiki goes to dossiers, so the dossiers page lists it.
+        let (t, path) = tile("contacts/contacts.md");
+        let t = t.unwrap();
+        assert_eq!(t.page, "dossiers/dossiers.md");
+        let shortcuts = "> [!navigation|shortcuts]\n> - [[home|Back]]\n";
+        let page = format!(
+            "# Dossiers\n\n{shortcuts}\n> [!navigation]\n> - [[dossiers/house/house|House]]\n\nText\n"
+        );
+        let Some(Change::Replace { after, .. }) = add_tile(&t.page, &page, &path, &t.title) else {
+            panic!()
+        };
+        assert_eq!(
+            after,
+            format!(
+                "# Dossiers\n\n{shortcuts}\n> [!navigation]\n> - [[dossiers/house/house|House]]\n> - [[dossiers/garden-tools/garden-tools|Garden - Tools]]\n\nText\n"
+            )
+        );
+        // A second run adds nothing.
+        assert_eq!(add_tile(&t.page, &after, &path, &t.title), None);
+        // Without a tile block, one is made under the shortcuts.
+        let bare = format!("# Dossiers\n\n{shortcuts}");
+        let Some(Change::Replace { after, .. }) = add_tile(&t.page, &bare, &path, &t.title) else {
+            panic!()
+        };
+        assert_eq!(
+            after,
+            format!(
+                "# Dossiers\n\n{shortcuts}\n> [!navigation]\n> - [[dossiers/garden-tools/garden-tools|Garden - Tools]]\n"
+            )
+        );
+        // A contacts group that is a navigation page lists its own wikis.
+        let (t, _) = tile("contacts/people/people.md");
+        assert_eq!(t.unwrap().page, "contacts/people/people.md");
+        // An event gets no tile.
+        assert!(matches!(
+            plan(&p, "dossiers/x/x.md", "Call", at(), "c-1", None, |_| false).unwrap(),
+            Plan::Create { tile: None, .. }
+        ));
     }
 
     #[test]

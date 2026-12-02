@@ -42,6 +42,9 @@ export interface TaskFromNote {
   after: string;
 }
 
+/** The navigation page that should list a new wiki, and the tile's title. */
+export type AddTile = { page: string; title: string };
+
 /** One planned change of a fix, as the core describes it. */
 export type Change =
   | { op: "create"; path: string; content: string }
@@ -106,10 +109,14 @@ export const core = {
     id: string,
     taken: string[],
     base?: string,
-  ): { bubble: true } | { path: string; changes: Change[] } {
+  ): { bubble: true } | { path: string; changes: Change[]; tile: AddTile | null } {
     return JSON.parse(init().planAdd(toml, path, text, at, id, taken, base)) as
       | { bubble: true }
-      | { path: string; changes: Change[] };
+      | { path: string; changes: Change[]; tile: AddTile | null };
+  },
+  /** The change that lists `note` on the navigation page, or null when it already does. */
+  addTile(page: string, text: string, note: string, title: string): Change | null {
+    return JSON.parse(init().addTile(page, text, note, title)) as Change | null;
   },
   loadProfile(toml: string): ProfileInfo {
     return JSON.parse(init().loadProfile(toml)) as ProfileInfo;
