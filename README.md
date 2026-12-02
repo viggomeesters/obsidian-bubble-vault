@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a78bfa"></a>
-  <img alt="Status: M0 foundation" src="https://img.shields.io/badge/status-M0%20foundation-60a5fa">
+  <img alt="Status: M1 CLI capture" src="https://img.shields.io/badge/status-M1%20CLI%20capture-60a5fa">
   <img alt="Core: Rust and WASM" src="https://img.shields.io/badge/core-Rust%20%2B%20WASM-f97316">
 </p>
 
@@ -132,16 +132,20 @@ cargo build --release
 ./target/release/bvault check --vault ~/Notes
 ./target/release/bvault event path --date 2026-12-02 --title "Call with supplier" --parent dossiers/new-office
 ./target/release/bvault bubble --vault ~/Notes --note dossiers/new-office/new-office.md --text "Keys at reception."
+./target/release/bvault capture note --vault ~/Notes --text "Call supplier about delivery"
+echo "Renew passport" | ./target/release/bvault capture task --vault ~/Notes --stdin
 ```
 
-`bubble` writes atomically, refuses when the note changed while it was planning, and never writes through a symbolic link or outside the vault. Add `--dry-run` to print the result instead. Without `--at` it reads the local clock on macOS and Linux; on Windows, pass `--at` for now.
+`capture` makes a new event package in the inbox, with the first line as title and the full text as the first bubble, and prints the new note's path. It never overwrites: a taken name gets `-2`, `-3` and so on. Ready-made launcher scripts for Raycast, Alfred, Shortcuts and plain shells are in [`docs/launchers.md`](docs/launchers.md).
+
+Both write atomically and never through a symbolic link or outside the vault. `bubble` also refuses when the note changed while it was planning. Add `--dry-run` to print the result instead. Without `--at` they read the local clock on macOS and Linux; on Windows, pass `--at` for now.
 
 ## Roadmap
 
 | Milestone | Delivers |
 | --- | --- |
-| **M0 foundation** ← you are here | design, profile defaults, event package naming, bubble insertion, `empty-folder`, the first `bvault` commands |
-| **M1 CLI capture** | `bvault capture note/task`, launcher examples |
+| **M0 foundation** | design, profile defaults, event package naming, bubble insertion, `empty-folder`, the first `bvault` commands |
+| **M1 CLI capture** ← you are here | `bvault capture note/task`, launcher examples |
 | **M2 plugin shell** | WASM build, sidebar, commands, URI bridge, Add Bubble and Note to Bubbles in the editor, `styles.css` |
 | **M3 checker** | all rules, checker view, quick fixes with preview |
 | **M4 tasks** | Task from Note, status, plan, today, deadline, move |

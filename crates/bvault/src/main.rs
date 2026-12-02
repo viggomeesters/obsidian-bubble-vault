@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bubble_vault_core::activity::{Bubble, Speaker, add_bubble};
+use bubble_vault_core::capture::{self, Capture, Kind};
 use bubble_vault_core::date::{Date, DateTime};
 use bubble_vault_core::event::package_note_path;
 use bubble_vault_core::profile::PROFILE_PATH;
@@ -22,9 +23,12 @@ USAGE:
   bvault event path --date <YYYY-MM-DD> --title <text> [--parent <folder>]
   bvault bubble --vault <dir> --note <path> --text <text>
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--source <label>] [--dry-run]
+  bvault capture note|task --vault <dir> (--text <text> | --stdin)
+                [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run]
 
 Paths given to --note and --parent are relative to the vault root.
-Without --at, the bubble uses the local time from the system clock
+capture prints the vault-relative path of the new note.
+Without --at, bubbles use the local time from the system clock
 (macOS and Linux; on Windows --at is required for now).
 Use --text=<value> for text that starts with --.";
 
@@ -72,6 +76,8 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         ["bubble"] => bubble(&flags),
+        ["capture", "note"] => capture(&flags, Kind::Note),
+        ["capture", "task"] => capture(&flags, Kind::Task),
         [] | ["help"] => {
             println!("{USAGE}");
             Ok(())
@@ -83,7 +89,7 @@ fn run(args: &[String]) -> Result<(), String> {
 struct Flags(Vec<(String, Option<String>)>);
 
 impl Flags {
-    const SWITCHES: [&'static str; 1] = ["dry-run"];
+    const SWITCHES: [&'static str; 2] = ["dry-run", "stdin"];
 
     fn parse(args: &[String]) -> Result<Self, String> {
         let mut out = Vec::new();
@@ -230,19 +236,117 @@ fn bubble(flags: &Flags) -> Result<(), String> {
     Ok(())
 }
 
+fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
+    let (vault, profile, _) = load(flags)?;
+    let text = match (flags.get("text"), flags.has("stdin")) {
+        (Some(_), true) => return Err("use --text or --stdin, not both".into()),
+        (Some(text), false) => text.to_string(),
+        (None, true) => {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+                .map_err(|e| format!("could not read stdin: {e}"))?;
+            text
+        }
+        (None, false) => return Err("--text or --stdin is required".into()),
+    };
+    let at = match flags.get("at") {
+        Some(value) => DateTime::parse(value).map_err(|e| e.to_string())?,
+        None => now()?,
+    };
+    let request = Capture {
+        kind,
+        text: &text,
+        at,
+        author: flags.get("author").unwrap_or(&profile.author),
+    };
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    let change = capture::plan(&profile, &request, |rel| {
+        fs::symlink_metadata(root.join(rel)).is_ok()
+    })
+    .map_err(|e| e.to_string())?;
+    let Change::Create { path, content } = &change else {
+        return Err("internal: expected a Create change".into());
+    };
+    if flags.has("dry-run") {
+        println!("{path}");
+        print!("{content}");
+        return Ok(());
+    }
+    apply_create(&root, path, content)?;
+    println!("{path}");
+    Ok(())
+}
+
+/// Create `<package>/<name>.md` atomically in a package folder that must not
+/// exist yet. Missing parent folders (the inbox) are created inside the vault.
+fn apply_create(root: &Path, rel: &str, content: &str) -> Result<(), String> {
+    let (package_rel, _) = rel
+        .rsplit_once('/')
+        .ok_or_else(|| format!("internal: {rel} has no package folder"))?;
+    let parent_rel = package_rel.rsplit_once('/').map_or("", |(p, _)| p);
+    check_relative(rel)?;
+    let parent = root.join(parent_rel);
+    // Check the nearest existing ancestor before creating anything, so a
+    // symbolic link never makes us create folders outside the vault.
+    let mut existing = parent.as_path();
+    while fs::symlink_metadata(existing).is_err() {
+        existing = existing.parent().unwrap_or(root);
+    }
+    let real_existing = existing
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", existing.display()))?;
+    if !real_existing.starts_with(root) {
+        return Err(format!("path must stay inside the vault: {rel}"));
+    }
+    fs::create_dir_all(&parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    let real_parent = parent
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", parent.display()))?;
+    if !real_parent.starts_with(root) {
+        return Err(format!("path must stay inside the vault: {rel}"));
+    }
+    let package = real_parent.join(package_rel.rsplit('/').next().unwrap_or(package_rel));
+    fs::create_dir(&package).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("{package_rel} appeared while planning; nothing written")
+        } else {
+            format!("{}: {e}", package.display())
+        }
+    })?;
+    let file = package.join(rel.rsplit('/').next().unwrap_or(rel));
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = package.join(format!(".{name}.bvault-tmp"));
+    let result = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, &file));
+    result.map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        let _ = fs::remove_dir(&package);
+        format!("{}: {e}", file.display())
+    })
+}
+
+/// Refuse absolute paths and `..` in a vault-relative path.
+fn check_relative(rel: &str) -> Result<(), String> {
+    let path = Path::new(rel);
+    if path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(format!("path must stay inside the vault: {rel}"));
+    }
+    Ok(())
+}
+
 /// Resolve a vault-relative path and refuse anything that leaves the vault,
 /// including through symbolic links. A symlinked note itself is refused too,
 /// because an atomic rename would replace the link with a plain file.
 fn inside(vault: &Path, rel: &str) -> Result<PathBuf, String> {
     let rel_path = Path::new(rel);
     let escape = || format!("path must stay inside the vault: {rel}");
-    if rel_path.is_absolute()
-        || rel_path
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return Err(escape());
-    }
+    check_relative(rel)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let joined = root.join(rel_path);
     if fs::symlink_metadata(&joined).is_ok_and(|m| m.file_type().is_symlink()) {

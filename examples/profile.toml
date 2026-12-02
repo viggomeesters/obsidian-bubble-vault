@@ -34,6 +34,11 @@ states = [
   { id = "cancelled",   label = "⚫ cancelled" },
 ]
 
+[capture]                         # Quick Note and Quick Task
+task_state = "todo"               # state id a new Quick Task starts in
+note_source = "Quick Note"        # source label on the first bubble
+task_source = "Quick Task"
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
