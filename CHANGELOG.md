@@ -48,6 +48,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `bvault move --note <event> --to <wiki>` on an event or task now takes the owner route of Move note in the plugin (`move_note::plan_owner_move`: Back, Finder, owner links, task category, a "Moved from" bubble) and writes like `bvault apply` (check, one transaction, `--allow-findings`, `bubble-vault.apply.v1`). A `--to` that is no dossier or contact wiki is refused; `--plain` keeps the plain folder move. Other notes move as before.
 - `bvault write-check` and `apply`: a finding that moves along with a renamed file or folder no longer counts as new.
 - **+ New wiki** from a folder that is no wiki area (for example `contacts` itself) puts the wiki in `folders.dossiers` instead of that folder.
 - `bvault` exit codes: 0 clean, 1 findings (`check` now exits with 1 when it finds something), 2 error (was 1).

@@ -137,6 +137,14 @@ bvault assign inbox/20261201-roof/20261201-roof.md "Garden" --new --vault ~/Note
 
 Moves an event or task package into the dossier or contact wiki folder `<owner>` and behaves like `package` on the result: same check, transaction and `bubble-vault.apply.v1` output. The note's own edit (Back, Finder, frontmatter links to the old wiki, the task category of the new wiki unless it was set by hand, and the bubble "Assigned to [[owner]]") is one `replace` at its old path, followed by the renames; a taken name gets `-2`, `-3` …. With `--new`, `<owner>` is the name of a new dossier: its files and its tile on the dossiers page come first in the write set. A note that is not an event or task, a folder that is not a wiki, or the wiki it is already in is refused (exit 2).
 
+## `bvault move --note <event> --to <wiki>`
+
+```bash
+bvault move --note inbox/20261201-roof/20261201-roof.md --to dossiers/house --vault ~/Notes --json
+```
+
+On an event or task, `move --note` takes the same route as Move note in the plugin: like `assign`, with the bubble "Moved from [[old]] to [[new]]" (source `Move note`), and the same check, transaction and `bubble-vault.apply.v1` output (`--dry-run`, `--allow-findings`, `--include-ignored`, `--at`). `--to` is the wiki's folder or its note. A `--to` that is no dossier or contact wiki is refused (exit 2), unless `--plain` is given: that moves the package into the folder as it is, as every other note moves (`bubble-vault.result.v1`). `--plain` without `--note` is an error. An event is a dated package note (`<slug>/<slug>.md`), as in the plugin; a loose note always takes the plain move.
+
 ## `bvault adopt plan|apply|recover`
 
 ```bash
@@ -200,7 +208,7 @@ With `--json` these print one object as well:
 | Command | `schema` | Fields |
 | --- | --- | --- |
 | `fix <id>`, `fix --all` | `bubble-vault.fix.v1` | `dry_run`, `fixed` (`id`, `changes`), `skipped` (`id`, `error`) |
-| `bubble`, `capture`, `task …` with `--note`, `move` with `--note` | `bubble-vault.result.v1` | `applied`, `dry_run`, `path` (the note), `changes` (full write set) |
+| `bubble`, `capture`, `task …` with `--note`, `move` with `--note` (not an event, or `--plain`) | `bubble-vault.result.v1` | `applied`, `dry_run`, `path` (the note), `changes` (full write set) |
 | `event path` | `bubble-vault.path.v1` | `path` |
 | `task stage`, `raw adopt` | `bubble-vault.package.v1` | `id`, `path` (the package note), `file` (where the source is now), `source`, `applied`, `dry_run`, `changes` (`op` and paths), `findings` (new ones; any refuse the write without `--allow-findings`, exit 1) |
 | `resolve <id>` | `bubble-vault.resolve.v1` | `id`, `path` |
