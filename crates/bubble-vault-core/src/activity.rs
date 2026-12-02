@@ -41,6 +41,9 @@ pub enum ActivityError {
     DayOutOfOrder {
         newest: Date,
     },
+    /// An author or source label holds a line break or other control
+    /// character, which would break the callout.
+    BadLabel(String),
 }
 
 impl std::fmt::Display for ActivityError {
@@ -50,6 +53,10 @@ impl std::fmt::Display for ActivityError {
             Self::NotLastSection { line } => write!(
                 f,
                 "Activity is not the last section (another heading on line {line}); move that section above Activity first"
+            ),
+            Self::BadLabel(label) => write!(
+                f,
+                "author and source must be one line without control characters: {label:?}"
             ),
             Self::DayOutOfOrder { newest } => write!(
                 f,
@@ -76,6 +83,11 @@ pub fn render_bubble(profile: &Profile, bubble: &Bubble<'_>) -> Result<String, A
     let text = bubble.text.trim();
     if text.is_empty() {
         return Err(ActivityError::EmptyText);
+    }
+    for label in [bubble.author, bubble.source] {
+        if label.trim().is_empty() || label.chars().any(char::is_control) {
+            return Err(ActivityError::BadLabel(label.to_string()));
+        }
     }
     let mut out = format!(
         "> [!{}|{}] {}\n",

@@ -95,10 +95,16 @@ pub fn plan(
     capture: &Capture<'_>,
     taken: impl Fn(&str) -> bool,
 ) -> Result<Change, CaptureError> {
-    if capture.text.trim().is_empty() {
+    // Drop a byte-order mark and turn CRLF and lone CR into LF.
+    let text = capture
+        .text
+        .trim_start_matches('\u{feff}')
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    if text.trim().is_empty() {
         return Err(CaptureError::EmptyText);
     }
-    let title = title(capture.text);
+    let title = title(&text);
     let status = match capture.kind {
         Kind::Note => None,
         Kind::Task => Some(task_status(profile)?),
@@ -108,7 +114,13 @@ pub fn plan(
         .map(|s| shorten(&s))
         .unwrap_or_else(|| capture.kind.as_str().to_string());
     let base = format!("{}-{slug}", capture.at.date.compact());
-    let parent = profile.folders.inbox.trim_matches('/');
+    let parent = profile
+        .folders
+        .inbox
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect::<Vec<_>>()
+        .join("/");
     let folder = |name: &str| {
         if parent.is_empty() {
             name.to_string()
@@ -148,7 +160,7 @@ pub fn plan(
         speaker: Speaker::Human,
         author: capture.author,
         source,
-        text: capture.text,
+        text: &text,
     };
     let content = add_bubble(profile, &header, &bubble).map_err(CaptureError::Activity)?;
     Ok(Change::Create {
@@ -315,6 +327,35 @@ mod tests {
         ));
         // A note ignores task settings.
         assert!(plan(&bad_state, &capture(Kind::Note, "x"), |_| false).is_ok());
+    }
+
+    #[test]
+    fn normalizes_text_and_inbox_path() {
+        let p = Profile::from_toml("[folders]\ninbox = \"./a//b/.\"").unwrap();
+        let (path, content) = create(
+            plan(
+                &p,
+                &capture(Kind::Note, "\u{feff}# Hi\rsecond\r\nthird"),
+                |_| false,
+            )
+            .unwrap(),
+        );
+        assert_eq!(path, "a/b/20261202-hi/20261202-hi.md");
+        assert!(content.contains("\n# Hi\n"), "{content}");
+        assert!(content.contains("> # Hi\n> second\n> third\n"), "{content}");
+        assert!(!content.contains('\r'), "{content}");
+    }
+
+    #[test]
+    fn refuses_labels_that_break_the_callout() {
+        let p = Profile::from_toml("[capture]\nnote_source = \"Quick\\n## Injected\"").unwrap();
+        assert!(matches!(
+            plan(&p, &capture(Kind::Note, "x"), |_| false),
+            Err(CaptureError::Activity(ActivityError::BadLabel(_)))
+        ));
+        let mut c = capture(Kind::Note, "x");
+        c.author = "A\n---";
+        assert!(plan(&Profile::default(), &c, |_| false).is_err());
     }
 
     #[test]

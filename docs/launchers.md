@@ -55,11 +55,13 @@ Copy [`raycast-quick-note.sh`](../examples/launchers/raycast-quick-note.sh) and 
 
 ## Alfred
 
-Make a workflow with a **Keyword** input ("qn", argument required) connected to a **Run Script** action (`/bin/sh`, input as `{query}`):
+Make a workflow with a **Keyword** input ("qn", argument required) connected to a **Run Script** action (`/bin/sh`, input **with input as argv**):
 
 ```sh
-BVAULT_VAULT="$HOME/Notes" /path/to/quick-capture.sh note "{query}"
+BVAULT_VAULT="$HOME/Notes" /path/to/quick-capture.sh note "$1"
 ```
+
+Use argv rather than `{query}`: Alfred pastes `{query}` into the script text, so quotes, backticks or `$(…)` in your note would be run as shell code.
 
 Use a second keyword with `task` for Quick Task.
 
@@ -82,6 +84,8 @@ quick-capture.sh note "Keys at reception"
 echo "Renew passport" | quick-capture.sh task
 quick-capture.sh note "Idea" --open      # also show it in Obsidian (macOS)
 ```
+
+Several text arguments are joined with spaces, so an unquoted `quick-capture.sh note Keys at reception` keeps all three words.
 
 `--open` hands the new note to Obsidian with `open -g obsidian://open?…`, so Obsidian shows it without stealing focus.
 

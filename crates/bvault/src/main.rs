@@ -260,26 +260,48 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
         author: flags.get("author").unwrap_or(&profile.author),
     };
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
-    let change = capture::plan(&profile, &request, |rel| {
-        fs::symlink_metadata(root.join(rel)).is_ok()
-    })
-    .map_err(|e| e.to_string())?;
-    let Change::Create { path, content } = &change else {
-        return Err("internal: expected a Create change".into());
-    };
-    if flags.has("dry-run") {
-        println!("{path}");
-        print!("{content}");
-        return Ok(());
+    // A second capture can take the same name between planning and
+    // creating (a hotkey fired twice); plan again with the next suffix.
+    for _ in 0..5 {
+        let change = capture::plan(&profile, &request, |rel| {
+            fs::symlink_metadata(root.join(rel)).is_ok()
+        })
+        .map_err(|e| e.to_string())?;
+        let Change::Create { path, content } = &change else {
+            return Err("internal: expected a Create change".into());
+        };
+        if flags.has("dry-run") {
+            println!("{path}");
+            print!("{content}");
+            return Ok(());
+        }
+        match apply_create(&root, path, content) {
+            Ok(()) => {
+                println!("{path}");
+                return Ok(());
+            }
+            Err(CreateError::Taken) => continue,
+            Err(CreateError::Other(message)) => return Err(message),
+        }
     }
-    apply_create(&root, path, content)?;
-    println!("{path}");
-    Ok(())
+    Err("the package name kept being taken while planning; nothing written".into())
+}
+
+enum CreateError {
+    /// The package folder appeared between planning and creating.
+    Taken,
+    Other(String),
+}
+
+impl From<String> for CreateError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
 }
 
 /// Create `<package>/<name>.md` atomically in a package folder that must not
 /// exist yet. Missing parent folders (the inbox) are created inside the vault.
-fn apply_create(root: &Path, rel: &str, content: &str) -> Result<(), String> {
+fn apply_create(root: &Path, rel: &str, content: &str) -> Result<(), CreateError> {
     let (package_rel, _) = rel
         .rsplit_once('/')
         .ok_or_else(|| format!("internal: {rel} has no package folder"))?;
@@ -296,21 +318,21 @@ fn apply_create(root: &Path, rel: &str, content: &str) -> Result<(), String> {
         .canonicalize()
         .map_err(|e| format!("{}: {e}", existing.display()))?;
     if !real_existing.starts_with(root) {
-        return Err(format!("path must stay inside the vault: {rel}"));
+        return Err(format!("path must stay inside the vault: {rel}").into());
     }
     fs::create_dir_all(&parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     let real_parent = parent
         .canonicalize()
         .map_err(|e| format!("{}: {e}", parent.display()))?;
     if !real_parent.starts_with(root) {
-        return Err(format!("path must stay inside the vault: {rel}"));
+        return Err(format!("path must stay inside the vault: {rel}").into());
     }
     let package = real_parent.join(package_rel.rsplit('/').next().unwrap_or(package_rel));
     fs::create_dir(&package).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
-            format!("{package_rel} appeared while planning; nothing written")
+            CreateError::Taken
         } else {
-            format!("{}: {e}", package.display())
+            CreateError::Other(format!("{}: {e}", package.display()))
         }
     })?;
     let file = package.join(rel.rsplit('/').next().unwrap_or(rel));
@@ -323,7 +345,7 @@ fn apply_create(root: &Path, rel: &str, content: &str) -> Result<(), String> {
     result.map_err(|e| {
         let _ = fs::remove_file(&tmp);
         let _ = fs::remove_dir(&package);
-        format!("{}: {e}", file.display())
+        CreateError::Other(format!("{}: {e}", file.display()))
     })
 }
 
