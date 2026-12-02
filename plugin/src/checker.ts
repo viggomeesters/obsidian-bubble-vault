@@ -2,6 +2,7 @@
 // apply their planned fixes through the Obsidian API.
 import {
 	type App,
+	FileSystemAdapter,
 	ItemView,
 	Modal,
 	Notice,
@@ -72,7 +73,10 @@ async function snapshot(app: App, scope: Scope): Promise<Snapshot> {
 			}
 		}
 	}
-	return { entries, notes, today: stamp(new Date()).slice(0, 10) };
+	const adapter = app.vault.adapter;
+	const base =
+		adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined;
+	return { entries, notes, today: stamp(new Date()).slice(0, 10), base };
 }
 
 /** Run the rules and keep the findings in scope. */
@@ -192,6 +196,35 @@ export async function applyFix(app: App, changes: Change[]): Promise<void> {
 			}
 		}
 	}
+}
+
+/**
+ * Apply every fix for one note, planning each one afresh after the last.
+ * A fix that fails is skipped; the rest still run.
+ */
+export async function fixNote(
+	app: App,
+	toml: string,
+	path: string,
+): Promise<{ done: string[]; skipped: string[] }> {
+	const scope: Scope = { kind: "note", path };
+	const tried = new Set<string>();
+	const done: string[] = [];
+	const skipped: string[] = [];
+	while (tried.size < 50) {
+		const next = (await findings(app, toml, scope)).find(
+			(f) => f.fix && !tried.has(f.id),
+		);
+		if (!next?.fix) break;
+		tried.add(next.id);
+		try {
+			await applyFix(app, next.fix);
+			done.push(next.message);
+		} catch (error) {
+			skipped.push(`${next.message} ${message(error)}`);
+		}
+	}
+	return { done, skipped };
 }
 
 // ---- View ------------------------------------------------------------------

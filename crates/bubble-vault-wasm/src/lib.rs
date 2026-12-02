@@ -249,10 +249,19 @@ pub fn plan_move(toml: &str, note: &str, to: &str, paths: Vec<String>) -> Result
     }
 }
 
+/// The kind of the note at `path`: "navigation", "wiki", "event" or "".
+#[wasm_bindgen(js_name = noteKind)]
+pub fn note_kind(toml: &str, path: &str) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    Ok(bubble_vault_core::rules::layout::note_kind(&p, path)
+        .map_or("", |k| k.as_str())
+        .to_string())
+}
+
 /// Run every rule over a snapshot and return the findings as JSON.
 ///
 /// The snapshot is `{ "entries": [{ "path", "kind": "file" | "folder" }],
-/// "notes": { path: text }, "today": "YYYY-MM-DD" }`. Each finding is
+/// "notes": { path: text }, "today": "YYYY-MM-DD", "base"?: "/vault/dir" }`. Each finding is
 /// `{ id, rule, path, line, message, auto, fix }`, where `fix` is null or a
 /// list of `{ op: "create" | "replace" | "rename" | "delete-empty-folder", … }`.
 #[wasm_bindgen]
@@ -313,6 +322,7 @@ pub fn check(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
             entries,
             notes,
             today,
+            base: input["base"].as_str().map(str::to_string),
         },
     )
     .iter()

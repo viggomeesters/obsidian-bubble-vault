@@ -47,6 +47,8 @@ const RULES: Record<string, [string, string]> = {
 		"Bubbles without footer, days out of order.",
 	],
 	"link-style": ["Link style", "Aliased or path-qualified wikilinks."],
+	shortcuts: ["Navigation buttons", "Back and Finder buttons of folder notes."],
+	"wiki-blocks": ["Wiki blocks", "Blocks from layout.wiki_blocks in every wiki."],
 };
 
 export class BubbleVaultSettingTab extends PluginSettingTab {

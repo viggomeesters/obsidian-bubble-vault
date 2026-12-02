@@ -17,12 +17,24 @@ import {
 	normalizePath,
 	setIcon,
 } from "obsidian";
-import { CHECKER_VIEW, CheckerView, type Scope } from "./checker.ts";
-import { core, type ProfileInfo } from "./core.ts";
+import {
+	CHECKER_VIEW,
+	CheckerView,
+	type Scope,
+	applyFix,
+	findings,
+	fixNote,
+} from "./checker.ts";
+import { type Finding, type NoteKind, core, type ProfileInfo } from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
 import { BubbleVaultSettingTab, PROFILE_PATH } from "./settings.ts";
 
 const VIEW_TYPE = "bubble-vault-actions";
+const KIND_LABEL: Record<NoteKind, string> = {
+	navigation: "Navigation",
+	wiki: "Wiki",
+	event: "Event",
+};
 const SOURCE_ADD = "Add Bubble";
 const SOURCE_TO_BUBBLES = "Note to Bubbles";
 
@@ -61,6 +73,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			id: "open-sidebar",
 			name: "Open sidebar",
 			callback: () => void this.showSidebar(),
+		});
+		this.addCommand({
+			id: "note.fix",
+			name: "Fix this note",
+			icon: "wand-sparkles",
+			callback: () => void this.fixNote(),
 		});
 		this.addCommand({
 			id: "bubble.add",
@@ -192,6 +210,49 @@ export default class BubbleVaultPlugin extends Plugin {
 	}
 
 	// ---- Actions -----------------------------------------------------------
+
+	/** Apply every fix for the active note at once. */
+	async fixNote(path?: string): Promise<void> {
+		const file = path
+			? this.app.vault.getFileByPath(path)
+			: this.app.workspace.getActiveFile();
+		if (!file || file.extension !== "md") {
+			new Notice("Bubble Vault: open a note first.");
+			return;
+		}
+		const profile = await this.profile();
+		if (!profile) return;
+		try {
+			const { done, skipped } = await fixNote(this.app, profile.toml, file.path);
+			const lines = [
+				done.length === 0 ? "Nothing to fix." : `Fixed ${done.length}:`,
+				...done.map((d) => `• ${d}`),
+				...skipped.map((s) => `Skipped: ${s}`),
+			];
+			new Notice(lines.join("\n"), skipped.length > 0 ? 10000 : 4000);
+		} catch (error) {
+			fail(error);
+		}
+	}
+
+	/** Apply the fix of one finding of the active note, planned afresh. */
+	async fixFinding(path: string, id: string): Promise<void> {
+		const profile = await this.profile();
+		if (!profile) return;
+		try {
+			const fresh = (
+				await findings(this.app, profile.toml, { kind: "note", path })
+			).find((f) => f.id === id);
+			if (!fresh?.fix) {
+				new Notice("Bubble Vault: this check no longer applies.");
+				return;
+			}
+			await applyFix(this.app, fresh.fix);
+			new Notice(`Fixed: ${fresh.message}`);
+		} catch (error) {
+			fail(error);
+		}
+	}
 
 	async addBubble(text?: string, path?: string): Promise<void> {
 		const target = this.target(path);
@@ -585,6 +646,7 @@ class ActionsView extends ItemView {
 	}
 
 	private generation = 0;
+	private moreOpen = false;
 
 	async render(): Promise<void> {
 		// Load first, then draw in one go: an older render that finishes late
@@ -600,9 +662,22 @@ class ActionsView extends ItemView {
 				console.error("Bubble Vault", error);
 			}
 		}
+		let kind: NoteKind | null = null;
+		let checks: Finding[] = [];
+		if (profile && file?.extension === "md") {
+			try {
+				kind = core.noteKind(profile.toml, file.path);
+				checks = await findings(this.app, profile.toml, {
+					kind: "note",
+					path: file.path,
+				});
+			} catch (error) {
+				console.error("Bubble Vault", error);
+			}
+		}
 		if (generation !== this.generation) return;
 
-		const root = this.contentEl;
+		let root: HTMLElement = this.contentEl;
 		root.empty();
 		root.addClass("bv-sidebar");
 
@@ -626,36 +701,42 @@ class ActionsView extends ItemView {
 			button.addEventListener("click", run);
 		};
 
-		const note = section("This note");
-		action(
-			note,
-			"message-square-plus",
-			"Add bubble",
-			"Add a bubble to the Activity of this note",
-			() => void this.plugin.addBubble(),
-		);
-		action(
-			note,
-			"messages-square",
-			"Note to bubbles",
-			"Move loose paragraphs or the selection into bubbles",
-			() => void this.plugin.noteToBubbles(),
-		);
+		// The open note: its kind, Fix and Checks.
+		const head = root.createDiv({ cls: "bv-note-head" });
+		head.createSpan({
+			cls: `bv-kind bv-kind-${kind ?? "note"}`,
+			text: kind ? KIND_LABEL[kind] : "Note",
+		});
+		head.createSpan({ cls: "bv-note-name", text: file?.basename ?? "No note open" });
+		const fixable = checks.filter((f) => f.fix);
+		const fix = root.createEl("button", {
+			cls: `bv-fix${fixable.length > 0 ? " mod-cta" : ""}`,
+			attr: { "aria-label": "Apply every fix for this note" },
+		});
+		setIcon(fix.createSpan({ cls: "bv-action-icon" }), fixable.length > 0 ? "wand-sparkles" : "check");
+		fix.createSpan({
+			text: fixable.length > 0 ? `Fix (${fixable.length})` : "In order",
+		});
+		fix.disabled = fixable.length === 0;
+		fix.addEventListener("click", () => {
+			void this.plugin.fixNote(file?.path).then(() => this.render());
+		});
 
-		action(
-			note,
-			"list-plus",
-			"Task from selection",
-			"Make a task of the selected lines, with a link back",
-			() => void this.plugin.taskFromSelection(),
-		);
-		action(
-			note,
-			"folder-input",
-			"Move note",
-			"Move this note, or its package folder, to another folder",
-			() => void this.plugin.moveNote(),
-		);
+		if (checks.length > 0) {
+			root.createEl("div", { cls: "bv-section-title", text: `Checks (${checks.length})` });
+			const list = root.createDiv({ cls: "bv-checks" });
+			for (const f of checks) {
+				const row = list.createDiv({ cls: "bv-check-row" });
+				row.createSpan({ cls: "bv-check-message", text: f.message });
+				if (f.fix && file) {
+					const one = row.createEl("button", { text: "Fix" });
+					const path = file.path;
+					one.addEventListener("click", () => {
+						void this.plugin.fixFinding(path, f.id).then(() => this.render());
+					});
+				}
+			}
+		}
 
 		if (profile && info?.isTask) {
 			const task = section("Task");
@@ -688,6 +769,46 @@ class ActionsView extends ItemView {
 				() => void this.plugin.taskDate("deadline"),
 			);
 		}
+
+		// Everything else, folded away.
+		const details = root.createEl("details", { cls: "bv-more" });
+		details.open = this.moreOpen;
+		details.addEventListener("toggle", () => {
+			this.moreOpen = details.open;
+		});
+		details.createEl("summary", { cls: "bv-section-title", text: "More" });
+		const outer = root;
+		root = details;
+		const note = section("This note");
+		action(
+			note,
+			"message-square-plus",
+			"Add bubble",
+			"Add a bubble to the Activity of this note",
+			() => void this.plugin.addBubble(),
+		);
+		action(
+			note,
+			"messages-square",
+			"Note to bubbles",
+			"Move loose paragraphs or the selection into bubbles",
+			() => void this.plugin.noteToBubbles(),
+		);
+
+		action(
+			note,
+			"list-plus",
+			"Task from selection",
+			"Make a task of the selected lines, with a link back",
+			() => void this.plugin.taskFromSelection(),
+		);
+		action(
+			note,
+			"folder-input",
+			"Move note",
+			"Move this note, or its package folder, to another folder",
+			() => void this.plugin.moveNote(),
+		);
 
 		const capture = section("Capture");
 		action(
@@ -727,6 +848,7 @@ class ActionsView extends ItemView {
 			"Check every folder and note",
 			() => void this.plugin.check("vault"),
 		);
+		root = outer;
 
 		const status = root.createDiv({ cls: "bv-status" });
 		if (profile) {

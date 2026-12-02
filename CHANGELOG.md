@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Sidebar: the kind of the open note (navigation, wiki or event, from folder and name), a **Fix** button that applies every fix for that note at once, and a **Checks** list with a Fix per finding. The other actions sit under **More**.
+- Rules `shortcuts` (Back and Finder buttons of folder notes) and `wiki-blocks` (blocks from `layout.wiki_blocks`), with the new profile section `[layout]`.
+
+### Changed
+
+- `link-style` keeps aliases inside navigation callouts.
+
 ## [1.0.0] - 2026-12-02
 
 ### Added

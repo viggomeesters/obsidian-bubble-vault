@@ -22,6 +22,7 @@ pub struct Profile {
     pub activity: Activity,
     pub tasks: Tasks,
     pub capture: Capture,
+    pub layout: Layout,
     pub rules: BTreeMap<String, RuleMode>,
 }
 
@@ -95,6 +96,40 @@ pub struct Capture {
     pub note_source: String,
     /// Source label on the first bubble of a Quick Task.
     pub task_source: String,
+}
+
+/// The standard parts of folder notes: navigation buttons and wiki blocks.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Layout {
+    /// The note (without `.md`) that root navigation pages go back to.
+    pub home: String,
+    /// The label of the Back button.
+    pub back: String,
+    /// Folders whose folder notes are navigation pages, besides the area roots.
+    pub navigation: Vec<String>,
+    /// Blocks every wiki must contain.
+    pub wiki_blocks: Vec<WikiBlock>,
+}
+
+/// A wiki block: present when the note contains `find`; otherwise `text` is
+/// inserted. Both may use `{folder}` (the wiki's folder) and `{name}`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WikiBlock {
+    pub find: String,
+    pub text: String,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            home: "HOME".into(),
+            back: "Back".into(),
+            navigation: Vec::new(),
+            wiki_blocks: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -174,6 +209,7 @@ impl Default for Profile {
             activity: Activity::default(),
             tasks: Tasks::default(),
             capture: Capture::default(),
+            layout: Layout::default(),
             rules: BTreeMap::new(),
         }
     }

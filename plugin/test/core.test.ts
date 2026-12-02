@@ -91,7 +91,7 @@ test("profile settings read and write one key", () => {
   const s = JSON.parse(wasm.profileSettings(""));
   assert.equal(s.values["folders.inbox"], "inbox");
   assert.equal(s.values["rules.empty-folder"], "fix");
-  assert.equal(s.rules.length, 9);
+  assert.equal(s.rules.length, 11);
   assert.ok(s.states.includes("todo"));
   assert.equal(wasm.profileSet("", "author", JSON.stringify("Me")), "");
   const out = wasm.profileSet("", "naming.folder_notes", "false");
@@ -104,4 +104,29 @@ test("profile settings read and write one key", () => {
   assert.throws(() => wasm.profileSet("", "folders.inbox", JSON.stringify("../x")), /folders\.inbox/);
   assert.throws(() => wasm.profileSet("", "nope", JSON.stringify("x")), /not a setting/);
   assert.match(wasm.exampleProfile(), /^# Bubble Vault profile/);
+});
+
+test("noteKind reads folder and name", () => {
+  assert.equal(wasm.noteKind("", "dossiers/dossiers.md"), "navigation");
+  assert.equal(wasm.noteKind("", "dossiers/x/x.md"), "wiki");
+  assert.equal(wasm.noteKind("", "dossiers/x/20261202-a/20261202-a.md"), "event");
+  assert.equal(wasm.noteKind("", "dossiers/x/note.md"), "");
+});
+
+test("check fixes a wrong Back button with the vault's Finder link", () => {
+  const note = "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers]]\n";
+  const found = JSON.parse(wasm.check("", JSON.stringify({
+    entries: [{ path: "dossiers/x/x.md", kind: "file" }],
+    notes: { "dossiers/x/x.md": note },
+    today: "2026-12-02",
+    base: "/v",
+  })));
+  assert.equal(found.length, 1);
+  assert.equal(found[0].rule, "shortcuts");
+  const change = found[0].fix?.[0];
+  assert.ok(change?.op === "replace");
+  assert.equal(
+    change.after,
+    "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n> - [Finder](file:///v/dossiers/x)\n",
+  );
 });
