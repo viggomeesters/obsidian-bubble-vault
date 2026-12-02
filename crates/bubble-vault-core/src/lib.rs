@@ -11,6 +11,8 @@ pub mod event;
 pub mod profile;
 pub mod rules;
 pub mod slug;
+pub mod to_bubbles;
+pub mod uri;
 pub mod writeset;
 
 pub use profile::Profile;

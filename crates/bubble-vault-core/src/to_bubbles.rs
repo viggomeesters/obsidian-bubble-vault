@@ -1,0 +1,361 @@
+//! Note to Bubbles: loose paragraphs move into the Activity section, one
+//! bubble per paragraph. A list stays one bubble. All bubbles get the same
+//! time stamp, because the text has no time of its own.
+
+use crate::activity::{ActivityError, Bubble, Speaker, add_bubble};
+use crate::date::DateTime;
+use crate::profile::Profile;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request<'a> {
+    pub at: DateTime,
+    pub author: &'a str,
+    /// Source label on each bubble, e.g. "Note to Bubbles".
+    pub source: &'a str,
+    /// Zero-based, inclusive line range (for a selection). Without it, the
+    /// loose paragraphs between the title and the first `##` section move.
+    pub lines: Option<(usize, usize)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    pub note: String,
+    pub count: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ToBubblesError {
+    /// No paragraph or list qualifies.
+    NothingToMove,
+    Activity(ActivityError),
+}
+
+impl std::fmt::Display for ToBubblesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NothingToMove => write!(
+                f,
+                "no loose paragraph to move (headings, callouts, code, tables, comments and embeds stay)"
+            ),
+            Self::Activity(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for ToBubblesError {}
+
+impl From<ActivityError> for ToBubblesError {
+    fn from(e: ActivityError) -> Self {
+        Self::Activity(e)
+    }
+}
+
+/// A run of non-blank lines, `start..end` (exclusive).
+#[derive(Debug, Clone, Copy)]
+struct Block {
+    start: usize,
+    end: usize,
+    movable: bool,
+    list: bool,
+}
+
+pub fn note_to_bubbles(
+    profile: &Profile,
+    note: &str,
+    request: &Request<'_>,
+) -> Result<Moved, ToBubblesError> {
+    let crlf = note.contains("\r\n");
+    let normalized = note.replace("\r\n", "\n");
+    let (bom, body) = match normalized.strip_prefix('\u{feff}') {
+        Some(rest) => ("\u{feff}", rest),
+        None => ("", normalized.as_str()),
+    };
+    let lines: Vec<&str> = body.split('\n').collect();
+    let heading = format!("## {}", profile.activity.heading);
+
+    let start = frontmatter_end(&lines);
+    let blocks = blocks(&lines, start, &heading);
+
+    let mut taken: Vec<Block> = Vec::new();
+    for block in blocks {
+        let wanted = match request.lines {
+            Some((from, to)) => {
+                if block.section_end {
+                    break;
+                }
+                block.inner.start <= to && block.inner.end > from
+            }
+            None => {
+                if block.section_end || block.subsection {
+                    break;
+                }
+                true
+            }
+        };
+        if !wanted || !block.inner.movable {
+            continue;
+        }
+        // Lists separated only by blank lines stay one bubble.
+        match taken.last_mut() {
+            Some(last)
+                if last.list
+                    && block.inner.list
+                    && lines[last.end..block.inner.start]
+                        .iter()
+                        .all(|l| l.trim().is_empty()) =>
+            {
+                last.end = block.inner.end
+            }
+            _ => taken.push(block.inner),
+        }
+    }
+    if taken.is_empty() {
+        return Err(ToBubblesError::NothingToMove);
+    }
+
+    let mut kept: Vec<&str> = Vec::with_capacity(lines.len());
+    let mut next = taken.iter().peekable();
+    let mut index = 0;
+    while index < lines.len() {
+        if let Some(block) = next.peek()
+            && block.start == index
+        {
+            index = block.end;
+            next.next();
+            continue;
+        }
+        let line = lines[index];
+        // Collapse the blank lines a removed block leaves behind.
+        let blank = line.trim().is_empty();
+        if !(blank && kept.last().is_some_and(|l: &&str| l.trim().is_empty())) {
+            kept.push(line);
+        }
+        index += 1;
+    }
+    let mut out = kept.join("\n");
+
+    for block in &taken {
+        let text = lines[block.start..block.end].join("\n");
+        let bubble = Bubble {
+            at: request.at,
+            speaker: Speaker::Human,
+            author: request.author,
+            source: request.source,
+            text: &text,
+        };
+        out = add_bubble(profile, &out, &bubble)?;
+    }
+    let out = format!("{bom}{out}");
+    Ok(Moved {
+        note: if crlf { out.replace('\n', "\r\n") } else { out },
+        count: taken.len(),
+    })
+}
+
+/// First line after the frontmatter, or 0 when there is none.
+fn frontmatter_end(lines: &[&str]) -> usize {
+    if lines.first().map(|l| l.trim_end()) != Some("---") {
+        return 0;
+    }
+    lines
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, l)| matches!(l.trim_end(), "---" | "..."))
+        .map_or(0, |(i, _)| i + 1)
+}
+
+struct Scanned {
+    inner: Block,
+    /// The Activity heading: nothing at or after it moves.
+    section_end: bool,
+    /// A `##` heading: the end of the loose text below the title.
+    subsection: bool,
+}
+
+/// Split the body into blocks separated by blank lines. A fenced code block
+/// is one block, blank lines included.
+fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
+    let mut out = Vec::new();
+    let mut index = start;
+    while index < lines.len() {
+        let line = lines[index];
+        if line.trim().is_empty() {
+            index += 1;
+            continue;
+        }
+        let trimmed = line.trim_start();
+        if line.trim_end() == activity {
+            out.push(Scanned {
+                inner: block(index, index + 1, false, false),
+                section_end: true,
+                subsection: false,
+            });
+            break;
+        }
+        let hashes = trimmed.bytes().take_while(|b| *b == b'#').count();
+        if hashes > 0 && trimmed.as_bytes().get(hashes).is_none_or(|b| *b == b' ') {
+            out.push(Scanned {
+                inner: block(index, index + 1, false, false),
+                section_end: false,
+                subsection: hashes == 2,
+            });
+            index += 1;
+            continue;
+        }
+        if let Some((ch, len)) = fence(trimmed) {
+            let mut end = index + 1;
+            while end < lines.len() {
+                let t = lines[end].trim();
+                end += 1;
+                if fence(t).is_some_and(|(c, l)| c == ch && l >= len) && t.bytes().all(|b| b == ch)
+                {
+                    break;
+                }
+            }
+            out.push(Scanned {
+                inner: block(index, end, false, false),
+                section_end: false,
+                subsection: false,
+            });
+            index = end;
+            continue;
+        }
+        let mut end = index + 1;
+        while end < lines.len() {
+            let next = lines[end];
+            let t = next.trim_start();
+            if next.trim().is_empty()
+                || next.trim_end() == activity
+                || fence(t).is_some()
+                || (t.starts_with('#') && t.trim_start_matches('#').starts_with(' '))
+            {
+                break;
+            }
+            end += 1;
+        }
+        let movable = !(trimmed.starts_with('>')
+            || trimmed.starts_with('|')
+            || trimmed.starts_with("<!--")
+            || trimmed.starts_with("![[")
+            || trimmed.starts_with("%%")
+            || is_rule(trimmed));
+        out.push(Scanned {
+            inner: block(index, end, movable, is_list_item(trimmed)),
+            section_end: false,
+            subsection: false,
+        });
+        index = end;
+    }
+    out
+}
+
+fn block(start: usize, end: usize, movable: bool, list: bool) -> Block {
+    Block {
+        start,
+        end,
+        movable,
+        list,
+    }
+}
+
+fn fence(line: &str) -> Option<(u8, usize)> {
+    let ch = *line.as_bytes().first()?;
+    if ch != b'`' && ch != b'~' {
+        return None;
+    }
+    let len = line.bytes().take_while(|b| *b == ch).count();
+    (len >= 3).then_some((ch, len))
+}
+
+fn is_rule(line: &str) -> bool {
+    let t: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+    t.len() >= 3
+        && ["-", "*", "_"]
+            .iter()
+            .any(|c| t.chars().all(|x| x.to_string() == *c))
+}
+
+fn is_list_item(line: &str) -> bool {
+    if let Some(rest) = line.strip_prefix(['-', '*', '+']) {
+        return rest.starts_with(' ');
+    }
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    digits > 0
+        && matches!(line.as_bytes().get(digits), Some(b'.' | b')'))
+        && line.as_bytes().get(digits + 1) == Some(&b' ')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(lines: Option<(usize, usize)>) -> Request<'static> {
+        Request {
+            at: DateTime::parse("2026-12-02T14:05").unwrap(),
+            author: "Alex",
+            source: "Note to Bubbles",
+            lines,
+        }
+    }
+
+    fn run(note: &str, lines: Option<(usize, usize)>) -> Result<Moved, ToBubblesError> {
+        note_to_bubbles(&Profile::default(), note, &request(lines))
+    }
+
+    #[test]
+    fn moves_loose_paragraphs_and_keeps_the_rest() {
+        let note = "---\ntype: note\n---\n# Call\n\nFirst point.\nSame paragraph.\n\n> [!info] stays\n\n- one\n- two\n\n- three\n\n```\ncode\n\nstays\n```\n\nLast point.\n\n## Details\n\nNot loose.\n";
+        let moved = run(note, None).unwrap();
+        assert_eq!(moved.count, 3);
+        assert_eq!(
+            moved.note,
+            "---\ntype: note\n---\n# Call\n\n> [!info] stays\n\n```\ncode\n\nstays\n```\n\n## Details\n\nNot loose.\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> First point.\n> Same paragraph.\n>\n> *14:05 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> - one\n> - two\n>\n> - three\n>\n> *14:05 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> Last point.\n>\n> *14:05 · Alex · Note to Bubbles*\n"
+        );
+    }
+
+    #[test]
+    fn selection_moves_only_overlapping_blocks() {
+        let note = "# N\n\nOne.\n\nTwo.\n\n## Later\n\nThree.\n\n## Activity\n\nold\n";
+        // Line 8 is "Three." under a later section.
+        let moved = run(note, Some((8, 8))).unwrap();
+        assert_eq!(moved.count, 1);
+        assert!(
+            moved
+                .note
+                .starts_with("# N\n\nOne.\n\nTwo.\n\n## Later\n\n## Activity\n")
+        );
+        assert!(moved.note.contains("> Three.\n"));
+        // A selection inside Activity moves nothing.
+        assert_eq!(
+            run(note, Some((12, 12))),
+            Err(ToBubblesError::NothingToMove)
+        );
+    }
+
+    #[test]
+    fn nothing_loose_is_an_error() {
+        assert_eq!(
+            run("# N\n\n> [!info] x\n\n![[img.png]]\n\n---\n", None),
+            Err(ToBubblesError::NothingToMove)
+        );
+    }
+
+    #[test]
+    fn keeps_crlf_and_bom() {
+        let moved = run("\u{feff}# N\r\n\r\nText.\r\n", None).unwrap();
+        assert!(moved.note.starts_with("\u{feff}# N\r\n\r\n## Activity\r\n"));
+        assert!(!moved.note.replace("\r\n", "").contains('\n'));
+    }
+
+    #[test]
+    fn activity_not_last_is_reported() {
+        let note = "# N\n\nText.\n\n## Activity\n\n## After\n";
+        assert!(matches!(
+            run(note, None),
+            Err(ToBubblesError::Activity(
+                ActivityError::NotLastSection { .. }
+            ))
+        ));
+    }
+}

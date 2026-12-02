@@ -1,0 +1,149 @@
+/* Bubble Vault. All classes start with bv-; colours come from the theme.
+ * Callout styles use the default callout types activity-day and
+ * activity-message. With other names in the profile, copy these rules into
+ * a CSS snippet and change the data-callout values. */
+
+/* ---- Activity: day header -------------------------------------------- */
+
+.callout[data-callout="activity-day"] {
+  --callout-color: var(--mono-rgb-100);
+  --callout-icon: lucide-calendar-days;
+  background: transparent;
+  border: none;
+  padding: var(--size-4-1) 0;
+  margin: var(--size-4-4) 0 var(--size-4-2);
+}
+
+.callout[data-callout="activity-day"] .callout-title {
+  justify-content: center;
+  gap: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.callout[data-callout="activity-day"] .callout-icon {
+  color: var(--text-faint);
+}
+
+.callout[data-callout="activity-day"] .callout-content {
+  display: none;
+}
+
+/* ---- Activity: message bubbles ---------------------------------------- */
+
+.callout[data-callout="activity-message"] {
+  --callout-color: var(--color-blue-rgb);
+  --callout-icon: lucide-user-round;
+  --callout-radius: 14px;
+  width: fit-content;
+  min-width: 40%;
+  max-width: 85%;
+  margin-left: auto;
+  border: 1px solid rgba(var(--callout-color), 0.25);
+  border-radius: 14px 14px 4px 14px;
+  background-color: rgba(var(--callout-color), 0.08);
+  padding: var(--size-4-2) var(--size-4-3);
+}
+
+.callout[data-callout="activity-message"][data-callout-metadata="assistant"] {
+  --callout-color: var(--color-purple-rgb);
+  --callout-icon: lucide-bot;
+  margin-left: 0;
+  margin-right: auto;
+  border-radius: 14px 14px 14px 4px;
+}
+
+.callout[data-callout="activity-message"] .callout-title {
+  font-size: var(--font-ui-smaller);
+  color: rgb(var(--callout-color));
+  padding-bottom: var(--size-2-1);
+}
+
+.callout[data-callout="activity-message"] .callout-content > p:last-child em {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+/* ---- Sidebar ---------------------------------------------------------- */
+
+.bv-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-3);
+}
+
+.bv-section-title {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: var(--size-4-2);
+}
+
+.bv-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: var(--size-4-2);
+}
+
+.bv-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--size-4-1);
+  height: auto;
+  min-height: 64px;
+  padding: var(--size-4-2);
+  border-radius: var(--radius-m);
+  background: var(--interactive-normal);
+  box-shadow: var(--input-shadow);
+  cursor: pointer;
+}
+
+.bv-action:hover {
+  background: var(--interactive-hover);
+}
+
+.bv-action-icon {
+  display: flex;
+  color: var(--interactive-accent);
+}
+
+.bv-action-icon svg {
+  width: var(--icon-l);
+  height: var(--icon-l);
+}
+
+.bv-action-label {
+  font-size: var(--font-ui-small);
+  text-align: center;
+}
+
+.bv-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-4);
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-status-error {
+  color: var(--text-error);
+}
+
+/* ---- Text input ------------------------------------------------------- */
+
+.bv-input {
+  width: 100%;
+  min-height: 7em;
+  resize: vertical;
+  font-family: var(--font-text);
+}
