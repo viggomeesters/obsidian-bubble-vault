@@ -74,6 +74,15 @@ wiki = ""                         # e.g. "wiki": notes here link to raw packages
 raw_id_pattern = "{code}-R{nn}"   # id of `bvault raw adopt`
 adopt_bubble = false              # adopting adds a bubble to the topic note
 
+[ai]                              # what AI prompt copies; placeholders {note} {wiki} {events} {today}
+# wiki_prompt = """
+# Wiki: {wiki}
+# Unprocessed events:
+# {events}
+# Process the unprocessed events under this dossier and add new information to this wiki. …
+# """
+# event_prompt = "Event: {note}\nWiki: {wiki}\n\nProcess this note … Set `processed: {today}`.\n"
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"

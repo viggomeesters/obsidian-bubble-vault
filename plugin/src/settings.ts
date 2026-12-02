@@ -393,6 +393,27 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 		);
 
 		new Setting(el)
+			.setName("AI prompt")
+			.setDesc(
+				"Text copied by AI prompt. Placeholders: {note}, {wiki}, {events}, {today}. Nothing is sent anywhere.",
+			)
+			.setHeading();
+		for (const [key, name, desc] of [
+			["ai.wiki_prompt", "Wiki prompt", "Copied on a wiki: process its unprocessed events."],
+			["ai.event_prompt", "Event prompt", "Copied on an event: process this event into its wiki."],
+		] as const) {
+			const s = new Setting(el).setName(name).setDesc(desc);
+			const error = s.descEl.createDiv({ cls: "bubble-vault-setting-error" });
+			const save = debounce((v: string) => void this.write(key, v, false, error), 800, true);
+			this.pending.set(key, () => save.cancel());
+			s.addTextArea((t) => {
+				t.setValue(values[key] as string).onChange((v) => save(v));
+				t.inputEl.rows = 6;
+			});
+			reset(s, key);
+		}
+
+		new Setting(el)
 			.setName("Rules")
 			.setDesc(
 				"Off skips a rule, Report lists it in the checker, Fix also offers the quick fix.",

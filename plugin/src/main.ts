@@ -25,6 +25,7 @@ import {
 	applyFix,
 	findings,
 	fixNote,
+	prompt,
 } from "./checker.ts";
 import { type AddTarget, type Finding, type NoteKind, core, type ProfileInfo } from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
@@ -99,6 +100,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			name: "Add bubble",
 			icon: "message-square-plus",
 			callback: () => void this.addBubble(),
+		});
+		this.addCommand({
+			id: "note.ai-prompt",
+			name: "AI prompt",
+			icon: "bot",
+			callback: () => void this.aiPrompt(),
 		});
 		this.addCommand({
 			id: "note.to-bubbles",
@@ -263,6 +270,36 @@ export default class BubbleVaultPlugin extends Plugin {
 			new Notice(lines.join("\n"), skipped.length > 0 ? 0 : 4000);
 		} catch (error) {
 			fail(error, 0);
+		}
+	}
+
+	/**
+	 * Copy the AI prompt of a wiki or an event to the clipboard. Nothing runs
+	 * an agent: you paste the prompt yourself.
+	 */
+	async aiPrompt(path?: string): Promise<void> {
+		const file = path
+			? this.app.vault.getFileByPath(path)
+			: this.app.workspace.getActiveFile();
+		if (!file || file.extension !== "md") {
+			new Notice("Bubble Vault: open a note first.");
+			return;
+		}
+		const profile = await this.profile();
+		if (!profile) return;
+		const kind = core.noteKind(profile.toml, file.path);
+		if (kind !== "wiki" && kind !== "event") {
+			new Notice("Bubble Vault: AI prompt works on a wiki or an event.");
+			return;
+		}
+		try {
+			const built = await prompt(this.app, profile.toml, file.path);
+			await navigator.clipboard.writeText(built.text);
+			const nl = core.profileSettings(profile.toml).values.locale === "nl";
+			const n = built.events.length;
+			new Notice(nl ? `Prompt gekopieerd (${n} events)` : `Prompt copied (${n} events)`);
+		} catch (error) {
+			fail(error);
 		}
 	}
 
@@ -896,6 +933,13 @@ class ActionsView extends ItemView {
 				void this.plugin.add(path).then(() => this.render());
 			});
 			add.setAttr("aria-label", `${ADD_LABEL[adds]} (${this.tooltip("note.add")})`);
+		}
+		// Navigation pages and plain notes have nothing to process.
+		if (file && (kind === "wiki" || kind === "event")) {
+			const path = file.path;
+			button(root, "bv-add", "bot", "AI prompt", "note.ai-prompt", () => {
+				void this.plugin.aiPrompt(path);
+			});
 		}
 
 		// The checks themselves, folded away below the Fix button.

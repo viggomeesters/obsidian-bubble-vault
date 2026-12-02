@@ -120,6 +120,20 @@ export async function findings(
 	return all.filter((f) => inScope(f.path, scope));
 }
 
+/**
+ * The AI prompt for a wiki or an event. The snapshot holds the notes below
+ * the note's folder, where its events live. Throws when there is nothing to
+ * process or the note is not a wiki or an event.
+ */
+export async function prompt(
+	app: App,
+	toml: string,
+	path: string,
+): Promise<{ text: string; wiki: string; events: string[] }> {
+	const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+	return core.prompt(toml, await snapshot(app, { kind: "folder", path: folder }), path);
+}
+
 /** One line per change, for previews and confirmations. */
 export function describe(change: Change): string {
 	switch (change.op) {

@@ -28,6 +28,7 @@ pub struct Profile {
     pub capture: Capture,
     pub layout: Layout,
     pub layers: Layers,
+    pub ai: Ai,
     pub rules: BTreeMap<String, RuleMode>,
 }
 
@@ -190,6 +191,26 @@ impl Layers {
     }
 }
 
+/// The prompts `AI prompt` copies for an agent. Placeholders: `{note}`,
+/// `{wiki}`, `{events}` and `{today}`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ai {
+    /// The prompt for a wiki and the unprocessed events below it.
+    pub wiki_prompt: String,
+    /// The prompt for one event.
+    pub event_prompt: String,
+}
+
+impl Default for Ai {
+    fn default() -> Self {
+        Self {
+            wiki_prompt: crate::prompt::WIKI_PROMPT.into(),
+            event_prompt: crate::prompt::EVENT_PROMPT.into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RuleMode {
@@ -295,6 +316,10 @@ impl Profile {
             .map_err(|e| format!("tasks.id_pattern: {e}"))?;
         crate::raw::IdPattern::parse(&self.layers.raw_id_pattern)
             .map_err(|e| format!("layers.raw_id_pattern: {e}"))?;
+        crate::prompt::check_template(&self.ai.wiki_prompt)
+            .map_err(|e| format!("ai.wiki_prompt: {e}"))?;
+        crate::prompt::check_template(&self.ai.event_prompt)
+            .map_err(|e| format!("ai.event_prompt: {e}"))?;
         Ok(())
     }
 
@@ -348,6 +373,7 @@ impl Default for Profile {
             capture: Capture::default(),
             layout: Layout::default(),
             layers: Layers::default(),
+            ai: Ai::default(),
             rules: BTreeMap::new(),
         }
     }

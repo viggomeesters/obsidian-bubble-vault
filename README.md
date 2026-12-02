@@ -84,6 +84,7 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 | Task status | `task.status <state>` | Sets the status and logs the change as a bubble |
 | Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | Sets date fields |
 | Move note | `note.move` | Moves a package and updates links |
+| AI prompt | `note.ai-prompt` | Copies a prompt to process the unprocessed events of a wiki, or one event, into the wiki |
 | Check | `check.note`, `check.folder`, `check.vault` | Runs the rules |
 
 ## Profile
@@ -105,6 +106,8 @@ empty-folder = "report"   # off | report | fix
 ```
 
 `folders.templates` names a templates folder that every rule leaves alone. `[layers]` with `raw = "raw"` and `wiki = "wiki"` turns on a raw and a wiki layer per topic: each source sits in its own raw package `<topic>/raw/<slug>/<slug>.md`, and wiki notes link to that package note. Both are off by default. With a raw layer, `bvault task stage <file> --project <topic>` puts a file in a new raw package whose folder note is a task with the next id from `tasks.id_pattern` (default `{code}-T{nn}`, with `code` from the topic's frontmatter, e.g. `HOUSE-T08`) and the file's origin in `source`. A file in the vault is moved, a text file from outside is copied. The id and `source` stay when the package moves; `bvault resolve <id>` finds it again. `bvault raw adopt <file> --into <topic>` takes in a source the same way, with an id from `layers.raw_id_pattern` (default `{code}-R{nn}`) and an `adopted` date instead of a task; with `layers.adopt_bubble = true` the topic note gets a bubble `Adopted [[package]]`. The original stays byte for byte the same.
+
+`[ai] wiki_prompt` and `event_prompt` set the text that **AI prompt** copies (and `bvault prompt <note>` prints). Placeholders: `{note}`, `{wiki}`, `{events}` (one line per unprocessed event: absolute path and link) and `{today}`. An event is unprocessed until its frontmatter has `processed: YYYY-MM-DD`; filter a base on an empty `processed` to see what is left. The plugin only copies the prompt: nothing is sent, run or started.
 
 Every key with its default is in [`examples/profile.toml`](examples/profile.toml). The profile is versioned: an older engine refuses a newer profile instead of guessing. Set `engine = ">=1.1, <2"` to pin the Bubble Vault versions a vault expects; a script can check the same with `bvault version --require ">=1.1, <2"`.
 
@@ -212,6 +215,7 @@ bvault move --vault ~/Notes --note inbox/20261202-roof/20261202-roof.md --to dos
 bvault task stage inbox/offer.pdf --vault ~/Notes --project dossiers/house --json
 bvault raw adopt ~/Downloads/export.csv --vault ~/Notes --into dossiers/house --source https://example.com/export
 bvault resolve HOUSE-T08 --vault ~/Notes
+bvault prompt dossiers/house/house.md --vault ~/Notes
 ```
 
 With `--note` the task commands and `move` edit the file directly, also when Obsidian is closed; `move` then updates the links itself. Without it they act on the note open in Obsidian.

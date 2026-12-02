@@ -213,3 +213,40 @@ fn adopt_moves_a_vault_file_unchanged() {
     );
     let _ = fs::remove_dir_all(&v);
 }
+
+#[test]
+fn prompt_lists_the_unprocessed_events_of_a_wiki() {
+    let v = vault(
+        "prompt",
+        &[
+            ("dossiers/house/house.md", "# House\n"),
+            (
+                "dossiers/house/20261201-offer/20261201-offer.md",
+                "# Offer\n",
+            ),
+            (
+                "dossiers/house/20261130-old/20261130-old.md",
+                "---\nprocessed: 2026-12-01\n---\n",
+            ),
+        ],
+    );
+    let out = json(&bvault(
+        &v,
+        &["prompt", "dossiers/house/house.md", "--json"],
+    ));
+    assert_eq!(out["schema"], "bubble-vault.prompt.v1");
+    assert_eq!(
+        out["events"],
+        serde_json::json!(["dossiers/house/20261201-offer/20261201-offer.md"])
+    );
+    let text = out["prompt"].as_str().unwrap();
+    assert!(text.contains("([[20261201-offer]])"), "{text}");
+    assert!(text.contains("processed: 2026-12-02"), "{text}");
+    let none = bvault(
+        &v,
+        &["prompt", "dossiers/house/20261130-old/20261130-old.md"],
+    );
+    assert_eq!(none.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&none.stderr).contains("no unprocessed events"));
+    let _ = fs::remove_dir_all(&v);
+}

@@ -190,6 +190,7 @@ With `--json` these print one object as well:
 | `event path` | `bubble-vault.path.v1` | `path` |
 | `task stage`, `raw adopt` | `bubble-vault.package.v1` | `id`, `path` (the package note), `file` (where the source is now), `source`, `applied`, `dry_run`, `changes` (`op` and paths), `findings` (new ones; any refuse the write without `--allow-findings`, exit 1) |
 | `resolve <id>` | `bubble-vault.resolve.v1` | `id`, `path` |
+| `prompt <note>` | `bubble-vault.prompt.v1` | `note`, `wiki`, `events` (the unprocessed events it covers), `prompt` (the text) |
 | `profile check` | `bubble-vault.profile.v1` | `ok`, `source`, `version`, `locale`, `templates` (`""` = none), `layers` (`raw`, `wiki`; `""` = off) |
 | `version` | `bubble-vault.version.v1` | `version`, `commit`, `profile_version`, `schemas` |
 

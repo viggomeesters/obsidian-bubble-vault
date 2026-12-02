@@ -10,7 +10,7 @@ use bubble_vault_core::rules::{EntryKind, Snapshot};
 use serde_json::json;
 
 use crate::checker::{snapshot, today, with_link_updates};
-use crate::report::{RAW_SCHEMA, RESOLVE_SCHEMA, change_summary, finding_json};
+use crate::report::{PROMPT_SCHEMA, RAW_SCHEMA, RESOLVE_SCHEMA, change_summary, finding_json};
 use crate::writes::{new_findings, print_findings};
 use crate::{Exit, Flags, load, now};
 
@@ -150,6 +150,29 @@ pub(crate) fn package(flags: &Flags, file: &str, purpose: Purpose) -> Result<Exi
         println!("{}  {}", planned.id, planned.path);
     }
     Ok(if refused { Exit::Findings } else { Exit::Clean })
+}
+
+/// `bvault prompt <note>`: the AI prompt for a wiki or an event.
+pub(crate) fn prompt(flags: &Flags, note: &str) -> Result<(), String> {
+    let (vault, profile, _) = load(flags)?;
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    bubble_vault_fs::inside(&root, note)?;
+    let snap = snapshot(&root, &profile, today(flags)?)?;
+    let built =
+        bubble_vault_core::prompt::build(&profile, &snap, note).map_err(|e| e.to_string())?;
+    if flags.has("json") {
+        let out = json!({
+            "schema": PROMPT_SCHEMA,
+            "note": note,
+            "wiki": built.wiki,
+            "events": built.events,
+            "prompt": built.text,
+        });
+        println!("{out}");
+    } else {
+        print!("{}", built.text);
+    }
+    Ok(())
 }
 
 /// `bvault resolve <id>`: the note that carries `id`, wherever it moved.

@@ -74,6 +74,8 @@ enum Kind {
     Layer,
     /// An id pattern such as `{code}-T{nn}`.
     IdPattern,
+    /// A prompt template with placeholders, several lines allowed.
+    Prompt,
     Folders,
     Field,
     Callout,
@@ -96,6 +98,7 @@ fn kind(key: &str) -> Option<Kind> {
         "naming.case" => Kind::Case,
         "naming.event_package" | "naming.folder_notes" | "layers.adopt_bubble" => Kind::Flag,
         "tasks.id_pattern" | "layers.raw_id_pattern" => Kind::IdPattern,
+        "ai.wiki_prompt" | "ai.event_prompt" => Kind::Prompt,
         "activity.day_callout" | "activity.message_callout" => Kind::Callout,
         "tasks.field" | "tasks.plan_field" | "tasks.deadline_field" => Kind::Field,
         "capture.task_state" => Kind::State,
@@ -154,6 +157,8 @@ pub fn values(p: &Profile) -> Vec<(String, Setting)> {
         ("tasks.id_pattern", text(&p.tasks.id_pattern)),
         ("layers.raw_id_pattern", text(&p.layers.raw_id_pattern)),
         ("layers.adopt_bubble", Setting::Flag(p.layers.adopt_bubble)),
+        ("ai.wiki_prompt", text(&p.ai.wiki_prompt)),
+        ("ai.event_prompt", text(&p.ai.event_prompt)),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))
@@ -251,6 +256,9 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
                 Kind::Layer => Ok(Value::from(text)),
                 Kind::IdPattern => crate::raw::IdPattern::parse(text)
                     .map(|_| Value::from(text))
+                    .map_err(|e| bad(key, &e)),
+                Kind::Prompt => crate::prompt::check_template(text)
+                    .map(|()| Value::from(text))
                     .map_err(|e| bad(key, &e)),
                 Kind::Field if is_plain_key(text) => Ok(Value::from(text)),
                 Kind::Field => Err(bad(key, "use letters, digits, - and _ only")),
@@ -526,6 +534,10 @@ mod tests {
             SettingError::BadValue { .. }
         ));
         assert!(matches!(
+            err("ai.event_prompt", text("Do {it}")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
             err("activity.day_callout", text("Day")),
             SettingError::BadValue { .. }
         ));
@@ -566,7 +578,7 @@ mod tests {
     #[test]
     fn values_cover_every_setting() {
         let list = values(&Profile::default());
-        assert_eq!(list.len(), 26 + RULE_IDS.len());
+        assert_eq!(list.len(), 28 + RULE_IDS.len());
         for (key, _) in &list {
             assert!(kind(key).is_some(), "{key}");
         }
