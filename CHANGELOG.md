@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Profile key `layout.finder` (`absolute` | `relative-check` | `off`, default `absolute`). With `relative-check`, the `shortcuts` rule compares only the folder inside the vault, so a vault synced between hosts with different vault folders keeps each host's Finder button instead of rewriting it back and forth; a wrong folder, a `..` segment or a path outside the vault is still reported and fixed with this host's vault folder. `off` writes and checks no Finder buttons.
+
 ## [2.0.0] - 2026-12-02
 
 Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findings from `check`), the `check --json` shape (`bubble-vault.check.v1`) and `move --note` on an event or task (owner route, `apply.v1` output) changed. See `docs/cli-json.md`.

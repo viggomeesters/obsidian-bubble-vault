@@ -3,7 +3,7 @@
 
 use crate::date::DateTime;
 use crate::frontmatter::{flow_list, yaml_string};
-use crate::profile::{Locale, Profile, WikiTemplate};
+use crate::profile::{FinderMode, Locale, Profile, WikiTemplate};
 use crate::rules::layout::after_buttons;
 use crate::rules::layout::{SHORTCUTS_HEAD, back_target, finder_url};
 
@@ -82,7 +82,7 @@ pub fn shortcuts(profile: &Profile, folder: &str, base: Option<&str>) -> String 
         back_target(profile, folder),
         profile.layout.back
     );
-    if let Some(base) = base {
+    if let Some(base) = base.filter(|_| profile.layout.finder != FinderMode::Off) {
         out.push_str(&format!("> - [Finder]({})\n", finder_url(base, folder)));
     }
     out

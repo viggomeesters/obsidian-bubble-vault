@@ -135,7 +135,7 @@ The settings tab writes into the same file and keeps your comments and other key
 | `folder-out-of-place` | a dossier or contact directly in the contacts folder | move it to `people/`, `companies/` or the dossiers |
 | `bubble-malformed` | bubbles without footer, days out of order | rewrite |
 | `link-style` | aliased or path-qualified wikilinks (navigation buttons keep their labels) | rewrite |
-| `shortcuts` | a folder note without the Back and Finder buttons, or with a wrong Back button | rewrite the button callout |
+| `shortcuts` | a folder note without the Back and Finder buttons, or with a wrong Back or Finder button (`layout.finder`: `absolute`, `relative-check` for a vault synced between hosts, or `off`) | rewrite the button callout |
 | `wiki-blocks` | a wiki without the blocks in `layout.wiki_blocks` | insert them after the buttons |
 | `event-frontmatter` | an event without `type`, `category`, `created`, `event_date`, `activity_contract` or the event classes in `cssclasses` (`[templates]`), or with a wiki class such as `folder-note` | add what is missing and drop the wiki classes; other fields stay |
 | `event-source` | an event without `source` | report only |
