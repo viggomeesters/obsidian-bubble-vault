@@ -53,7 +53,7 @@ export const RULES: Record<string, [string, string]> = {
 	"link-style": ["Link style", "Aliased or path-qualified wikilinks."],
 	shortcuts: ["Navigation buttons", "Back and Finder buttons of folder notes."],
 	"wiki-blocks": ["Wiki blocks", "Blocks from layout.wiki_blocks in every wiki."],
-	"event-frontmatter": ["Event frontmatter", "Events have type, created and event_date (filled in from the name)."],
+	"event-frontmatter": ["Event frontmatter", "Events have type, category, dates, activity_contract and the event classes, and no wiki classes."],
 	"event-source": ["Event source", "Events say where they came from in source."],
 	"wiki-frontmatter": ["Wiki frontmatter", "Wikis have the type and classes of their wiki template."],
 	"wiki-bases-missing": ["Wiki Bases", "Wikis have their own events and tasks Base, embedded and linked."],

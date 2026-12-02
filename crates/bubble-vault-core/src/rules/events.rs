@@ -3,7 +3,8 @@
 //! - `event-frontmatter`: an event lacks `type`, `category`, `created`,
 //!   `event_date`, `activity_contract` or one of the event classes in
 //!   `cssclasses` (`templates` in the profile). The fix adds what is missing
-//!   and keeps every other field: `type: note`, the category for its type,
+//!   and keeps every other field: `type: note`, the category for its type
+//!   (a task in a wiki: the `task_category` of the wiki's template),
 //!   the date from the note's name, and the classes after the ones present.
 //!   Wiki-only classes such as `folder-note` are reported and removed: a
 //!   dated package is no folder note, also when it is a task.
@@ -30,7 +31,10 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         let (_, name) = split(path.strip_suffix(".md").unwrap_or(path));
         let date = dated(name)
             .and_then(|(d, _)| Date::parse(&format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..])).ok());
-        fields(profile, path, text, date, &mut out);
+        let owner = crate::capture::owner_category(profile, path, |p| {
+            snapshot.notes.get(p).map(String::as_str)
+        });
+        fields(profile, path, text, date, owner.as_deref(), &mut out);
         if frontmatter::get(text, "source").is_none() {
             out.extend(finding(
                 profile,
@@ -45,12 +49,20 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out
 }
 
-fn fields(profile: &Profile, path: &str, text: &str, date: Option<Date>, out: &mut Vec<Finding>) {
+/// `owner`: the category of the wiki the event is in, for a task's category.
+fn fields(
+    profile: &Profile,
+    path: &str,
+    text: &str,
+    date: Option<Date>,
+    owner: Option<&str>,
+    out: &mut Vec<Finding>,
+) {
     let t = &profile.templates;
     let task = frontmatter::get(text, "type").as_deref() == Some("task");
     let date = date.map(|d| d.to_string());
     let category = yaml_string(if task {
-        &t.task_category
+        crate::template::task_category(profile, owner)
     } else {
         &t.note_category
     });
@@ -215,6 +227,42 @@ mod tests {
         // A new task gets the task category.
         let found = run(PATH, "---\ntype: task\nsource: x\n---\n");
         assert!(apply(&found[0]).contains("category: \"task\"\n"));
+    }
+
+    #[test]
+    fn a_task_in_a_wiki_gets_the_task_category_of_its_wiki() {
+        let task = "dossiers/house/20261202-call/20261202-call.md";
+        let wiki = "dossiers/house/house.md";
+        let snap = |category: &str| Snapshot {
+            entries: [task, wiki]
+                .map(|p| Entry {
+                    path: p.into(),
+                    kind: EntryKind::File,
+                })
+                .to_vec(),
+            notes: BTreeMap::from([
+                (
+                    task.to_string(),
+                    "---\ntype: task\nsource: x\n---\n".to_string(),
+                ),
+                (
+                    wiki.to_string(),
+                    format!("---\ncategory: {category}\n---\n"),
+                ),
+            ]),
+            today: Date::new(2026, 12, 2).unwrap(),
+            time: None,
+            snippets: BTreeMap::new(),
+            base: None,
+        };
+        let fixed = |category: &str| {
+            let found = check(&Profile::default(), &snap(category));
+            let f = found.iter().find(|f| f.path == task).unwrap();
+            apply(f)
+        };
+        assert!(fixed("dossier").contains("category: \"dossier-task\"\n"));
+        // A project template sets no task category: the default applies.
+        assert!(fixed("project").contains("category: \"task\"\n"));
     }
 
     #[test]

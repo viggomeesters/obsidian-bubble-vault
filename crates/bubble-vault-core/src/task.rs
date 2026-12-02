@@ -35,6 +35,9 @@ pub enum TaskError {
         lines: usize,
     },
     Capture(CaptureError),
+    /// The selection overlaps the frontmatter or a bubble footer, or runs
+    /// into a second callout; replacing it would break the note.
+    UnsafeSelection,
 }
 
 impl std::fmt::Display for TaskError {
@@ -52,6 +55,10 @@ impl std::fmt::Display for TaskError {
             Self::Frontmatter(e) => e.fmt(f),
             Self::Activity(e) => e.fmt(f),
             Self::EmptySelection => write!(f, "the selection holds no text"),
+            Self::UnsafeSelection => write!(
+                f,
+                "select text inside one block: the selection may not touch the frontmatter or a bubble footer, or run into a second callout"
+            ),
             Self::BadLines { from, to, lines } => write!(
                 f,
                 "lines {}-{} are outside the note, which has {lines} lines",
@@ -270,6 +277,9 @@ pub fn selection_text(note: &str, from: usize, to: usize) -> Result<String, Task
             lines: lines.len(),
         });
     }
+    if !safe_selection(&lines, from, to) {
+        return Err(TaskError::UnsafeSelection);
+    }
     let mut picked: Vec<&str> = lines[from..=to].to_vec();
     let quoted = picked
         .iter()
@@ -294,6 +304,32 @@ pub fn selection_text(note: &str, from: usize, to: usize) -> Result<String, Task
         return Err(TaskError::EmptySelection);
     }
     Ok(text)
+}
+
+/// Whether lines `from..=to` can be replaced by a link without breaking
+/// the note: outside the frontmatter, no bubble footer, and no callout
+/// header after the first line.
+fn safe_selection(lines: &[&str], from: usize, to: usize) -> bool {
+    let frontmatter_end = (lines.first().map(|l| l.trim_end()) == Some("---"))
+        .then(|| lines.iter().skip(1).position(|l| l.trim_end() == "---"))
+        .flatten()
+        .map(|i| i + 1);
+    if frontmatter_end.is_some_and(|end| from <= end) {
+        return false;
+    }
+    lines[from..=to].iter().enumerate().all(|(i, line)| {
+        let t = line.trim_start();
+        let Some(content) = t.strip_prefix('>') else {
+            return true;
+        };
+        let content = content.trim_start_matches(['>', ' ']).trim_end();
+        let header = content.starts_with("[!");
+        let footer = content.len() > 1
+            && content.starts_with('*')
+            && content.ends_with('*')
+            && content.contains(" · ");
+        !(footer || (header && i > 0))
+    })
 }
 
 fn clean_first_line(line: &str) -> String {
@@ -442,7 +478,7 @@ fn marks(line: &str) -> String {
 
 /// `source` with the selected lines (zero-based, inclusive) replaced by one
 /// line holding `[[link]]`, with the marks of the first selected line;
-/// callout headers in the selection stay.
+/// callout headers and blank lines after the selected text stay.
 fn replace_selection(source: &str, from: usize, to: usize, link: &str) -> String {
     let mut out = String::new();
     let mut linked = false;
@@ -454,9 +490,13 @@ fn replace_selection(source: &str, from: usize, to: usize, link: &str) -> String
         let body = line.trim_end_matches(['\n', '\r']);
         let ending = &line[body.len()..];
         let content = body.trim_start_matches(['>', ' ', '\t']);
+        let blank = content.trim().is_empty();
         if body.trim_start().starts_with('>') && content.starts_with("[!") {
             out.push_str(line);
-        } else if !linked && !body.trim().is_empty() {
+        } else if blank && linked {
+            // A blank line after the selected text keeps separating what follows.
+            out.push_str(line);
+        } else if !linked && !blank {
             linked = true;
             out.push_str(&format!("{}[[{link}]]", marks(body)));
             out.push_str(if ending.is_empty() { "" } else { ending });
@@ -637,6 +677,26 @@ mod tests {
             Err(TaskError::BadLines { .. })
         ));
         assert_eq!(selection_text("\n\n", 0, 1), Err(TaskError::EmptySelection));
+    }
+
+    #[test]
+    fn a_selection_that_would_break_the_note_is_refused() {
+        let note = "---\ntype: note\n---\n# N\n\n> [!activity-message|human] A\n> One\n>\n> *14:05 · A · Add Bubble*\n\n> [!activity-message|human] A\n> Two\n>\n> *14:06 · A · Add Bubble*\n";
+        let unsafe_at =
+            |from, to| selection_text(note, from, to) == Err(TaskError::UnsafeSelection);
+        // The frontmatter, a footer, and a run into the next bubble.
+        assert!(unsafe_at(1, 1));
+        assert!(unsafe_at(2, 3));
+        assert!(unsafe_at(6, 8));
+        assert!(unsafe_at(6, 11));
+        // Inside one bubble, and from its header on, is fine.
+        assert_eq!(selection_text(note, 6, 6).unwrap(), "One");
+        assert_eq!(selection_text(note, 5, 7).unwrap(), "One");
+        // The blank line before the footer stays.
+        assert_eq!(
+            replace_selection(note, 6, 7, "t"),
+            note.replace("> One\n>\n> *14:05", "> [[t]]\n>\n> *14:05")
+        );
     }
 
     #[test]

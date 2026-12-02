@@ -242,15 +242,25 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 	}
 
-	/** The navigation tile icon of the profile; `folder` when it cannot be read. */
-	async tileIcon(): Promise<string> {
-		const adapter = this.app.vault.adapter;
-		try {
-			const toml = (await adapter.exists(PROFILE_PATH)) ? await adapter.read(PROFILE_PATH) : "";
-			return core.loadProfile(toml).navigationTileIcon || "folder";
-		} catch {
-			return "folder";
-		}
+	private tileIconCache: { at: number; icon: Promise<string> } | null = null;
+
+	/** The navigation tile icon of the profile; `folder` when it cannot be
+	 * read. The profile sits in a hidden folder without vault events, so the
+	 * icon is read again after a few seconds rather than on every render. */
+	tileIcon(): Promise<string> {
+		const now = Date.now();
+		if (this.tileIconCache && now - this.tileIconCache.at < 5000) return this.tileIconCache.icon;
+		const icon = (async () => {
+			const adapter = this.app.vault.adapter;
+			try {
+				const toml = (await adapter.exists(PROFILE_PATH)) ? await adapter.read(PROFILE_PATH) : "";
+				return core.loadProfile(toml).navigationTileIcon || "folder";
+			} catch {
+				return "folder";
+			}
+		})();
+		this.tileIconCache = { at: now, icon };
+		return icon;
 	}
 
 	// ---- Actions -----------------------------------------------------------
@@ -814,11 +824,14 @@ export default class BubbleVaultPlugin extends Plugin {
 
 }
 
-/** Mark a `[!navigation]` tile block and put `icon` in front of each tile link. */
+/** Mark a `[!navigation]` tile block and put `icon` in front of each tile. */
 function navigationTiles(block: HTMLElement, icon: string): void {
 	if (block.hasClass("bv-tiles")) return;
 	block.addClass("bv-tiles");
-	for (const link of Array.from(block.querySelectorAll<HTMLElement>(".callout-content li a"))) {
+	for (const item of Array.from(block.querySelectorAll<HTMLElement>(".callout-content li"))) {
+		// One icon per tile, in front of its first link.
+		const link = item.querySelector<HTMLElement>(":scope > a, :scope > p > a");
+		if (!link) continue;
 		const span = createSpan({ cls: "bv-tile-icon" });
 		setIcon(span, icon);
 		link.prepend(span);

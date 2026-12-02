@@ -107,6 +107,18 @@ pub fn owner(profile: &Profile, from: &str) -> Option<String> {
     (!name.is_empty() && note_kind(profile, &note) == Some(NoteKind::Wiki)).then_some(folder)
 }
 
+/// The `category` of the wiki a note in `from` belongs to (see [`owner`]),
+/// with `read` giving a note's text.
+pub fn owner_category<'t>(
+    profile: &Profile,
+    from: &str,
+    read: impl Fn(&str) -> Option<&'t str>,
+) -> Option<String> {
+    let folder = owner(profile, from)?;
+    let (_, name) = crate::rules::split(&folder);
+    crate::frontmatter::get(read(&format!("{folder}/{name}.md"))?, "category")
+}
+
 /// Plan a capture made while the note `from` is open: in its wiki (see
 /// [`owner`]), else in the inbox.
 pub fn plan_from(
