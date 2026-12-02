@@ -105,8 +105,9 @@ export const core = {
     at: string,
     id: string,
     taken: string[],
+    base?: string,
   ): { bubble: true } | { path: string; content: string } {
-    return JSON.parse(init().planAdd(toml, path, text, at, id, taken)) as
+    return JSON.parse(init().planAdd(toml, path, text, at, id, taken, base)) as
       | { bubble: true }
       | { path: string; content: string };
   },
@@ -138,8 +139,9 @@ export const core = {
     text: string,
     at: string,
     taken: string[],
+    base?: string,
   ): { path: string; content: string } {
-    return JSON.parse(init().planCapture(toml, task, text, at, taken)) as {
+    return JSON.parse(init().planCapture(toml, task, text, at, taken, base)) as {
       path: string;
       content: string;
     };
@@ -169,9 +171,10 @@ export const core = {
     at: string,
     files: string[],
     taken: string[],
+    base?: string,
   ): TaskFromNote {
     return JSON.parse(
-      init().taskFromNote(toml, sourcePath, source, lines[0], lines[1], at, files, taken),
+      init().taskFromNote(toml, sourcePath, source, lines[0], lines[1], at, files, taken, base),
     ) as TaskFromNote;
   },
   planMove(toml: string, note: string, to: string, paths: string[]): { from: string; to: string } {

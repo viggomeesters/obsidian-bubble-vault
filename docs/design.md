@@ -106,6 +106,12 @@ adopt_bubble = false              # adopting adds a bubble to the topic note
 # """
 # event_prompt = "Event: {note}\nWiki: {wiki}\n\nProcess this note … Set `processed: {today}`.\n"
 
+[templates]                       # the shape of new notes; the checks require it
+activity_contract = "provenance-v1"
+event_cssclasses = ["vault-navigation", "vault-dashboard", "vault-event", "vault-event-v1-1", "vault-event-compact"]
+note_category = "source"          # category of a new note event
+task_category = "task"            # category of a new task
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
@@ -152,6 +158,7 @@ Task details, as built in M4:
 - A note is a task when its frontmatter has `type: task`. The status is stored as the state's label (`"🟠 in progress"`); a label or an id is recognised when reading.
 - Every status change adds a bubble `Status: 🔴 to-do → 🟠 in progress`, with the reason below it when one is given. A note without a status can get one; its bubble has no arrow. Choosing the status, plan date or deadline the task already has reconfirms it: a bubble `Status stays 🟠 in progress` or `Plan stays 2026-12-05` with the optional reason, and only an existing `updated` field changes. The CLI reconfirms the status this way; its `task plan` and `task deadline` leave a same date as it is.
 - Plan, Today and Deadline write `tasks.plan_field` (default `work_date`) and `tasks.deadline_field` (default `due`) as `YYYY-MM-DD`, or remove the field. They only work on a task. Only that one frontmatter line changes.
+- Every new event (Quick Note, Quick Task, Add on a wiki, Task from Note) comes from one template in the core: frontmatter `type`, `category`, `created`, `event_date`, `captured`, `source`, `cssclasses` and `activity_contract` from `[templates]`, the title, the Back and Finder buttons, then the Activity section. A new event passes every check.
 - Task from Note takes the selected lines (in the CLI `--lines a-b`, counted from 1). List markers, checkboxes and quote marks are dropped from the text. The new task package lands next to the source: beside its package folder for an event package, in the same folder otherwise. Its first bubble holds the text and `From [[source]]`; the source gets a bubble `Task created: [[task]]`. Links use the shortest unique form.
 - AI prompt builds a ready-made instruction from `[ai] wiki_prompt` or `event_prompt` and copies it; nothing runs an agent, calls a network or starts a process. On a wiki it lists the unprocessed events (no `processed` value) whose nearest wiki is this one, as absolute paths with their links; on an event it covers that event and the nearest wiki above it. Placeholders: `{note}`, `{wiki}`, `{events}`, `{today}`; other `{name}`s are refused when the profile loads. With nothing unprocessed, or an event without a wiki above it, no prompt is built and a notice says why. The toast reads "Prompt copied (n events)" ("Prompt gekopieerd (n events)" with `locale = "nl"`).
 - Stage task (needs `[layers] raw`) puts a file in a new raw package `<topic>/<raw>/<slug>/<slug>.md`. The folder note gets `id` (the next free one from `tasks.id_pattern`, counted over every note in the vault, ignored folders included), `type: task`, the status of `capture.task_state`, `source` (the file's vault path, its absolute path when it came from outside, or `--source`) and `created`. A file in the vault is moved and its links are updated; a text file from outside is copied byte for byte (other files from outside are refused). A note keeps its text as `<slug>-original.md`. The write set is checked like `bvault apply` before anything is written. `id` and `source` are never rewritten, so a moved package keeps both and `resolve` finds it, also after `bvault move <folder> <target>` (`move_note::plan_folder_move`).
@@ -198,6 +205,8 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `folder-out-of-place` | a folder directly in the contacts root that is not `people` or `companies` | move it to its contact group (from `contact_kind`) or to the dossiers |
 | `bubble-malformed` | a bubble without footer or day header, an invalid or out-of-order day, callouts without a blank line between them | insert the missing blank lines; report the rest |
 | `link-style` | aliased or path-qualified wikilinks where the profile wants bare `[[slug]]` | rewrite the link |
+| `event-frontmatter` | an event without `type`, `category`, `created`, `event_date` (tasks too), `activity_contract` or one of `templates.event_cssclasses` | add what is missing from the template and the date in the name; other fields and classes stay |
+| `event-source` | an event without `source` | report only |
 | `internal-link-in-locations` | a wikilink inside a `[!navigation|locations]` block | move it into the note as a bare link under Relations |
 | `loose-activity-text` | text in the Activity section outside a bubble | wrap it into bubbles, as Note to Bubbles does |
 | `project-meta-format` | a `[!info|project-meta]` bar with bullets or more than one line | put the fields on one line, separated by ` · ` |

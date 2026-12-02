@@ -83,6 +83,12 @@ adopt_bubble = false              # adopting adds a bubble to the topic note
 # """
 # event_prompt = "Event: {note}\nWiki: {wiki}\n\nProcess this note … Set `processed: {today}`.\n"
 
+[templates]                       # the shape of new notes; the checks require it
+activity_contract = "provenance-v1"
+event_cssclasses = ["vault-navigation", "vault-dashboard", "vault-event", "vault-event-v1-1", "vault-event-compact"]
+note_category = "source"          # category of a new note event
+task_category = "task"            # category of a new task
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"

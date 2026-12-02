@@ -26,6 +26,7 @@ import {
 	findings,
 	fixNote,
 	prompt,
+	vaultBase,
 } from "./checker.ts";
 import { type AddTarget, type Finding, type NoteKind, core, type ProfileInfo } from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
@@ -349,6 +350,7 @@ export default class BubbleVaultPlugin extends Plugin {
 				stamp(new Date()),
 				crypto.randomUUID(),
 				taken,
+				vaultBase(this.app),
 			);
 			if ("bubble" in plan) {
 				await this.addBubble(text, file.path);
@@ -453,6 +455,7 @@ export default class BubbleVaultPlugin extends Plugin {
 				body,
 				stamp(new Date()),
 				this.inboxFolders(profile),
+				vaultBase(this.app),
 			);
 			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
 			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
@@ -566,6 +569,7 @@ export default class BubbleVaultPlugin extends Plugin {
 				stamp(new Date()),
 				this.app.vault.getFiles().map((f) => f.path),
 				paths,
+				vaultBase(this.app),
 			);
 			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
 			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {

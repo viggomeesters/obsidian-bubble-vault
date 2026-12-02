@@ -77,12 +77,16 @@ async function snapshot(app: App, scope: Scope): Promise<Snapshot> {
 			}
 		}
 	}
-	const adapter = app.vault.adapter;
-	const base =
-		adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined;
+	const base = vaultBase(app);
 	const now = stamp(new Date());
 	const snippets = await enabledSnippets(app);
 	return { entries, notes, today: now.slice(0, 10), now, base, snippets };
+}
+
+/** The vault's folder on disk, for Finder buttons; undefined on mobile. */
+export function vaultBase(app: App): string | undefined {
+	const adapter = app.vault.adapter;
+	return adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined;
 }
 
 /** The CSS snippets turned on under Appearance, by vault path. */

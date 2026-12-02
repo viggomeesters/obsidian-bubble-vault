@@ -3,9 +3,9 @@
 
 use crate::activity::{ActivityError, Bubble, Speaker, add_bubble};
 use crate::date::DateTime;
-use crate::frontmatter::yaml_string;
 use crate::profile::Profile;
 use crate::slug::slugify;
+use crate::template;
 use crate::writeset::Change;
 
 /// Longest title taken from the first line, in characters.
@@ -36,6 +36,8 @@ pub struct Capture<'a> {
     pub text: &'a str,
     pub at: DateTime,
     pub author: &'a str,
+    /// The vault's folder on disk, for the Finder button; `None` when unknown.
+    pub base: Option<&'a str>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -148,24 +150,24 @@ pub fn plan_in(
         .find(|name| !taken(&folder(name)))
         .ok_or_else(|| CaptureError::NoFreeName(base.clone()))?;
 
-    let mut header = format!(
-        "---\ntype: {}\ncreated: {}\nevent_date: {}\ncaptured: \"{}T{}\"\nsource: {}\n",
-        capture.kind.as_str(),
-        capture.at.date,
-        capture.at.date,
-        capture.at.date,
-        capture.at.time,
-        yaml_string(source),
-    );
-    if let Some((field, label)) = status {
-        header.push_str(&format!("{field}: {}\n", yaml_string(label)));
-    }
     let heading = if title.is_empty() {
         capture.kind.as_str()
     } else {
         &title
     };
-    header.push_str(&format!("---\n\n# {heading}\n"));
+    let header = template::event(
+        profile,
+        &template::Event {
+            kind: capture.kind.as_str(),
+            title: heading,
+            folder: &folder(&name),
+            at: capture.at,
+            source,
+            status,
+            extra: &[],
+            base: capture.base,
+        },
+    );
 
     let bubble = Bubble {
         at: capture.at,
@@ -223,6 +225,7 @@ mod tests {
             text,
             at: at(),
             author: "Alex",
+            base: None,
         }
     }
 
@@ -235,22 +238,31 @@ mod tests {
 
     #[test]
     fn quick_note_is_an_inbox_package_with_one_bubble() {
-        let (path, content) = create(
-            plan(
-                &Profile::default(),
-                &capture(Kind::Note, "Call supplier\nDelivery moves to Friday."),
-                |_| false,
-            )
-            .unwrap(),
-        );
+        let mut c = capture(Kind::Note, "Call supplier\nDelivery moves to Friday.");
+        c.base = Some("/vault");
+        let (path, content) = create(plan(&Profile::default(), &c, |_| false).unwrap());
         assert_eq!(
             path,
             "inbox/20261202-call-supplier/20261202-call-supplier.md"
         );
         assert_eq!(
             content,
-            "---\ntype: note\ncreated: 2026-12-02\nevent_date: 2026-12-02\ncaptured: \"2026-12-02T14:05\"\nsource: \"Quick Note\"\n---\n\n# Call supplier\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> Call supplier\n> Delivery moves to Friday.\n>\n> *14:05 · Alex · Quick Note*\n"
+            "---\ntype: note\ncategory: \"source\"\ncreated: 2026-12-02\nevent_date: 2026-12-02\ncaptured: \"2026-12-02T14:05\"\nsource: \"Quick Note\"\ncssclasses: [vault-navigation, vault-dashboard, vault-event, vault-event-v1-1, vault-event-compact]\nactivity_contract: \"provenance-v1\"\n---\n\n# Call supplier\n\n> [!navigation|shortcuts]\n> - [[inbox/inbox|Back]]\n> - [Finder](file:///vault/inbox/20261202-call-supplier)\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> Call supplier\n> Delivery moves to Friday.\n>\n> *14:05 · Alex · Quick Note*\n"
         );
+    }
+
+    #[test]
+    fn new_events_pass_every_check() {
+        for kind in [Kind::Note, Kind::Task] {
+            for base in [None, Some("/vault")] {
+                let profile = Profile::default();
+                let mut c = capture(kind, "Call supplier");
+                c.base = base;
+                let (path, content) = create(plan(&profile, &c, |_| false).unwrap());
+                let found = crate::rules::findings_for(&profile, &[(&path, &content)], base);
+                assert!(found.is_empty(), "{kind:?} {base:?}: {found:#?}\n{content}");
+            }
+        }
     }
 
     #[test]

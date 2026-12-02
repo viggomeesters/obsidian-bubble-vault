@@ -129,6 +129,7 @@ pub fn plan_capture(
     text: &str,
     at_text: &str,
     taken: Vec<String>,
+    base: Option<String>,
 ) -> Result<String, JsError> {
     let p = profile(toml)?;
     let change = capture::plan(
@@ -138,6 +139,7 @@ pub fn plan_capture(
             text,
             at: at(at_text)?,
             author: &p.author,
+            base: base.as_deref(),
         },
         |path| taken.iter().any(|t| t == path),
     )
@@ -223,6 +225,7 @@ pub fn task_from_note(
     at_text: &str,
     files: Vec<String>,
     taken: Vec<String>,
+    base: Option<String>,
 ) -> Result<String, JsError> {
     let p = profile(toml)?;
     let files: Vec<&str> = files.iter().map(String::as_str).collect();
@@ -237,6 +240,7 @@ pub fn task_from_note(
             at: at(at_text)?,
             author: &p.author,
             files: &files,
+            base: base.as_deref(),
         },
         |path| taken.iter().any(|t| t.eq_ignore_ascii_case(path)),
     )
@@ -305,10 +309,11 @@ pub fn plan_add(
     at_text: &str,
     id: &str,
     taken: Vec<String>,
+    base: Option<String>,
 ) -> Result<String, JsError> {
     use bubble_vault_core::add::{self, Plan};
     let p = profile(toml)?;
-    let plan = add::plan(&p, path, text, at(at_text)?, id, |f| {
+    let plan = add::plan(&p, path, text, at(at_text)?, id, base.as_deref(), |f| {
         taken.iter().any(|t| t == f)
     })
     .map_err(js)?;

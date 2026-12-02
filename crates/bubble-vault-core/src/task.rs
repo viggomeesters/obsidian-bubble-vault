@@ -342,6 +342,8 @@ pub struct FromNote<'a> {
     pub author: &'a str,
     /// Every file path in the vault, for the shortest unique link.
     pub files: &'a [&'a str],
+    /// The vault's folder on disk, for the Finder button.
+    pub base: Option<&'a str>,
 }
 
 /// Plan a new task package from selected lines, linked both ways: the task
@@ -359,6 +361,7 @@ pub fn from_note(
         text: &text,
         at: input.at,
         author: input.author,
+        base: input.base,
     };
     let parent = task_parent(input.source_path);
     let create = capture::plan_in(profile, &capture, &parent, FROM_NOTE_SOURCE, taken)
@@ -583,6 +586,7 @@ mod tests {
                 to: 2,
                 at: at(),
                 author: "Alex",
+                base: None,
                 files: &files,
             },
             |_| false,

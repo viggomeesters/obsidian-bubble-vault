@@ -49,14 +49,16 @@ pub fn target(profile: &Profile, path: &str) -> Option<&'static str> {
 }
 
 /// Plan Add for the note at `path`. `text` is the new title (or the first
-/// bubble of an event), `id` fills `{id}` in a wiki template, and `taken`
-/// says whether a vault-relative folder already exists.
+/// bubble of an event), `id` fills `{id}` in a wiki template, `base` is the
+/// vault's folder on disk (for Finder buttons) and `taken` says whether a
+/// vault-relative folder already exists.
 pub fn plan(
     profile: &Profile,
     path: &str,
     text: &str,
     at: DateTime,
     id: &str,
+    base: Option<&str>,
     taken: impl Fn(&str) -> bool,
 ) -> Result<Plan, AddError> {
     let here = folder(path);
@@ -72,6 +74,7 @@ pub fn plan(
                 text,
                 at,
                 author: &profile.author,
+                base,
             };
             capture::plan_in(
                 profile,
@@ -167,8 +170,18 @@ mod tests {
     #[test]
     fn navigation_page_gets_a_new_wiki() {
         let p = Profile::default();
-        let (path, content) =
-            created(plan(&p, "dossiers/dossiers.md", "Garden", at(), "x1", |_| false).unwrap());
+        let (path, content) = created(
+            plan(
+                &p,
+                "dossiers/dossiers.md",
+                "Garden",
+                at(),
+                "x1",
+                None,
+                |_| false,
+            )
+            .unwrap(),
+        );
         assert_eq!(path, "dossiers/garden/garden.md");
         assert_eq!(content, "---\ntype: reference\n---\n\n# Garden\n");
     }
@@ -186,6 +199,7 @@ mod tests {
                 "Ada Lane",
                 at(),
                 "c-7",
+                None,
                 |_| false,
             )
             .unwrap(),
@@ -204,9 +218,15 @@ mod tests {
         )
         .unwrap();
         let (_, content) = created(
-            plan(&p, "dossiers/dossiers.md", "Plan {date}", at(), "x", |_| {
-                false
-            })
+            plan(
+                &p,
+                "dossiers/dossiers.md",
+                "Plan {date}",
+                at(),
+                "x",
+                None,
+                |_| false,
+            )
             .unwrap(),
         );
         assert!(
@@ -219,7 +239,7 @@ mod tests {
     fn taken_wiki_name_gets_a_suffix() {
         let p = Profile::default();
         let (path, _) = created(
-            plan(&p, "dossiers/dossiers.md", "Garden", at(), "", |f| {
+            plan(&p, "dossiers/dossiers.md", "Garden", at(), "", None, |f| {
                 f == "dossiers/garden"
             })
             .unwrap(),
@@ -237,6 +257,7 @@ mod tests {
                 "Cut hedge",
                 at(),
                 "",
+                Some("/v"),
                 |_| false,
             )
             .unwrap(),
@@ -246,6 +267,13 @@ mod tests {
             "dossiers/garden/20261202-cut-hedge/20261202-cut-hedge.md"
         );
         assert!(content.contains("# Cut hedge"));
+        assert!(
+            content.contains("> - [[dossiers/garden/garden|Back]]\n> - [Finder](file:///v/dossiers/garden/20261202-cut-hedge)\n"),
+            "{content}"
+        );
+        assert!(content.contains("event_date: 2026-12-02\n"), "{content}");
+        let found = crate::rules::findings_for(&p, &[(&path, &content)], Some("/v"));
+        assert!(found.is_empty(), "{found:#?}");
     }
 
     #[test]
@@ -259,6 +287,7 @@ mod tests {
                 "x",
                 at(),
                 "",
+                None,
                 |_| false
             ),
             Ok(Plan::Bubble)

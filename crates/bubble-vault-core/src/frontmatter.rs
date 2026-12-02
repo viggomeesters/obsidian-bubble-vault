@@ -168,6 +168,36 @@ pub fn set(note: &str, key: &str, value: Option<&str>) -> Result<String, Frontma
     Ok(out)
 }
 
+/// The items of a list key: a flow list `[a, b]`, a block list of `- a`
+/// lines, or one plain value. `None` when the key is missing. Quotes are
+/// removed; empty items are dropped.
+pub fn list(note: &str, key: &str) -> Option<Vec<String>> {
+    let lines = lines(note);
+    let close = closing(&lines).ok()??;
+    let (index, more) = find(&lines, close, key)?;
+    let raw = bare(lines[index].1)[key.len() + 1..].trim();
+    let mut items: Vec<String> = Vec::new();
+    if let Some(inner) = raw.strip_prefix('[') {
+        let inner = inner.rsplit_once(']').map_or(inner, |(i, _)| i);
+        items.extend(inner.split(',').map(|i| unquote(i.trim())));
+    } else if !raw.is_empty() {
+        items.push(unquote(raw));
+    }
+    for (_, line) in &lines[index + 1..index + 1 + more] {
+        if let Some(item) = bare(line).trim_start().strip_prefix('-') {
+            items.push(unquote(item.trim()));
+        }
+    }
+    items.retain(|i| !i.is_empty());
+    Some(items)
+}
+
+/// A flow list `[a, b]` of plain items.
+pub fn flow_list<S: AsRef<str>>(items: &[S]) -> String {
+    let items: Vec<&str> = items.iter().map(AsRef::as_ref).collect();
+    format!("[{}]", items.join(", "))
+}
+
 /// A double-quoted YAML scalar on one line.
 pub fn yaml_string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
@@ -239,6 +269,17 @@ mod tests {
             "---\nstatus: x\n---\n# T\n"
         );
         assert_eq!(set("# T\n", "status", None).unwrap(), "# T\n");
+    }
+
+    #[test]
+    fn reads_flow_block_and_plain_lists() {
+        let note = "---\na: [x, \"y\", ]\nb:\n  - p\n  - 'q'\nc: one\nd:\n---\n";
+        assert_eq!(list(note, "a").unwrap(), ["x", "y"]);
+        assert_eq!(list(note, "b").unwrap(), ["p", "q"]);
+        assert_eq!(list(note, "c").unwrap(), ["one"]);
+        assert_eq!(list(note, "d").unwrap(), Vec::<String>::new());
+        assert_eq!(list(note, "e"), None);
+        assert_eq!(flow_list(&["x", "y"]), "[x, y]");
     }
 
     #[test]

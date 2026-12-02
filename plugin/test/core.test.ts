@@ -36,10 +36,12 @@ test("note to bubbles, whole note and selection", () => {
 
 test("plan capture avoids taken folders", () => {
   const plan = JSON.parse(
-    wasm.planCapture("", true, "Call the bank", "2026-12-02T14:05", ["inbox/20261202-call-the-bank"]),
+    wasm.planCapture("", true, "Call the bank", "2026-12-02T14:05", ["inbox/20261202-call-the-bank"], "/v"),
   );
   assert.equal(plan.path, "inbox/20261202-call-the-bank-2/20261202-call-the-bank-2.md");
   assert.match(plan.content, /status: "🔴 to-do"/);
+  assert.match(plan.content, /cssclasses: \[vault-navigation, .*vault-event-compact\]\n/);
+  assert.match(plan.content, /> - \[Finder\]\(file:\/\/\/v\/inbox\/20261202-call-the-bank-2\)\n/);
 });
 
 test("check finds rule violations with planned fixes", () => {

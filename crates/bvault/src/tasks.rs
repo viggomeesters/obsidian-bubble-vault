@@ -166,6 +166,7 @@ pub(crate) fn from_note(flags: &Flags) -> Result<(), String> {
             at: at(flags)?,
             author: &author,
             files: &files,
+            base: root.to_str(),
         },
         |path| fs::symlink_metadata(root.join(path)).is_ok(),
     )

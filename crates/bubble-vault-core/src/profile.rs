@@ -29,6 +29,7 @@ pub struct Profile {
     pub layout: Layout,
     pub layers: Layers,
     pub ai: Ai,
+    pub templates: Templates,
     pub rules: BTreeMap<String, RuleMode>,
 }
 
@@ -211,6 +212,40 @@ impl Default for Ai {
     }
 }
 
+/// The shape of the notes Bubble Vault creates, and the fields the checks
+/// require of existing ones.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Templates {
+    /// `activity_contract` of every event.
+    pub activity_contract: String,
+    /// The classes every event has in `cssclasses`.
+    pub event_cssclasses: Vec<String>,
+    /// `category` of a new note event.
+    pub note_category: String,
+    /// `category` of a new task.
+    pub task_category: String,
+}
+
+impl Default for Templates {
+    fn default() -> Self {
+        Self {
+            activity_contract: "provenance-v1".into(),
+            event_cssclasses: [
+                "vault-navigation",
+                "vault-dashboard",
+                "vault-event",
+                "vault-event-v1-1",
+                "vault-event-compact",
+            ]
+            .map(String::from)
+            .to_vec(),
+            note_category: "source".into(),
+            task_category: "task".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RuleMode {
@@ -374,6 +409,7 @@ impl Default for Profile {
             layout: Layout::default(),
             layers: Layers::default(),
             ai: Ai::default(),
+            templates: Templates::default(),
             rules: BTreeMap::new(),
         }
     }

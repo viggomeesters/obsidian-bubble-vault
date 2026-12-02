@@ -402,13 +402,14 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
         Some(value) => DateTime::parse(value).map_err(|e| e.to_string())?,
         None => now()?,
     };
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let request = Capture {
         kind,
         text: &text,
         at,
         author: flags.get("author").unwrap_or(&profile.author),
+        base: root.to_str(),
     };
-    let root = vault.canonicalize().map_err(|e| e.to_string())?;
     // A second capture can take the same name between planning and
     // creating (a hotkey fired twice); plan again with the next suffix.
     for _ in 0..5 {
