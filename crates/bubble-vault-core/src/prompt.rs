@@ -113,12 +113,17 @@ pub fn is_processed(text: &str) -> bool {
     frontmatter::get(text, "processed").is_some_and(|v| !v.trim().is_empty())
 }
 
-/// The nearest wiki above the folder note `note`, not counting itself.
-fn wiki_above(profile: &Profile, note: &str) -> Option<String> {
+/// The nearest wiki above the folder note `note`, not counting itself. A
+/// folder without its folder note is passed over.
+fn wiki_above(profile: &Profile, snapshot: &Snapshot, note: &str) -> Option<String> {
     let mut folder = split(split(note).0).0;
     while !folder.is_empty() {
         let candidate = join(folder, &format!("{}.md", split(folder).1));
-        if note_kind(profile, &candidate) == Some(NoteKind::Wiki) {
+        let exists = snapshot
+            .entries
+            .iter()
+            .any(|e| e.kind == EntryKind::File && e.path == candidate);
+        if exists && note_kind(profile, &candidate) == Some(NoteKind::Wiki) {
             return Some(candidate);
         }
         folder = split(folder).0;
@@ -143,7 +148,7 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
                 .map(|e| e.path.as_str())
                 .filter(|p| {
                     note_kind(profile, p) == Some(NoteKind::Event)
-                        && wiki_above(profile, p).as_deref() == Some(note)
+                        && wiki_above(profile, snapshot, p).as_deref() == Some(note)
                         && unprocessed(p)
                 })
                 .map(str::to_string)
@@ -152,7 +157,8 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
             (note.to_string(), events, &profile.ai.wiki_prompt)
         }
         Some(NoteKind::Event) => {
-            let wiki = wiki_above(profile, note).ok_or_else(|| PromptError::NoWiki(note.into()))?;
+            let wiki = wiki_above(profile, snapshot, note)
+                .ok_or_else(|| PromptError::NoWiki(note.into()))?;
             let events = if unprocessed(note) {
                 vec![note.to_string()]
             } else {
@@ -300,6 +306,30 @@ mod tests {
         assert_eq!(
             build(&p, &s, SUB),
             Err(PromptError::NothingToProcess(SUB.into()))
+        );
+    }
+
+    #[test]
+    fn a_folder_without_its_note_is_passed_over() {
+        let deep = "dossiers/house/loose/20261204-x/20261204-x.md";
+        let s = snap(&[(deep, "# X\n")]);
+        let p = Profile::default();
+        assert_eq!(build(&p, &s, deep).unwrap().wiki, WIKI);
+        assert_eq!(build(&p, &s, WIKI).unwrap().events, [deep]);
+    }
+
+    #[test]
+    fn raw_packages_are_not_events() {
+        let p = Profile::from_toml("[layers]\nraw = \"raw\"\n").unwrap();
+        let raw = "dossiers/house/raw/20261201-mail/20261201-mail.md";
+        let s = snap(&[(raw, "# Mail\n")]);
+        assert_eq!(
+            build(&p, &s, raw),
+            Err(PromptError::NotWikiOrEvent(raw.into()))
+        );
+        assert_eq!(
+            build(&p, &s, WIKI),
+            Err(PromptError::NothingToProcess(WIKI.into()))
         );
     }
 

@@ -318,7 +318,13 @@ pub fn plan(
         .chain([path.as_str()])
         .collect();
     let date = request.at.date;
-    let mut fields = vec![format!("id: {id}")];
+    // An id of digits only is quoted, so YAML keeps it a string.
+    let numeric = id.chars().all(|c| c.is_ascii_digit() || c == '.');
+    let mut fields = vec![if numeric {
+        format!("id: {}", yaml_string(&id))
+    } else {
+        format!("id: {id}")
+    }];
     match request.purpose {
         Purpose::Task => {
             let state = &profile.capture.task_state;

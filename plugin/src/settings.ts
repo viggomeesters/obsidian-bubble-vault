@@ -367,7 +367,7 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 		new Setting(el)
 			.setName("Layers")
 			.setDesc(
-				"A raw and a wiki folder per topic. Each source gets its own raw package; wiki notes link to that package. Leave empty for none.",
+				"A raw and a wiki folder per topic. Each source gets its own raw package; wiki notes link to that package. Reset a folder to turn its layer off.",
 			)
 			.setHeading();
 		text_(el, {

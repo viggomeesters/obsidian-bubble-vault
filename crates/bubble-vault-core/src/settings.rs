@@ -226,7 +226,12 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
             Err(bad(key, "wrong kind of value"))
         }
         (kind, Setting::Text(text)) => {
-            let text = text.trim();
+            // A prompt keeps its line breaks and indentation as typed.
+            let text = if matches!(kind, Kind::Prompt) {
+                text.as_str()
+            } else {
+                text.trim()
+            };
             match kind {
                 Kind::Name if text.is_empty() => Err(bad(key, "this cannot be empty")),
                 Kind::Name if text.contains(['\n', '\r']) => Err(bad(key, "use one line")),
@@ -537,6 +542,10 @@ mod tests {
             err("ai.event_prompt", text("Do {it}")),
             SettingError::BadValue { .. }
         ));
+        // A prompt is stored as typed, trailing line break included.
+        let kept = set("", "ai.event_prompt", text("  Do {note}\n")).unwrap();
+        let p = Profile::from_toml(&kept).unwrap();
+        assert_eq!(p.ai.event_prompt, "  Do {note}\n");
         assert!(matches!(
             err("activity.day_callout", text("Day")),
             SettingError::BadValue { .. }
