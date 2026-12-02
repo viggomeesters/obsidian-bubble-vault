@@ -13,7 +13,8 @@ pub struct Request<'a> {
     /// Source label on each bubble, e.g. "Note to Bubbles".
     pub source: &'a str,
     /// Zero-based, inclusive line range (for a selection). Without it, the
-    /// loose paragraphs between the title and the first `##` section move.
+    /// loose paragraphs between the title and the first `##` section move,
+    /// and those typed inside the Activity section.
     pub lines: Option<(usize, usize)>,
 }
 
@@ -77,19 +78,19 @@ pub fn note_to_bubbles(
     let blocks = blocks(&lines, start, &heading);
 
     let mut taken: Vec<Block> = Vec::new();
+    // Whole note: past the first `##` section, until the Activity heading.
+    let mut skipping = false;
     for block in blocks {
+        // A setext `##` heading ends the Activity section, like `## X` does.
+        if block.activity && block.subsection {
+            break;
+        }
         let wanted = match request.lines {
-            Some((from, to)) => {
-                if block.section_end {
-                    break;
-                }
-                block.inner.start <= to && block.inner.end > from
-            }
+            Some((from, to)) => block.inner.start <= to && block.inner.end > from,
+            None if block.activity => true,
             None => {
-                if block.section_end || block.subsection {
-                    break;
-                }
-                true
+                skipping |= block.subsection;
+                !skipping
             }
         };
         if !wanted || !block.inner.movable {
@@ -167,17 +168,19 @@ fn frontmatter_end(lines: &[&str]) -> usize {
 
 struct Scanned {
     inner: Block,
-    /// The Activity heading: nothing at or after it moves.
-    section_end: bool,
+    /// At or below the Activity heading: loose text there becomes bubbles.
+    activity: bool,
     /// A `##` heading: the end of the loose text below the title.
     subsection: bool,
 }
 
 /// Split the body into blocks separated by blank lines. A fenced code block
-/// is one block, blank lines included.
+/// is one block, blank lines included. Scanning ends at a `#` or `##`
+/// heading after the Activity section.
 fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
-    let mut out = Vec::new();
+    let mut out: Vec<Scanned> = Vec::new();
     let mut index = start;
+    let mut in_activity = false;
     while index < lines.len() {
         let line = lines[index];
         if line.trim().is_empty() {
@@ -186,18 +189,23 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
         }
         let trimmed = line.trim_start();
         if line.trim_end() == activity {
+            in_activity = true;
             out.push(Scanned {
                 inner: block(index, index + 1, false, false),
-                section_end: true,
+                activity: true,
                 subsection: false,
             });
-            break;
+            index += 1;
+            continue;
         }
         let hashes = trimmed.bytes().take_while(|b| *b == b'#').count();
         if hashes > 0 && trimmed.as_bytes().get(hashes).is_none_or(|b| *b == b' ') {
+            if in_activity && hashes <= 2 {
+                break;
+            }
             out.push(Scanned {
                 inner: block(index, index + 1, false, false),
-                section_end: false,
+                activity: in_activity,
                 subsection: hashes == 2,
             });
             index += 1;
@@ -214,7 +222,7 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
             }
             out.push(Scanned {
                 inner: block(index, end, closer == "$$", false),
-                section_end: false,
+                activity: in_activity,
                 subsection: false,
             });
             index = end;
@@ -232,7 +240,7 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
             }
             out.push(Scanned {
                 inner: block(index, end, false, false),
-                section_end: false,
+                activity: in_activity,
                 subsection: false,
             });
             index = end;
@@ -272,7 +280,7 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
                 !fixed && setext.is_none(),
                 is_list_item(trimmed),
             ),
-            section_end: false,
+            activity: in_activity,
             subsection: setext == Some(true),
         });
         index = end;
@@ -376,9 +384,24 @@ mod tests {
                 .starts_with("# N\n\nOne.\n\nTwo.\n\n## Later\n\n## Activity\n")
         );
         assert!(moved.note.contains("> Three.\n"));
-        // A selection inside Activity moves nothing.
+        // Loose text inside Activity becomes a bubble too.
+        let moved = run(note, Some((12, 12))).unwrap();
+        assert_eq!(moved.count, 1);
+        assert!(moved.note.ends_with("## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> old\n>\n> *14:05 · Alex · Note to Bubbles*\n"));
+    }
+
+    #[test]
+    fn loose_text_inside_activity_becomes_bubbles() {
+        let note = "# N\n\nIntro.\n\n## Overzicht\n\nStays.\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> test\n>\n> *14:00 · Alex · Add Bubble*\n\ntest\n123\n- paard";
+        let moved = run(note, None).unwrap();
+        assert_eq!(moved.count, 2);
         assert_eq!(
-            run(note, Some((12, 12))),
+            moved.note,
+            "# N\n\n## Overzicht\n\nStays.\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> test\n>\n> *14:00 · Alex · Add Bubble*\n\n> [!activity-message|human] Alex\n> Intro.\n>\n> *14:05 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> test\n> 123\n> - paard\n>\n> *14:05 · Alex · Note to Bubbles*\n"
+        );
+        // Only bubbles in Activity: nothing to move.
+        assert_eq!(
+            run(&moved.note.replace("Stays.\n\n", ""), None),
             Err(ToBubblesError::NothingToMove)
         );
     }
