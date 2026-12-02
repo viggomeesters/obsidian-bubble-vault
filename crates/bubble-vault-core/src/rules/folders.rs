@@ -8,11 +8,14 @@
 //! - `name-case`: a note or folder name that is not kebab-case.
 //! - `stray-file-in-area-root`: a file directly in the inbox, dossiers or
 //!   contacts folder instead of in a package or subfolder.
+//! - `folder-out-of-place`: a folder directly in the contacts folder that is
+//!   not one of its groups (`people`, `companies`), such as a dossier.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::empty_folder::SYSTEM_FILES;
 use super::{EntryKind, Finding, Snapshot, finding, is_skipped, join, split};
+use crate::frontmatter;
 use crate::profile::{NameCase, Profile};
 use crate::slug::slugify;
 use crate::writeset::{Change, WriteSet};
@@ -22,6 +25,10 @@ pub const EVENT: &str = "event-package-mismatch";
 pub const MISSING: &str = "folder-note-missing";
 pub const NAME_CASE: &str = "name-case";
 pub const STRAY: &str = "stray-file-in-area-root";
+pub const PLACE: &str = "folder-out-of-place";
+
+/// The groups directly under the contacts folder.
+const CONTACT_GROUPS: [&str; 2] = ["people", "companies"];
 
 /// The tree as folders with their direct files and subfolders.
 struct Tree<'a> {
@@ -190,7 +197,64 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         name_case(profile, snapshot, &tree, &mut out);
     }
     stray(profile, snapshot, &tree, &mut out);
+    out_of_place(profile, snapshot, &tree, &mut out);
     out
+}
+
+/// A folder in the contacts root that is not a contact group moves to where
+/// its folder note says it belongs: a person or an organization to its group,
+/// anything else to the dossiers.
+fn out_of_place(profile: &Profile, snapshot: &Snapshot, tree: &Tree<'_>, out: &mut Vec<Finding>) {
+    let contacts = profile.folders.contacts.trim_matches('/');
+    let dossiers = profile.folders.dossiers.trim_matches('/');
+    let inbox = profile.folders.inbox.trim_matches('/');
+    if contacts.is_empty() || is_skipped(contacts, &profile.folders.ignore) {
+        return;
+    }
+    for &folder in &tree.folders {
+        let (parent, name) = split(folder);
+        if parent != contacts
+            || name.starts_with('.')
+            // `contacts/People` is a group in the wrong case: `name-case`.
+            || CONTACT_GROUPS.iter().any(|g| g.eq_ignore_ascii_case(name))
+            || is_skipped(folder, &profile.folders.ignore)
+        {
+            continue;
+        }
+        let kind = [format!("{name}.md"), "README.md".into(), "index.md".into()]
+            .iter()
+            .filter_map(|n| snapshot.notes.get(&join(folder, n)))
+            .find_map(|n| frontmatter::get(n, "contact_kind"));
+        let (target_parent, what) = match kind.as_deref() {
+            Some("person") => (join(contacts, "people"), "a person"),
+            Some("organization") => (join(contacts, "companies"), "an organization"),
+            _ if profile.naming.event_package && dated(name).is_some() => {
+                (inbox.to_string(), "an event package")
+            }
+            _ => (dossiers.to_string(), "a dossier"),
+        };
+        let target = join(&target_parent, name);
+        // Never move a folder into itself, e.g. when the dossiers folder
+        // is configured inside the contacts folder.
+        let inside = |p: &str| p == folder || p.starts_with(&format!("{folder}/"));
+        if inside(dossiers) || inside(inbox) {
+            continue;
+        }
+        let fix = (!target_parent.is_empty() && !tree.has(&target))
+            .then(|| rename(folder.to_string(), target.clone()))
+            .flatten();
+        out.extend(finding(
+            profile,
+            PLACE,
+            folder,
+            None,
+            format!(
+                "{contacts}/ holds only {}; this looks like {what} and belongs in {target_parent}/.",
+                CONTACT_GROUPS.map(|g| format!("{g}/")).join(" and ")
+            ),
+            fix,
+        ));
+    }
 }
 
 fn name_case(profile: &Profile, snapshot: &Snapshot, tree: &Tree<'_>, out: &mut Vec<Finding>) {
@@ -506,6 +570,80 @@ mod tests {
             )]
         );
         assert!(stray[2].fix.is_none());
+    }
+
+    #[test]
+    fn folders_out_of_place_in_contacts_move_by_kind() {
+        let mut s = snap(&[
+            "contacts/",
+            "contacts/people/",
+            "contacts/people/ada/",
+            "contacts/people/ada/ada.md",
+            "contacts/companies/",
+            "contacts/test-dossier/",
+            "contacts/test-dossier/test-dossier.md",
+            "contacts/bob/",
+            "contacts/bob/bob.md",
+            "contacts/acme/",
+            "contacts/acme/acme.md",
+            "contacts/.trash/",
+            "dossiers/",
+            "dossiers/taken/",
+            "dossiers/taken/taken.md",
+            "contacts/taken/",
+            "contacts/taken/taken.md",
+            "contacts/20261201-call/",
+            "contacts/20261201-call/20261201-call.md",
+        ]);
+        s.notes.insert(
+            "contacts/test-dossier/test-dossier.md".into(),
+            "---\ntype: reference\n---\n".into(),
+        );
+        s.notes.insert(
+            "contacts/bob/bob.md".into(),
+            "---\ncontact_kind: person\n---\n".into(),
+        );
+        s.notes.insert(
+            "contacts/acme/acme.md".into(),
+            "---\ncontact_kind: organization\n---\n".into(),
+        );
+        let found = check(&Profile::default(), &s);
+        let mut place: Vec<_> = found.iter().filter(|f| f.rule == PLACE).collect();
+        place.sort_by_key(|f| &f.path);
+        let paths: Vec<_> = place.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "contacts/20261201-call",
+                "contacts/acme",
+                "contacts/bob",
+                "contacts/taken",
+                "contacts/test-dossier"
+            ]
+        );
+        let moved = |i: usize| renames(place[i]).pop().unwrap().1;
+        assert_eq!(moved(0), "inbox/20261201-call");
+        assert_eq!(moved(1), "contacts/companies/acme");
+        assert_eq!(moved(2), "contacts/people/bob");
+        assert!(place[3].fix.is_none(), "dossiers/taken exists");
+        assert_eq!(moved(4), "dossiers/test-dossier");
+        assert!(!place[4].auto);
+    }
+
+    #[test]
+    fn out_of_place_never_moves_a_folder_into_itself() {
+        let mut profile = Profile::default();
+        profile.folders.dossiers = "contacts/dossiers".into();
+        let s = snap(&[
+            "contacts/",
+            "contacts/People/",
+            "contacts/People/People.md",
+            "contacts/dossiers/",
+            "contacts/dossiers/garden/",
+            "contacts/dossiers/garden/garden.md",
+        ]);
+        let found = check(&profile, &s);
+        assert!(found.iter().all(|f| f.rule != PLACE), "{found:?}");
     }
 
     #[test]

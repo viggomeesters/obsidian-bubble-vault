@@ -8,7 +8,7 @@ use crate::frontmatter::is_plain_key;
 use crate::profile::{Locale, NameCase, Profile, RuleMode};
 
 /// Every checker rule, in the order the settings show them.
-pub const RULE_IDS: [&str; 13] = [
+pub const RULE_IDS: [&str; 14] = [
     "empty-folder",
     "folder-note-missing",
     "readme-instead-of-folder-note",
@@ -16,6 +16,7 @@ pub const RULE_IDS: [&str; 13] = [
     "name-case",
     "activity-not-last",
     "stray-file-in-area-root",
+    "folder-out-of-place",
     "bubble-malformed",
     "link-style",
     "shortcuts",
