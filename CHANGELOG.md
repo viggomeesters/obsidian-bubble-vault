@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Input dialogs: Enter saves and Shift+Enter starts a new line (Cmd/Ctrl+Enter still saves; Enter during IME composition does not). Enter confirms "Fix all".
+- Sidebar: the **Fix** button is always clickable. A click checks the note afresh, applies every fix and moves loose text into bubbles, or says "Nothing to fix.". Loose text that Note to Bubbles can move shows as a check and counts in `Fix (n)`; "In order" appears only when that is done too.
+- Sidebar: the checks of the open note fold away under **Details (n)** below the Fix button, one line each, with the Fix per check as an icon on hover. The folded or unfolded state stays between notes.
+- Sidebar layout: Task is one row of four buttons (Status with the status as a chip, Plan and Deadline with their dates, Today); This note, Capture and Check are compact rows. Every action has its own icon (Plan `calendar-clock`, Today `sun`, Deadline `flag`, checks `file-search`, `folder-search`, `scan-search`), icons are neutral and the accent is kept for Fix and the status chip. "In order" is a status line with Fix beside it, tooltips name the command and its hotkey, and the profile line is a footer with the reload button.
+- Checker view: a summary on top with the readable name and count of each rule (a click opens that group), groups folded by default with **Fix all (n)** after a confirmation, compact rows (note name, short folder, message on one line), grouping by rule or by folder and a filter on path or name. "Fixed automatically" is gone; after a fix a notice says how many were fixed.
+- Task status, Plan, Today and Deadline can be set again to the value they already have, with an optional reason: a bubble records "Status stays …" or "Plan stays 2026-12-05", and an existing `updated` field is bumped. Before, the same status was an error.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added

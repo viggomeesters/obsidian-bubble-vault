@@ -7,6 +7,7 @@ import {
 	Modal,
 	Notice,
 	type ObsidianProtocolData,
+	Platform,
 	Plugin,
 	type TAbstractFile,
 	Setting,
@@ -27,6 +28,8 @@ import {
 } from "./checker.ts";
 import { type AddTarget, type Finding, type NoteKind, core, type ProfileInfo } from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
+import { hotkeyLabel, submitOnEnter } from "./keys.ts";
+import { fixState, looseMessage } from "./state.ts";
 import { BubbleVaultSettingTab, PROFILE_PATH } from "./settings.ts";
 
 const VIEW_TYPE = "bubble-vault-actions";
@@ -124,19 +127,19 @@ export default class BubbleVaultPlugin extends Plugin {
 		this.addCommand({
 			id: "task.plan",
 			name: "Task: plan for a day",
-			icon: "calendar",
+			icon: "calendar-clock",
 			callback: () => void this.taskDate("plan"),
 		});
 		this.addCommand({
 			id: "task.today",
 			name: "Task: plan for today",
-			icon: "calendar-check",
+			icon: "sun",
 			callback: () => void this.taskDate("today"),
 		});
 		this.addCommand({
 			id: "task.deadline",
 			name: "Task: set deadline",
-			icon: "calendar-clock",
+			icon: "flag",
 			callback: () => void this.taskDate("deadline"),
 		});
 		this.addCommand({
@@ -154,19 +157,19 @@ export default class BubbleVaultPlugin extends Plugin {
 		this.addCommand({
 			id: "check.note",
 			name: "Check this note",
-			icon: "file-check",
+			icon: "file-search",
 			callback: () => void this.check("note"),
 		});
 		this.addCommand({
 			id: "check.folder",
 			name: "Check this folder",
-			icon: "folder-check",
+			icon: "folder-search",
 			callback: () => void this.check("folder"),
 		});
 		this.addCommand({
 			id: "check.vault",
 			name: "Check vault",
-			icon: "list-checks",
+			icon: "scan-search",
 			callback: () => void this.check("vault"),
 		});
 
@@ -222,7 +225,10 @@ export default class BubbleVaultPlugin extends Plugin {
 
 	// ---- Actions -----------------------------------------------------------
 
-	/** Apply every fix for the active note at once. */
+	/**
+	 * A full round on one note: check it afresh, apply every fix and move
+	 * loose text into bubbles. Always runs, also when the note looks in order.
+	 */
 	async fixNote(path?: string): Promise<void> {
 		const file = path
 			? this.app.vault.getFileByPath(path)
@@ -235,14 +241,28 @@ export default class BubbleVaultPlugin extends Plugin {
 		if (!profile) return;
 		try {
 			const { done, skipped } = await fixNote(this.app, profile.toml, file.path);
+			// On disk, like the fixes before it: an editor may not show them yet.
+			// A fix may have deleted the note (a moved note keeps its TFile).
+			let moved = 0;
+			if (this.app.vault.getFileByPath(file.path)) {
+				await this.app.vault.process(file, (note) => {
+					moved = looseCount(profile.toml, note);
+					if (moved === 0) return note;
+					return core.noteToBubbles(profile.toml, note, stamp(new Date()), SOURCE_TO_BUBBLES, null)
+						.note;
+				});
+			}
+			if (moved > 0)
+				done.push(`Moved ${moved} ${moved === 1 ? "paragraph" : "paragraphs"} into bubbles`);
 			const lines = [
 				done.length === 0 ? "Nothing to fix." : `Fixed ${done.length}:`,
 				...done.map((d) => `• ${d}`),
 				...skipped.map((s) => `Skipped: ${s}`),
 			];
-			new Notice(lines.join("\n"), skipped.length > 0 ? 10000 : 4000);
+			// A skipped fix stays on screen with its reason until clicked away.
+			new Notice(lines.join("\n"), skipped.length > 0 ? 0 : 4000);
 		} catch (error) {
-			fail(error);
+			fail(error, 0);
 		}
 	}
 
@@ -343,12 +363,16 @@ export default class BubbleVaultPlugin extends Plugin {
 		);
 	}
 
-	async noteToBubbles(path?: string): Promise<void> {
+	/**
+	 * Move loose paragraphs, or the selected ones, into bubbles. `whole`
+	 * ignores the selection.
+	 */
+	async noteToBubbles(path?: string, whole = false): Promise<boolean> {
 		const target = this.target(path);
-		if (!target) return;
+		if (!target) return false;
 		const profile = await this.profile();
-		if (!profile) return;
-		const lines = target.editor
+		if (!profile) return false;
+		const lines = target.editor && !whole
 			? selectedLines(
 					target.editor.getCursor("from"),
 					target.editor.getCursor("to"),
@@ -370,6 +394,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			new Notice(
 				`Moved ${count} ${count === 1 ? "paragraph" : "paragraphs"} into bubbles.`,
 			);
+		return done;
 	}
 
 	async capture(task: boolean, text?: string): Promise<void> {
@@ -433,34 +458,48 @@ export default class BubbleVaultPlugin extends Plugin {
 
 	/**
 	 * Set or clear the plan date or deadline. `date` "" clears; undefined asks.
-	 * `today` plans the task for today.
+	 * `today` plans the task for today. Choosing the date the task already has
+	 * reconfirms it, with an optional reason.
 	 */
-	async taskDate(which: DateAction, date?: string, path?: string): Promise<void> {
+	async taskDate(
+		which: DateAction,
+		date?: string,
+		path?: string,
+		reason?: string,
+	): Promise<void> {
 		const target = this.target(path);
 		if (!target) return;
 		const profile = await this.profile();
 		if (!profile) return;
 		const field = which === "deadline" ? "deadline" : "plan";
+		const note = target.editor
+			? target.editor.getValue()
+			: await this.app.vault.read(target.file);
+		let current: string | null = null;
+		try {
+			const info = core.taskInfo(profile.toml, note);
+			current = field === "plan" ? info.plan : info.deadline;
+		} catch (error) {
+			fail(error);
+			return;
+		}
 		let value = which === "today" ? stamp(new Date()).slice(0, 10) : date;
 		if (value === undefined) {
-			const note = target.editor
-				? target.editor.getValue()
-				: await this.app.vault.read(target.file);
-			let current: string | null = null;
-			try {
-				const info = core.taskInfo(profile.toml, note);
-				current = field === "plan" ? info.plan : info.deadline;
-			} catch (error) {
-				fail(error);
-				return;
-			}
 			const asked = await askDate(this.app, DATE_LABEL[which], current);
 			if (asked === null) return;
 			value = asked;
 		}
+		let why = reason ?? "";
+		// The core reads values without quotes; trim, and drop any quotes left.
+		const same = current?.trim().replace(/^(['"])(.*)\1$/, "$2") ?? null;
+		if (value !== "" && value === same && reason === undefined) {
+			const asked = await askText(this.app, "Reason", "Why? (optional)", true);
+			if (asked === null) return;
+			why = asked;
+		}
 		const chosen = value;
-		await this.rewrite(target, (note) =>
-			core.taskDate(profile.toml, note, field, chosen),
+		await this.rewrite(target, (text) =>
+			core.taskDate(profile.toml, text, field, chosen, why.trim(), stamp(new Date())),
 		);
 	}
 
@@ -551,7 +590,8 @@ export default class BubbleVaultPlugin extends Plugin {
 			case "bubble.add":
 				return this.addBubble(text, file);
 			case "note.to-bubbles":
-				return this.noteToBubbles(file);
+				await this.noteToBubbles(file);
+				return;
 			case "capture.note":
 				return this.capture(false, text);
 			case "capture.task":
@@ -564,9 +604,10 @@ export default class BubbleVaultPlugin extends Plugin {
 					params.do === "task.plan" ? "plan" : "deadline",
 					params.clear === "1" ? "" : params.date || undefined,
 					file,
+					params.reason,
 				);
 			case "task.today":
-				return this.taskDate("today", undefined, file);
+				return this.taskDate("today", undefined, file, params.reason);
 			case "task.from-selection":
 				return this.taskFromSelection(file);
 			case "note.move":
@@ -682,10 +723,18 @@ export default class BubbleVaultPlugin extends Plugin {
 	}
 }
 
-function fail(error: unknown): void {
+function fail(error: unknown, duration = 8000): void {
 	const message = error instanceof Error ? error.message : String(error);
-	new Notice(`Bubble Vault: ${message}`, 8000);
+	new Notice(`Bubble Vault: ${message}`, duration);
 	console.error("Bubble Vault", error);
+}
+
+/**
+ * How many loose paragraphs Note to Bubbles would move; 0 when none. Throws
+ * when Note to Bubbles cannot run on the note, so that is not "in order".
+ */
+function looseCount(toml: string, note: string): number {
+	return core.looseCount(toml, note, stamp(new Date()), SOURCE_TO_BUBBLES);
 }
 
 // ---- Sidebar -------------------------------------------------------------
@@ -723,6 +772,8 @@ class ActionsView extends ItemView {
 
 	private generation = 0;
 	private moreOpen = false;
+	/** Kept between notes: whether the check details are unfolded. */
+	private checksOpen = false;
 
 	async render(): Promise<void> {
 		// Load first, then draw in one go: an older render that finishes late
@@ -741,6 +792,7 @@ class ActionsView extends ItemView {
 		let kind: NoteKind | null = null;
 		let adds: AddTarget | null = null;
 		let checks: Finding[] = [];
+		let loose = 0;
 		if (profile && file?.extension === "md") {
 			try {
 				kind = core.noteKind(profile.toml, file.path);
@@ -752,6 +804,25 @@ class ActionsView extends ItemView {
 			} catch (error) {
 				console.error("Bubble Vault", error);
 			}
+			// Note to Bubbles that cannot run shows as a check without a fix,
+			// so the note is not "In order" and the reason is visible.
+			try {
+				loose = looseCount(profile.toml, await this.app.vault.cachedRead(file));
+			} catch (error) {
+				console.error("Bubble Vault", error);
+				checks = [
+					{
+						id: "note-to-bubbles",
+						rule: "note-to-bubbles",
+						path: file.path,
+						line: null,
+						message: `Note to Bubbles: ${error instanceof Error ? error.message : String(error)}`,
+						auto: false,
+						fix: null,
+					},
+					...checks,
+				];
+			}
 		}
 		if (generation !== this.generation) return;
 
@@ -759,24 +830,39 @@ class ActionsView extends ItemView {
 		root.empty();
 		root.addClass("bv-sidebar");
 
+		// A button with an icon and a label. The tooltip names the command
+		// and its hotkey, when it has one.
+		const button = (
+			parent: HTMLElement,
+			cls: string,
+			icon: string,
+			label: string,
+			command: string,
+			run: () => void,
+		) => {
+			const el = parent.createEl("button", {
+				cls,
+				attr: { "aria-label": this.tooltip(command) },
+			});
+			setIcon(el.createSpan({ cls: "bv-action-icon" }), icon);
+			el.createSpan({ cls: "bv-action-label", text: label });
+			el.addEventListener("click", run);
+			return el;
+		};
+		// Secondary actions: compact icon-and-label rows, so no grid leaves
+		// a lone tile behind.
 		const section = (title: string) => {
 			root.createEl("div", { cls: "bv-section-title", text: title });
-			return root.createDiv({ cls: "bv-actions" });
+			return root.createDiv({ cls: "bv-rows" });
 		};
-		const action = (
+		const row = (
 			parent: HTMLElement,
 			icon: string,
 			label: string,
-			hint: string,
+			command: string,
 			run: () => void,
 		) => {
-			const button = parent.createEl("button", {
-				cls: "bv-action",
-				attr: { "aria-label": hint },
-			});
-			setIcon(button.createSpan({ cls: "bv-action-icon" }), icon);
-			button.createSpan({ cls: "bv-action-label", text: label });
-			button.addEventListener("click", run);
+			button(parent, "bv-row", icon, label, command, run);
 		};
 
 		// The open note: its kind, Fix and Checks.
@@ -786,87 +872,106 @@ class ActionsView extends ItemView {
 			text: kind ? KIND_LABEL[kind] : "Note",
 		});
 		head.createSpan({ cls: "bv-note-name", text: file?.basename ?? "No note open" });
-		const fixable = checks.filter((f) => f.fix);
-		const fix = root.createEl("button", {
-			cls: `bv-fix${fixable.length > 0 ? " mod-cta" : ""}`,
-			attr: { "aria-label": "Apply every fix for this note" },
-		});
-		const clean = checks.length === 0;
-		setIcon(
-			fix.createSpan({ cls: "bv-action-icon" }),
-			fixable.length > 0 ? "wand-sparkles" : clean ? "check" : "info",
-		);
-		fix.createSpan({
-			text:
-				fixable.length > 0
-					? `Fix (${fixable.length})`
-					: clean
-						? "In order"
-						: "No auto-fix: see Checks",
-		});
-		fix.disabled = fixable.length === 0;
-		fix.addEventListener("click", () => {
+		const state = fixState(checks, loose);
+		const runFix = () => {
 			void this.plugin.fixNote(file?.path).then(() => this.render());
-		});
+		};
+		// The button shows the state but is always clickable: a click runs a
+		// full round on the note, whatever the state says.
+		if (state.inOrder) {
+			const line = root.createDiv({ cls: "bv-in-order" });
+			setIcon(line.createSpan({ cls: "bv-in-order-icon" }), "check");
+			line.createSpan({ cls: "bv-in-order-text", text: "In order" });
+			const again = button(line, "bv-fix-small", "wand-sparkles", "Fix", "note.fix", runFix);
+			again.setAttr("aria-label", `${this.tooltip("note.fix")}: check again and apply every fix`);
+		} else {
+			const fix = button(root, "bv-fix mod-cta", state.icon, state.label, "note.fix", runFix);
+			fix.setAttr("aria-label", `${this.tooltip("note.fix")}: check again and apply every fix`);
+		}
 		if (adds && file) {
 			const path = file.path;
-			const add = root.createEl("button", {
-				cls: "bv-add",
-				attr: { "aria-label": ADD_LABEL[adds] },
-			});
-			setIcon(add.createSpan({ cls: "bv-action-icon" }), "plus");
-			add.createSpan({ text: ADD_LABEL[adds] });
-			add.addEventListener("click", () => {
+			const add = button(root, "bv-add", "plus", ADD_LABEL[adds], "note.add", () => {
 				void this.plugin.add(path).then(() => this.render());
 			});
+			add.setAttr("aria-label", `${ADD_LABEL[adds]} (${this.tooltip("note.add")})`);
 		}
 
-		if (checks.length > 0) {
-			root.createEl("div", { cls: "bv-section-title", text: `Checks (${checks.length})` });
-			const list = root.createDiv({ cls: "bv-checks" });
+		// The checks themselves, folded away below the Fix button.
+		if (checks.length > 0 || loose > 0) {
+			const details = root.createEl("details", { cls: "bv-checks-details" });
+			details.open = this.checksOpen;
+			details.addEventListener("toggle", () => {
+				this.checksOpen = details.open;
+			});
+			details.createEl("summary", {
+				cls: "bv-section-title",
+				text: `Details (${checks.length + (loose > 0 ? 1 : 0)})`,
+			});
+			const list = details.createDiv({ cls: "bv-checks" });
+			const row = (message: string, run: (() => Promise<unknown>) | null) => {
+				const line = list.createDiv({ cls: "bv-check-row", attr: { title: message } });
+				line.createSpan({ cls: "bv-check-message", text: message });
+				if (!run) return;
+				const one = line.createEl("button", {
+					cls: "bv-check-fix clickable-icon",
+					attr: { "aria-label": "Fix this one" },
+				});
+				setIcon(one, "wand-sparkles");
+				one.addEventListener("click", () => {
+					void run().then(() => this.render());
+				});
+			};
+			if (loose > 0 && file) {
+				const path = file.path;
+				row(looseMessage(loose), () => this.plugin.noteToBubbles(path, true));
+			}
 			for (const f of checks) {
-				const row = list.createDiv({ cls: "bv-check-row" });
-				row.createSpan({ cls: "bv-check-message", text: f.message });
-				if (f.fix && file) {
-					const one = row.createEl("button", { text: "Fix" });
-					const path = file.path;
-					one.addEventListener("click", () => {
-						void this.plugin.fixFinding(path, f.id).then(() => this.render());
-					});
-				}
+				const path = file?.path;
+				row(f.message, f.fix && path ? () => this.plugin.fixFinding(path, f.id) : null);
 			}
 		}
 
 		if (profile && info?.isTask) {
-			const task = section("Task");
-			action(
+			root.createEl("div", { cls: "bv-section-title", text: "Task" });
+			const task = root.createDiv({ cls: "bv-task" });
+			const status = button(
 				task,
+				"bv-action",
 				"circle-dot",
-				info.status ?? "Set status",
-				"Change the status and add a bubble",
+				"Status",
+				"task.status",
 				() => void this.plugin.taskStatus(),
 			);
-			action(
+			status.createSpan({
+				cls: info.status ? "bv-chip" : "bv-action-value",
+				text: info.status ?? "—",
+			});
+			const plan = button(
 				task,
-				"calendar",
-				`Plan${info.plan ? ` · ${info.plan}` : ""}`,
-				`Set or clear ${profile.info.planField}`,
+				"bv-action",
+				"calendar-clock",
+				"Plan",
+				"task.plan",
 				() => void this.plugin.taskDate("plan"),
 			);
-			action(
+			plan.createSpan({ cls: "bv-action-value", text: info.plan ?? "—" });
+			button(
 				task,
-				"calendar-check",
+				"bv-action",
+				"sun",
 				"Today",
-				`Set ${profile.info.planField} to today`,
+				"task.today",
 				() => void this.plugin.taskDate("today"),
-			);
-			action(
+			).createSpan({ cls: "bv-action-value", text: " " });
+			const deadline = button(
 				task,
-				"calendar-clock",
-				`Deadline${info.deadline ? ` · ${info.deadline}` : ""}`,
-				`Set or clear ${profile.info.deadlineField}`,
+				"bv-action",
+				"flag",
+				"Deadline",
+				"task.deadline",
 				() => void this.plugin.taskDate("deadline"),
 			);
+			deadline.createSpan({ cls: "bv-action-value", text: info.deadline ?? "—" });
 		}
 
 		// Everything else, folded away.
@@ -879,94 +984,88 @@ class ActionsView extends ItemView {
 		const outer = root;
 		root = details;
 		const note = section("This note");
-		action(
-			note,
-			"message-square-plus",
-			"Add bubble",
-			"Add a bubble to the Activity of this note",
-			() => void this.plugin.addBubble(),
-		);
-		action(
+		row(note, "message-square-plus", "Add bubble", "bubble.add", () => void this.plugin.addBubble());
+		row(
 			note,
 			"messages-square",
 			"Note to bubbles",
-			"Move loose paragraphs or the selection into bubbles",
+			"note.to-bubbles",
 			() => void this.plugin.noteToBubbles(),
 		);
-
-		action(
+		row(
 			note,
 			"list-plus",
 			"Task from selection",
-			"Make a task of the selected lines, with a link back",
+			"task.from-selection",
 			() => void this.plugin.taskFromSelection(),
 		);
-		action(
-			note,
-			"folder-input",
-			"Move note",
-			"Move this note, or its package folder, to another folder",
-			() => void this.plugin.moveNote(),
-		);
+		row(note, "folder-input", "Move note", "note.move", () => void this.plugin.moveNote());
 
 		const capture = section("Capture");
-		action(
-			capture,
-			"sticky-note",
-			"Quick note",
-			"New note in the inbox",
-			() => void this.plugin.capture(false),
-		);
-		action(
-			capture,
-			"square-check",
-			"Quick task",
-			"New task in the inbox",
-			() => void this.plugin.capture(true),
-		);
+		row(capture, "sticky-note", "Quick note", "capture.note", () => void this.plugin.capture(false));
+		row(capture, "square-check", "Quick task", "capture.task", () => void this.plugin.capture(true));
 
 		const check = section("Check");
-		action(
-			check,
-			"file-check",
-			"This note",
-			"Check the active note against the vault rules",
-			() => void this.plugin.check("note"),
-		);
-		action(
-			check,
-			"folder-check",
-			"This folder",
-			"Check the folder of the active note",
-			() => void this.plugin.check("folder"),
-		);
-		action(
-			check,
-			"list-checks",
-			"Whole vault",
-			"Check every folder and note",
-			() => void this.plugin.check("vault"),
-		);
+		row(check, "file-search", "This note", "check.note", () => void this.plugin.check("note"));
+		row(check, "folder-search", "This folder", "check.folder", () => void this.plugin.check("folder"));
+		row(check, "scan-search", "Whole vault", "check.vault", () => void this.plugin.check("vault"));
 		root = outer;
 
-		const status = root.createDiv({ cls: "bv-status" });
+		const footer = root.createDiv({ cls: "bv-status" });
+		const profileText = footer.createSpan({ cls: "bv-status-text" });
 		if (profile) {
-			status.setText(
+			profileText.setText(
 				profile.custom
 					? `Profile: ${PROFILE_PATH} · ${profile.info.author}`
 					: `Profile: defaults (no ${PROFILE_PATH})`,
 			);
 		} else {
-			status.addClass("bv-status-error");
-			status.setText(`Profile: error in ${PROFILE_PATH}`);
+			footer.addClass("bv-status-error");
+			profileText.setText(`Profile: error in ${PROFILE_PATH}`);
 		}
-		const reload = status.createEl("button", {
+		const reload = footer.createEl("button", {
 			cls: "bv-reload clickable-icon",
 			attr: { "aria-label": "Reload" },
 		});
 		setIcon(reload, "refresh-cw");
 		reload.addEventListener("click", () => void this.render());
 	}
+
+	/** "Command name (hotkey)" for a command of this plugin. */
+	private tooltip(id: string): string {
+		const full = `${this.plugin.manifest.id}:${id}`;
+		const command = commands(this.app).commands?.[full];
+		const name = command?.name ?? id;
+		const keys = hotkeys(this.app, full);
+		return keys ? `${name} (${keys})` : name;
+	}
+}
+
+// ---- Command names and hotkeys -------------------------------------------
+
+// Obsidian keeps commands and hotkeys on the app without public types.
+interface Hotkey {
+	modifiers: string[];
+	key: string;
+}
+interface AppInternals {
+	commands?: { commands?: Record<string, { name: string }> };
+	hotkeyManager?: {
+		getHotkeys?(id: string): Hotkey[] | undefined;
+		getDefaultHotkeys?(id: string): Hotkey[] | undefined;
+	};
+}
+
+function commands(app: App): NonNullable<AppInternals["commands"]> {
+	return (app as unknown as AppInternals).commands ?? {};
+}
+
+/** The first hotkey of a command, as "Cmd+Shift+F"; null when it has none. */
+function hotkeys(app: App, id: string): string | null {
+	const manager = (app as unknown as AppInternals).hotkeyManager;
+	const keys = manager?.getHotkeys?.(id) ?? manager?.getDefaultHotkeys?.(id) ?? [];
+	const first = keys[0];
+	return first ? hotkeyLabel(first.modifiers, first.key, Platform.isMacOS) : null;
 }
 
 // ---- Text input ----------------------------------------------------------
@@ -1004,14 +1103,12 @@ class TextModal extends Modal {
 			attr: { placeholder: this.placeholder, rows: "5" },
 		});
 		area.addEventListener("input", () => (this.value = area.value));
-		area.addEventListener("keydown", (event) => {
-			if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-				event.preventDefault();
-				this.submit();
-			}
-		});
+		area.addEventListener(
+			"keydown",
+			submitOnEnter(() => this.submit()),
+		);
 		new Setting(this.contentEl)
-			.setDesc("Cmd/Ctrl + Enter to save")
+			.setDesc("Enter to save · Shift+Enter for a new line")
 			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
 			.addButton((b) =>
 				b
@@ -1109,12 +1206,10 @@ class DateModal extends Modal {
 			attr: { type: "date" },
 		});
 		input.value = this.current ?? stamp(new Date()).slice(0, 10);
-		input.addEventListener("keydown", (event) => {
-			if (event.key === "Enter") {
-				event.preventDefault();
-				this.finish(input.value);
-			}
-		});
+		input.addEventListener(
+			"keydown",
+			submitOnEnter(() => this.finish(input.value)),
+		);
 		const buttons = new Setting(this.contentEl);
 		if (this.current)
 			buttons.addButton((b) => b.setButtonText("Clear").onClick(() => this.finish("")));

@@ -27,6 +27,11 @@ test("note to bubbles, whole note and selection", () => {
   assert.equal(one.count, 1);
   assert.ok(one.note.startsWith("# N\n\nOne.\n\n## Activity"));
   assert.throws(() => wasm.noteToBubbles("", "# N\n", "2026-12-02T14:05", "x", -1, -1), /no loose paragraph/);
+  assert.equal(wasm.looseCount("", note, "2026-12-02T14:05", "Note to Bubbles"), 2);
+  assert.equal(wasm.looseCount("", "# N\n", "2026-12-02T14:05", "Note to Bubbles"), 0);
+  // Another heading after Activity: Note to Bubbles cannot run, which is
+  // an error rather than "nothing to move".
+  assert.throws(() => wasm.looseCount("", "# N\n\nText.\n\n## Activity\n\n## After\n", "2026-12-02T14:05", "Note to Bubbles"), /Activity|heading/i);
 });
 
 test("plan capture avoids taken folders", () => {
@@ -66,10 +71,15 @@ test("task status, dates, from note and move", () => {
   assert.match(done, /status: "🟢 done"\n/);
   assert.match(done, /> Status: 🔴 to-do → 🟢 done\n/);
   assert.throws(() => wasm.taskStatus("", task, "nope", "", "2026-12-02T10:00"), /nope/);
-  const planned = wasm.taskDate("", task, "plan", "2026-12-03");
+  const again = wasm.taskStatus("", done, "done", "Checked", "2026-12-02T11:00");
+  assert.match(again, /> Status stays 🟢 done\n>\n> Checked\n/);
+  const at = "2026-12-02T10:00";
+  const planned = wasm.taskDate("", task, "plan", "2026-12-03", "", at);
   assert.match(planned, /work_date: 2026-12-03\n---/);
-  assert.equal(wasm.taskDate("", planned, "plan", ""), task);
-  assert.throws(() => wasm.taskDate("", "# N\n", "deadline", "2026-12-03"));
+  assert.equal(wasm.taskDate("", planned, "plan", "", "", at), task);
+  const kept = wasm.taskDate("", planned, "plan", "2026-12-03", "Still on", at);
+  assert.match(kept, /> Plan stays 2026-12-03\n>\n> Still on\n/);
+  assert.throws(() => wasm.taskDate("", "# N\n", "deadline", "2026-12-03", "", at));
 
   const source = "# Call\n\n- [ ] Send the quote\n";
   const made = JSON.parse(

@@ -59,8 +59,21 @@ fn status_and_dates_edit_the_note() {
         note.contains("> Status: 🔴 to-do → 🟠 in progress\n>\n> Ladder found\n"),
         "{note}"
     );
-    let again = bvault(&v, &["task", "status", "in-progress", "--note", TASK_PATH]);
-    assert!(!again.status.success());
+    // The same status again reconfirms it with a bubble.
+    ok(&bvault(
+        &v,
+        &[
+            "task",
+            "status",
+            "in-progress",
+            "--note",
+            TASK_PATH,
+            "--at",
+            "2026-12-02T11:00",
+        ],
+    ));
+    let note = read(&v, TASK_PATH);
+    assert!(note.contains("> Status stays 🟠 in progress\n"), "{note}");
 
     ok(&bvault(
         &v,

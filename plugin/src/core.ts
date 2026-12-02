@@ -112,6 +112,9 @@ export const core = {
   addBubble(toml: string, note: string, at: string, text: string, source: string): string {
     return init().addBubble(toml, note, at, text, source, false);
   },
+  looseCount(toml: string, note: string, at: string, source: string): number {
+    return init().looseCount(toml, note, at, source);
+  },
   noteToBubbles(
     toml: string,
     note: string,
@@ -144,8 +147,15 @@ export const core = {
     return init().taskStatus(toml, note, state, reason, at);
   },
   /** An empty `date` clears the field. */
-  taskDate(toml: string, note: string, which: "plan" | "deadline", date: string): string {
-    return init().taskDate(toml, note, which, date);
+  taskDate(
+    toml: string,
+    note: string,
+    which: "plan" | "deadline",
+    date: string,
+    reason: string,
+    at: string,
+  ): string {
+    return init().taskDate(toml, note, which, date, reason, at);
   },
   taskFromNote(
     toml: string,

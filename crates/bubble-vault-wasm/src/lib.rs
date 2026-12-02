@@ -71,6 +71,25 @@ pub fn add_bubble(
     activity::add_bubble(&p, note, &bubble).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// How many loose paragraphs Note to Bubbles would move below the title:
+/// 0 when there are none. Other errors (such as an Activity section it
+/// cannot write to) are errors, not 0.
+#[wasm_bindgen(js_name = looseCount)]
+pub fn loose_count(toml: &str, note: &str, at_text: &str, source: &str) -> Result<u32, JsError> {
+    let p = profile(toml)?;
+    let request = Request {
+        at: at(at_text)?,
+        author: &p.author,
+        source,
+        lines: None,
+    };
+    match to_bubbles::note_to_bubbles(&p, note, &request) {
+        Ok(moved) => Ok(u32::try_from(moved.count).unwrap_or(u32::MAX)),
+        Err(to_bubbles::ToBubblesError::NothingToMove) => Ok(0),
+        Err(e) => Err(JsError::new(&e.to_string())),
+    }
+}
+
 /// `{ "note": …, "count": n }`. `from`/`to` are zero-based lines of a
 /// selection; pass -1 for both to move the loose text below the title.
 #[wasm_bindgen(js_name = noteToBubbles)]
@@ -166,9 +185,17 @@ pub fn task_status(
 }
 
 /// The note with its plan (`which` = "plan") or deadline date set; an empty
-/// `date` clears it.
+/// `date` clears it. Setting the date the task already has reconfirms it
+/// with a bubble, with `reason` below it when one is given.
 #[wasm_bindgen(js_name = taskDate)]
-pub fn task_date(toml: &str, note: &str, which: &str, date: &str) -> Result<String, JsError> {
+pub fn task_date(
+    toml: &str,
+    note: &str,
+    which: &str,
+    date: &str,
+    reason: &str,
+    at_text: &str,
+) -> Result<String, JsError> {
     let p = profile(toml)?;
     let field = match which {
         "plan" => DateField::Plan,
@@ -179,7 +206,8 @@ pub fn task_date(toml: &str, note: &str, which: &str, date: &str) -> Result<Stri
         "" => None,
         d => Some(Date::parse(d).map_err(js)?),
     };
-    task::set_date(&p, note, field, date).map_err(js)
+    let reason = Some(reason).filter(|r| !r.trim().is_empty());
+    task::set_or_confirm_date(&p, note, field, date, reason, at(at_text)?, &p.author).map_err(js)
 }
 
 /// `{ path, content, before, after }`: the new task and the source note's

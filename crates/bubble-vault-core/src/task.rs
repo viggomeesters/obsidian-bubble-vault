@@ -22,8 +22,6 @@ pub enum TaskError {
     NotATask,
     /// The state id is not one of the profile's task states.
     UnknownState(String),
-    /// The task is already in this state.
-    SameState(String),
     /// A field name in `[tasks]` is not a plain frontmatter key.
     BadField(String),
     Frontmatter(FrontmatterError),
@@ -47,7 +45,6 @@ impl std::fmt::Display for TaskError {
                 "this note is not a task (no 'type: task' in its frontmatter)"
             ),
             Self::UnknownState(id) => write!(f, "'{id}' is not one of the profile's task states"),
-            Self::SameState(label) => write!(f, "the task is already {label}"),
             Self::BadField(field) => write!(
                 f,
                 "'{field}' in [tasks] is not a plain frontmatter key (letters, digits, - and _)"
@@ -131,7 +128,9 @@ pub fn info(profile: &Profile, note: &str) -> TaskInfo {
 }
 
 /// Set the status to a state and log the change as a bubble, with the
-/// reason below it when one is given.
+/// reason below it when one is given. Setting the state the task already
+/// has reconfirms it: the bubble says the status stays, and only an
+/// `updated` field in the frontmatter changes.
 pub fn set_status(
     profile: &Profile,
     note: &str,
@@ -145,13 +144,33 @@ pub fn set_status(
         .ok_or_else(|| TaskError::UnknownState(state.to_string()))?;
     let old = frontmatter::get(note, &profile.tasks.field);
     if current_state(profile, note) == Some(state) {
-        return Err(TaskError::SameState(label.to_string()));
+        let after = touch_updated(note, at)?;
+        return log(
+            profile,
+            &after,
+            format!("Status stays {label}"),
+            reason,
+            at,
+            author,
+        );
     }
     let after = frontmatter::set(note, &profile.tasks.field, Some(&yaml_string(label)))?;
-    let mut text = match &old {
+    let text = match &old {
         Some(old) => format!("Status: {old} → {label}"),
         None => format!("Status: {label}"),
     };
+    log(profile, &after, text, reason, at, author)
+}
+
+/// Add a task bubble with the reason below the text, when one is given.
+fn log(
+    profile: &Profile,
+    note: &str,
+    mut text: String,
+    reason: Option<&str>,
+    at: DateTime,
+    author: &str,
+) -> Result<String, TaskError> {
     if let Some(reason) = reason.map(str::trim).filter(|r| !r.is_empty()) {
         text.push_str("\n\n");
         text.push_str(reason);
@@ -163,7 +182,22 @@ pub fn set_status(
         source: STATUS_SOURCE,
         text: &text,
     };
-    add_bubble(profile, &after, &bubble).map_err(TaskError::Activity)
+    add_bubble(profile, note, &bubble).map_err(TaskError::Activity)
+}
+
+/// Set an existing `updated` field to `at`: a date when the old value (its
+/// quotes removed) is a plain date, a date and time otherwise. A note
+/// without `updated` stays as it is.
+fn touch_updated(note: &str, at: DateTime) -> Result<String, TaskError> {
+    let Some(old) = frontmatter::get(note, "updated") else {
+        return Ok(note.to_string());
+    };
+    let value = if Date::parse(old.trim()).is_ok() {
+        at.date.to_string()
+    } else {
+        format!("{}T{}", at.date, at.time)
+    };
+    Ok(frontmatter::set(note, "updated", Some(&value))?)
 }
 
 /// Set or clear a task date. Clearing a date that is not there changes
@@ -183,6 +217,45 @@ pub fn set_date(
         field.key(profile),
         value.as_deref(),
     )?)
+}
+
+/// Set a task date like [`set_date`], but when the date is the one the task
+/// already has, reconfirm it: a bubble says the date stays (with the
+/// reason), and only an `updated` field in the frontmatter changes.
+pub fn set_or_confirm_date(
+    profile: &Profile,
+    note: &str,
+    field: DateField,
+    date: Option<Date>,
+    reason: Option<&str>,
+    at: DateTime,
+    author: &str,
+) -> Result<String, TaskError> {
+    let Some(date) = date else {
+        return set_date(profile, note, field, None);
+    };
+    if !is_task(note) {
+        return Err(TaskError::NotATask);
+    }
+    let value = date.to_string();
+    // `get` drops quotes, so `due: '2026-12-05'` counts as the same date.
+    let current = frontmatter::get(note, field.key(profile));
+    if current.as_deref().map(str::trim) != Some(value.as_str()) {
+        return set_date(profile, note, field, Some(date));
+    }
+    let name = match field {
+        DateField::Plan => "Plan",
+        DateField::Deadline => "Deadline",
+    };
+    let after = touch_updated(note, at)?;
+    log(
+        profile,
+        &after,
+        format!("{name} stays {value}"),
+        reason,
+        at,
+        author,
+    )
 }
 
 /// The selected lines (zero-based, inclusive) as task text: quote marks of
@@ -353,14 +426,91 @@ mod tests {
         );
         assert!(out.contains("Alex · Task status*"), "{out}");
         assert_eq!(current_state(&p, &out), Some(id.as_str()));
-        assert_eq!(
-            set_status(&p, &out, &id, None, at(), "Alex"),
-            Err(TaskError::SameState(label))
-        );
         assert!(matches!(
             set_status(&p, &out, "nope", None, at(), "Alex"),
             Err(TaskError::UnknownState(_))
         ));
+    }
+
+    #[test]
+    fn same_status_is_reconfirmed_with_a_bubble() {
+        let p = profile();
+        let (id, label) = first_state(&p, 0);
+        let note = format!(
+            "---\ntype: task\nstatus: {}\nupdated: 2026-11-01\n---\n\n# Fix it\n",
+            yaml_string(&label)
+        );
+        let out = set_status(&p, &note, &id, Some("Still waiting"), at(), "Alex").unwrap();
+        assert_eq!(
+            frontmatter::get(&out, "status").as_deref(),
+            Some(label.as_str())
+        );
+        assert_eq!(
+            frontmatter::get(&out, "updated").as_deref(),
+            Some("2026-12-02")
+        );
+        assert!(
+            out.contains(&format!("> Status stays {label}\n>\n> Still waiting\n")),
+            "{out}"
+        );
+        // Without a reason, and without `updated`: a bubble all the same,
+        // and the frontmatter untouched.
+        let bare = frontmatter::set(TASK, "status", Some(&yaml_string(&label))).unwrap();
+        let out = set_status(&p, &bare, &id, None, at(), "Alex").unwrap();
+        assert!(
+            out.starts_with(&bare[..bare.find("\n# Fix it").unwrap()]),
+            "{out}"
+        );
+        assert!(!out.contains("updated"), "{out}");
+        assert!(out.contains(&format!("> Status stays {label}\n")), "{out}");
+    }
+
+    #[test]
+    fn same_dates_are_reconfirmed_with_a_bubble() {
+        let p = profile();
+        let d = Date::new(2026, 12, 5).unwrap();
+        let note = "---\ntype: task\nwork_date: 2026-12-05\ndue: 2026-12-05\nupdated: 2026-11-01T09:00\n---\n\n# Fix it\n";
+        let out = set_or_confirm_date(
+            &p,
+            note,
+            DateField::Plan,
+            Some(d),
+            Some("Still on"),
+            at(),
+            "Alex",
+        )
+        .unwrap();
+        assert!(out.contains("work_date: 2026-12-05\n"), "{out}");
+        assert!(out.contains("updated: 2026-12-02T14:05\n"), "{out}");
+        assert!(
+            out.contains("> Plan stays 2026-12-05\n>\n> Still on\n"),
+            "{out}"
+        );
+        let out = set_or_confirm_date(&p, note, DateField::Deadline, Some(d), None, at(), "Alex")
+            .unwrap();
+        assert!(out.contains("> Deadline stays 2026-12-05\n"), "{out}");
+        // Quoted values: the date still counts as the same, and a quoted
+        // plain `updated` date stays a plain date.
+        let quoted =
+            "---\ntype: task\ndue: '2026-12-05'\nupdated: \"2026-11-01\"\n---\n\n# Fix it\n";
+        let out = set_or_confirm_date(&p, quoted, DateField::Deadline, Some(d), None, at(), "Alex")
+            .unwrap();
+        assert!(out.contains("> Deadline stays 2026-12-05\n"), "{out}");
+        assert!(out.contains("updated: 2026-12-02\n"), "{out}");
+        // A different date or a clear behaves as before: no bubble.
+        let other = Date::new(2026, 12, 6).unwrap();
+        assert_eq!(
+            set_or_confirm_date(&p, note, DateField::Plan, Some(other), None, at(), "Alex"),
+            set_date(&p, note, DateField::Plan, Some(other))
+        );
+        assert_eq!(
+            set_or_confirm_date(&p, note, DateField::Plan, None, None, at(), "Alex"),
+            set_date(&p, note, DateField::Plan, None)
+        );
+        assert_eq!(
+            set_or_confirm_date(&p, "# x\n", DateField::Plan, Some(d), None, at(), "Alex"),
+            Err(TaskError::NotATask)
+        );
     }
 
     #[test]
