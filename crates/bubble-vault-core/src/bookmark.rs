@@ -542,24 +542,24 @@ mod tests {
 
     #[test]
     fn user_info_is_never_stored() {
-        let url = "https://alice:s3cret@example.com/a?b=1";
-        assert_eq!(normalize(url).unwrap(), "https://example.com/a?b=1");
+        let url = "https://alice:s3cret@example.org/a?b=1";
+        assert_eq!(normalize(url).unwrap(), "https://example.org/a?b=1");
         let (path, content) = inbox(&bookmark(url));
-        assert!(path.ends_with("/20261202-example-com-a.md"), "{path}");
+        assert!(path.ends_with("/20261202-example-org-a.md"), "{path}");
         assert!(!content.contains("alice"), "{content}");
         assert!(!content.contains("s3cret"), "{content}");
         assert!(
-            content.contains("\nurl: \"https://example.com/a?b=1\"\n"),
+            content.contains("\nurl: \"https://example.org/a?b=1\"\n"),
             "{content}"
         );
         assert!(
-            content.contains("> https://example.com/a?b=1\n"),
+            content.contains("> https://example.org/a?b=1\n"),
             "{content}"
         );
         // The same page with or without user info is one bookmark.
         let notes = [(
             "inbox/x/x.md",
-            "---\nurl: \"https://example.com/a?b=1\"\n---\n",
+            "---\nurl: \"https://example.org/a?b=1\"\n---\n",
         )];
         let planned = plan(&Profile::default(), &bookmark(url), "inbox", &notes, |_| {
             false
