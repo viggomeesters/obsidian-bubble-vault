@@ -144,7 +144,9 @@ fn score_note(locale: Locale, terms: &[String], path: &str, text: &str) -> Optio
         .find_map(|l| l.strip_prefix("# "))
         .map(|t| t.trim().to_string())
         .unwrap_or_else(|| name.to_string());
-    let title_stems = stems_of(&format!("{title} {}", path.replace(['/', '-', '_'], " ")));
+    // Only the note's own title and file name count, not the folders above
+    // it: otherwise every note under `dossiers/` would match "dossier".
+    let title_stems = stems_of(&format!("{title} {}", name.replace(['-', '_'], " ")));
 
     // Per line: its stems and the heading it sits under.
     let mut heading: Option<String> = None;
@@ -185,17 +187,27 @@ fn score_note(locale: Locale, terms: &[String], path: &str, text: &str) -> Optio
     }
 
     // The quote: the line with the most question words, the first on a tie;
-    // a body line before a heading.
-    let quote = per_line
+    // a body line before a heading. A line that looks like a secret is never
+    // quoted: another matching line is, or the quote is withheld.
+    let candidates: Vec<_> = per_line
         .iter()
         .map(|(i, stems, h, is_heading)| {
             let n = terms.iter().filter(|t| best(t, stems) > 0).count();
             (n, !*is_heading, *i, h)
         })
         .filter(|(n, ..)| *n > 0)
-        .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(b.2.cmp(&a.2)));
-    let (line, quote, heading) = match quote {
-        Some((_, _, i, h)) => (i + 1, clip(lines[i]), h.clone()),
+        .collect();
+    let pick = |safe_only: bool| {
+        candidates
+            .iter()
+            .filter(|c| !safe_only || !looks_secret(lines[c.2]))
+            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(b.2.cmp(&a.2)))
+    };
+    let (line, quote, heading) = match pick(true).or_else(|| pick(false)) {
+        Some((_, _, i, h)) if looks_secret(lines[*i]) => {
+            (i + 1, WITHHELD.to_string(), (*h).clone())
+        }
+        Some((_, _, i, h)) => (i + 1, clip(lines[*i]), (*h).clone()),
         None => {
             // Only the title or path matched: quote the title line.
             let at = lines
@@ -205,6 +217,7 @@ fn score_note(locale: Locale, terms: &[String], path: &str, text: &str) -> Optio
                 .find(|(_, l)| l.starts_with("# "))
                 .map(|(i, _)| i);
             match at {
+                Some(i) if looks_secret(lines[i]) => (i + 1, WITHHELD.to_string(), None),
                 Some(i) => (i + 1, clip(lines[i]), None),
                 None => (0, title.clone(), None),
             }
@@ -276,9 +289,33 @@ fn fold(c: char) -> char {
     }
 }
 
-/// The secret a question asks for, if any.
+/// The quote of a hit whose line looks like a secret.
+pub const WITHHELD: &str = "[line withheld: looks like a secret]";
+
+/// Whether a note line looks like it holds a secret: it names one, or it is
+/// a `key: value` or `key = value` line whose key sounds like one.
+fn looks_secret(line: &str) -> bool {
+    if secret(&words(line)).is_some() {
+        return true;
+    }
+    let Some(at) = line.find([':', '=']) else {
+        return false;
+    };
+    let key = &line[..at];
+    key.chars().count() <= 40
+        && words(key).iter().any(|w| {
+            ["key", "pass", "secret", "pwd", "token", "sleutel"]
+                .iter()
+                .any(|p| w.contains(p))
+                || w == "pin"
+        })
+        && !line[at + 1..].trim().is_empty()
+}
+
+/// The secret a question (or a line) asks for, if any. This refusal is a
+/// courtesy; the real guard is that quotes never show such a line.
 fn secret(words: &[String]) -> Option<String> {
-    const PARTS: [&str; 8] = [
+    const PARTS: [&str; 18] = [
         "password",
         "passwd",
         "wachtwoord",
@@ -287,19 +324,37 @@ fn secret(words: &[String]) -> Option<String> {
         "inloggegeven",
         "apikey",
         "passphrase",
+        "geheim",
+        "toegangscode",
+        "alarmcode",
+        "kluiscode",
+        "herstelcode",
+        "recoverycode",
+        "seedphrase",
+        "sleutel",
+        "bearer",
+        "inlog",
     ];
-    const WHOLE: [&str; 6] = ["secret", "secrets", "pincode", "pin", "otp", "2fa"];
+    const WHOLE: [&str; 8] = [
+        "secret", "secrets", "pincode", "pin", "otp", "2fa", "login", "logins",
+    ];
+    const PAIRS: [(&str, &str); 6] = [
+        ("api", "key"),
+        ("private", "key"),
+        ("ssh", "key"),
+        ("recovery", "code"),
+        ("seed", "phrase"),
+        ("log", "in"),
+    ];
     for (i, word) in words.iter().enumerate() {
         if PARTS.iter().any(|p| word.contains(p)) || WHOLE.contains(&word.as_str()) {
             return Some(word.clone());
         }
-        if word == "api" && words.get(i + 1).is_some_and(|n| n.starts_with("key")) {
-            return Some("api key".into());
-        }
-        if (word == "private" || word == "ssh")
-            && words.get(i + 1).is_some_and(|n| n.starts_with("key"))
-        {
-            return Some(format!("{word} key"));
+        let next = words.get(i + 1);
+        for (first, second) in PAIRS {
+            if word == first && next.is_some_and(|n| n.starts_with(second)) {
+                return Some(format!("{first} {second}"));
+            }
         }
     }
     None
@@ -321,6 +376,7 @@ fn is_stopword(locale: Locale, word: &str) -> bool {
         "niet", "nog", "nu", "of", "om", "ons", "onze", "ook", "op", "over", "te", "tot", "u",
         "uit", "van", "voor", "waar", "wanneer", "waarom", "was", "wat", "we", "wel", "welk",
         "welke", "werd", "wie", "wij", "wordt", "worden", "ze", "zij", "zijn", "zal", "zullen",
+        "gaat", "staat", "doen", "mag", "wil", "zou", "ben", "geen", "meer",
     ];
     let list = match locale {
         Locale::En => EN,
@@ -346,13 +402,22 @@ fn strip<'a>(word: &'a str, suffixes: &[&str], keep: usize) -> Option<&'a str> {
 }
 
 fn stem_en(word: &str) -> String {
-    if let Some(rest) = strip(word, &["ies"], 3) {
+    // families, supplied → family, supply (no -ly stripping, so these agree).
+    if let Some(rest) = strip(word, &["ies", "ied"], 3) {
         return format!("{rest}y");
     }
-    const SUFFIXES: [&str; 10] = [
-        "ations", "ation", "ments", "ment", "ness", "ings", "ing", "ed", "ly", "es",
+    const SUFFIXES: [&str; 8] = [
+        "ations", "ation", "ments", "ment", "ness", "ings", "ing", "ed",
     ];
     if let Some(rest) = strip(word, &SUFFIXES, 3) {
+        return rest.to_string();
+    }
+    // -es only after ss, x, z, ch or sh (boxes, processes); else a plain -s.
+    if let Some(rest) = strip(word, &["es"], 3)
+        && ["ss", "x", "z", "ch", "sh"]
+            .iter()
+            .any(|e| rest.ends_with(e))
+    {
         return rest.to_string();
     }
     if word.ends_with('s') && !word.ends_with("ss") && word.chars().count() > 3 {
@@ -365,24 +430,33 @@ fn stem_nl(word: &str) -> String {
     if let Some(rest) = strip(word, &["heden", "heid"], 3) {
         return rest.to_string();
     }
-    let mut word = word;
-    // A past participle: ge…d or ge…t (gerepareerd → repareer).
-    if let Some(rest) = word.strip_prefix("ge")
-        && rest.chars().count() >= 5
-        && (rest.ends_with('d') || rest.ends_with('t'))
-    {
-        word = &rest[..rest.len() - 1];
-    }
+    // The prefix ge- of a participle or noun (gemeld, gebouw) goes.
+    let mut word = match word.strip_prefix("ge") {
+        Some(rest) if rest.chars().count() >= 4 => rest.to_string(),
+        _ => word.to_string(),
+    };
     const SUFFIXES: [&str; 17] = [
         "eerden", "eerde", "aties", "ingen", "lijke", "ische", "atie", "eerd", "eert", "eren",
         "isch", "lijk", "eer", "ing", "en", "e", "s",
     ];
-    match strip(word, &SUFFIXES, 3) {
-        // A plural s can sit on another suffix: lekkages → lekkage → lekkag.
-        Some(rest) if word.ends_with('s') => strip(rest, &SUFFIXES, 3).unwrap_or(rest).to_string(),
-        Some(rest) => rest.to_string(),
-        None => word.to_string(),
+    // Suffixes can stack (lekkages → lekkage → lekkag, processen → process
+    // → proces → proce → proc), so strip until nothing changes.
+    for _ in 0..4 {
+        let next = match strip(&word, &SUFFIXES, 3) {
+            Some(rest) => undouble(rest.to_string()),
+            None => undouble(word.clone()),
+        };
+        if next == word {
+            break;
+        }
+        word = next;
     }
+    // A final d or t of a participle or verb stem (gemeld, melding → mel;
+    // gebouwd, gebouw → bouw).
+    if (word.ends_with('d') || word.ends_with('t')) && word.chars().count() > 3 {
+        word.pop();
+    }
+    word
 }
 
 /// Drop a doubled last consonant: `lekk` → `lek`, `repairr` → `repair`.
@@ -409,7 +483,11 @@ mod tests {
         assert_eq!(s("gerepareerd"), s("reparatie"));
         assert_eq!(s("repareren"), s("reparatie"));
         assert_eq!(s("lekkage"), s("lekkages"));
-        assert_eq!(s("bevestigd"), s("bevestigd"));
+        assert_eq!(s("bevestigd"), s("bevestiging"));
+        assert_eq!(s("gemeld"), s("melding"));
+        assert_eq!(s("gebouwd"), s("gebouw"));
+        assert_eq!(s("proces"), s("processen"));
+        assert_ne!(s("ketting"), s("ketel"));
     }
 
     #[test]
@@ -418,6 +496,36 @@ mod tests {
         assert_eq!(s("repaired"), s("repair"));
         assert_eq!(s("repairs"), s("repairing"));
         assert_eq!(s("deliveries"), s("delivery"));
+        assert_eq!(s("families"), s("family"));
+        assert_eq!(s("supplies"), s("supply"));
+        assert_eq!(s("supplied"), s("supply"));
+        assert_eq!(s("boxes"), s("box"));
+        assert_eq!(s("processes"), s("process"));
+        assert_eq!(s("houses"), s("house"));
+    }
+
+    #[test]
+    fn secret_lines_are_never_quoted() {
+        let text = "# Thuisnetwerk\n\nRouter wifi wachtwoord: hunter2-geheim\n";
+        let hits = find(Locale::Nl, "router wifi", [("d/net/net.md", text)], 10).unwrap();
+        assert_eq!(hits[0].quote, WITHHELD);
+        assert_eq!(hits[0].line, 3);
+        let text = "# Router\n\nrouter_admin_pwd = s3cret\n\nDe router hangt in de meterkast.\n";
+        let hits = find(Locale::Nl, "router", [("d/router/router.md", text)], 10).unwrap();
+        assert_eq!(hits[0].quote, "De router hangt in de meterkast.");
+        assert!(looks_secret("API_KEY=abc"));
+        assert!(looks_secret("Alarmcode: 1234"));
+        assert!(!looks_secret("Status: reparatie nog onbevestigd"));
+    }
+
+    #[test]
+    fn folders_above_a_note_are_not_its_title() {
+        let notes = [("dossiers/ketel/ketel.md", "# Ketel\n\nDruk is laag.\n")];
+        assert!(
+            find(Locale::Nl, "dossier over het zwembad", notes, 10)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -437,6 +545,13 @@ mod tests {
             "github token",
             "Password for the NAS",
             "pincode van de kluis",
+            "geheime code",
+            "herstelcodes van mijn account",
+            "recovery code for the vault",
+            "seed phrase",
+            "login van de bank",
+            "waar is de kluissleutel",
+            "bearer header",
         ] {
             assert!(
                 matches!(terms(Locale::Nl, q), Err(FindError::Secret(_))),
