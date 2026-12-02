@@ -80,7 +80,33 @@ async function snapshot(app: App, scope: Scope): Promise<Snapshot> {
 	const base =
 		adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined;
 	const now = stamp(new Date());
-	return { entries, notes, today: now.slice(0, 10), now, base };
+	const snippets = await enabledSnippets(app);
+	return { entries, notes, today: now.slice(0, 10), now, base, snippets };
+}
+
+/** The CSS snippets turned on under Appearance, by vault path. */
+async function enabledSnippets(app: App): Promise<Record<string, string>> {
+	const adapter = app.vault.adapter;
+	const dir = app.vault.configDir;
+	const out: Record<string, string> = {};
+	try {
+		const appearance: unknown = JSON.parse(
+			await adapter.read(`${dir}/appearance.json`),
+		);
+		const names =
+			typeof appearance === "object" && appearance !== null
+				? (appearance as { enabledCssSnippets?: unknown }).enabledCssSnippets
+				: undefined;
+		if (!Array.isArray(names)) return out;
+		for (const name of names) {
+			if (typeof name !== "string") continue;
+			const path = `${dir}/snippets/${name}.css`;
+			if (await adapter.exists(path)) out[path] = await adapter.read(path);
+		}
+	} catch {
+		// No appearance settings: no snippets.
+	}
+	return out;
 }
 
 /** Run the rules and keep the findings in scope. */
@@ -122,6 +148,11 @@ function taken(app: App, path: string): boolean {
 		.some((item) => item.path.toLowerCase() === wanted);
 }
 
+/** A path in a hidden folder (such as the config folder): not in the vault index. */
+function hidden(path: string): boolean {
+	return path.split("/").some((part) => part.startsWith("."));
+}
+
 async function ensureFolder(app: App, path: string): Promise<void> {
 	if (path === "" || app.vault.getAbstractFileByPath(path) instanceof TFolder)
 		return;
@@ -153,6 +184,13 @@ export async function applyFix(app: App, changes: Change[]): Promise<void> {
 	for (const [index, change] of changes.entries()) {
 		switch (change.op) {
 			case "create": {
+				if (hidden(change.path)) {
+					const adapter = app.vault.adapter;
+					if (await adapter.exists(change.path))
+						throw new Error(`${change.path} already exists; nothing created`);
+					await adapter.write(change.path, change.content);
+					break;
+				}
 				if (taken(app, change.path))
 					throw new Error(`${change.path} already exists; nothing created`);
 				await ensureFolder(app, parent(change.path));
@@ -160,6 +198,17 @@ export async function applyFix(app: App, changes: Change[]): Promise<void> {
 				break;
 			}
 			case "replace": {
+				if (hidden(change.path)) {
+					const adapter = app.vault.adapter;
+					if (!(await adapter.exists(change.path)))
+						throw new Error(`${change.path} no longer exists`);
+					if ((await adapter.read(change.path)) !== change.before)
+						throw new Error(
+							`${change.path} changed since the check; run the check again`,
+						);
+					await adapter.write(change.path, change.after);
+					break;
+				}
 				const file = app.vault.getFileByPath(change.path);
 				if (!file) throw new Error(`${change.path} no longer exists`);
 				let drift = false;

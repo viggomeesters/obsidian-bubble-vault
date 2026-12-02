@@ -366,6 +366,7 @@ mod tests {
                 minute: 30,
             }),
             base: None,
+            snippets: Default::default(),
         }
     }
 

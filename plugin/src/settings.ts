@@ -61,6 +61,7 @@ export const RULES: Record<string, [string, string]> = {
 	"index-missing-child": ["Index: missing children", "A navigation page lists every direct subfolder and note (off by default)."],
 	"index-dead-link": ["Index: dead links", "A navigation page links to a note that does not exist (off by default)."],
 	"index-orphan": ["Index: orphans", "A wiki or navigation page no folder note links to (off by default)."],
+	"navigation-tile-style": ["Navigation tile style", "Tiles styled one by one in a CSS snippet, or dead tile CSS"],
 };
 
 export class BubbleVaultSettingTab extends PluginSettingTab {

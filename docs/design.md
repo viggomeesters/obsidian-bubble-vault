@@ -176,6 +176,7 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `index-missing-child` | a navigation page without a link to a direct subfolder or note (off by default) | add a row to its `[!navigation]` tile block |
 | `index-dead-link` | a navigation page linking to a note that does not exist (off by default) | remove the dead rows from the tile block |
 | `index-orphan` | a wiki or navigation page no folder note links to (off by default; needs every note) | report only |
+| `navigation-tile-style` | a CSS rule in an active snippet that styles one navigation tile (`a[data-href…]` under `.vault-dashboard`/`.vault-navigation`), on the page with the tile; rules for notes that no longer exist on the snippet | back up the snippet and remove only those rules |
 
 ## 7. Architecture
 

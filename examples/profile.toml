@@ -46,6 +46,7 @@ task_source = "Quick Task"
 home = "HOME"                     # where the Back button of an area root goes
 back = "Back"                     # label of the Back button
 navigation = []                   # more navigation folders, e.g. ["contacts/people"]
+navigation_tile_icon = "folder"   # the one icon of every navigation tile
 # Blocks every wiki must contain. `find` marks the block as present; `text`
 # is inserted after the navigation buttons. Both may use {folder} and {name}.
 # [[layout.wiki_blocks]]
@@ -86,3 +87,4 @@ project-meta-format = "report"
 index-missing-child = "off"
 index-dead-link = "off"
 index-orphan = "off"
+navigation-tile-style = "report"

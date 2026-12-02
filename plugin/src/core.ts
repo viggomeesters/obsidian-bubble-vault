@@ -70,6 +70,8 @@ export interface Snapshot {
   now?: string;
   /** The vault folder on disk, for Finder links. */
   base?: string;
+  /** The enabled CSS snippets, by vault path. */
+  snippets?: Record<string, string>;
 }
 
 export type AddTarget = "wiki" | "event" | "bubble";

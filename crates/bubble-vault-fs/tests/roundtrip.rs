@@ -247,3 +247,23 @@ fn staging_stays_in_the_profile_folder_and_stale_runs_are_removed() {
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn snapshot_reads_enabled_snippets_only_in_the_snippets_folder() {
+    let v = vault("snippets");
+    fs::create_dir_all(v.join(".obsidian/snippets")).unwrap();
+    fs::write(
+        v.join(".obsidian/appearance.json"),
+        r#"{"enabledCssSnippets": ["tiles", "off-list", "../app", "a/b"]}"#,
+    )
+    .unwrap();
+    fs::write(v.join(".obsidian/snippets/tiles.css"), ".a {}\n").unwrap();
+    fs::write(v.join(".obsidian/app.css"), ".x {}\n").unwrap();
+    let today = Date::parse("2026-12-02").unwrap();
+    let snap = bubble_vault_fs::snapshot(&v, &Profile::default(), today).unwrap();
+    assert_eq!(
+        snap.snippets.keys().collect::<Vec<_>>(),
+        vec![".obsidian/snippets/tiles.css"]
+    );
+    fs::remove_dir_all(&v).unwrap();
+}

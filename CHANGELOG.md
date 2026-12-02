@@ -17,6 +17,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Rule `loose-activity-text`: text in the Activity section outside a bubble is reported; the fix wraps it into bubbles stamped with the current time, as Note to Bubbles does.
 - Rule `project-meta-format`: a `[!info|project-meta]` bar with bullets or several lines is reported; the fix puts its fields on one line, separated by ` · `.
 - Navigation rules `index-missing-child`, `index-dead-link` and `index-orphan` (off by default): a navigation page that does not list a direct subfolder or note (the fix adds a tile row), links to a note that does not exist (the fix removes dead tile rows), or a wiki no folder note links to.
+- `navigation-tile-style` reports CSS that styles one navigation tile on its own (or points at no note) and removes it after a backup; `layout.navigation_tile_icon` (default `folder`) names the one tile icon.
 
 ### Changed
 

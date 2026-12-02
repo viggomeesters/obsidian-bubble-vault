@@ -7,6 +7,9 @@ pub mod folders;
 pub mod layout;
 pub mod navigation;
 pub mod notes;
+pub mod tiles;
+
+mod css;
 
 use std::collections::BTreeMap;
 
@@ -39,6 +42,8 @@ pub struct Snapshot {
     pub time: Option<Time>,
     /// The vault's folder on disk, for Finder links; `None` when unknown.
     pub base: Option<String>,
+    /// The active CSS snippets by vault path (`.obsidian/snippets/x.css`).
+    pub snippets: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +78,7 @@ pub fn check_all(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out.extend(layout::check(profile, snapshot));
     out.extend(events::check(profile, snapshot));
     out.extend(navigation::check(profile, snapshot));
+    out.extend(tiles::check(profile, snapshot));
     out.sort_by(|a, b| (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule)));
     out
 }

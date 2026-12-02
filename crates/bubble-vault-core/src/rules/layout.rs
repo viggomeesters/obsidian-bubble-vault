@@ -583,6 +583,7 @@ mod tests {
             notes: [(path.to_string(), text.to_string())].into(),
             today: test_day(),
             time: None,
+            snippets: Default::default(),
             base: base.map(str::to_string),
         }
     }

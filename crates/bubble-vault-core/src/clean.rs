@@ -108,6 +108,7 @@ mod tests {
             today: Date::parse("2026-12-02").unwrap(),
             time: None,
             base: None,
+            snippets: Default::default(),
         }
     }
 

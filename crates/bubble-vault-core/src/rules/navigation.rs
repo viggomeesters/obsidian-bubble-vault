@@ -44,7 +44,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
 
 /// The `[!navigation]` tile block (no metadata): header line and the end
 /// of its quote lines, as zero-based `start..end`.
-fn tile_block(lines: &[&str]) -> Option<(usize, usize)> {
+pub(crate) fn tile_block(lines: &[&str]) -> Option<(usize, usize)> {
     let start = lines.iter().position(|l| {
         callout_head(l).is_some_and(|(kind, meta)| kind == "navigation" && meta.is_empty())
     })?;
@@ -327,6 +327,7 @@ mod tests {
                 .collect(),
             today: test_day(),
             time: None,
+            snippets: Default::default(),
             base: None,
         }
     }

@@ -106,7 +106,33 @@ pub fn snapshot_with(
             .canonicalize()
             .ok()
             .and_then(|p| p.to_str().map(str::to_string)),
+        snippets: snippets(vault),
     })
+}
+
+/// The CSS snippets enabled in `.obsidian/appearance.json`, by vault path.
+/// A name that would leave the snippets folder is skipped.
+fn snippets(vault: &Path) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let Ok(text) = fs::read_to_string(vault.join(".obsidian/appearance.json")) else {
+        return out;
+    };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return out;
+    };
+    for name in json["enabledCssSnippets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str())
+        .filter(|n| !n.is_empty() && !n.contains(['/', '\\']) && !n.contains(".."))
+    {
+        let path = format!(".obsidian/snippets/{name}.css");
+        if let Ok(css) = fs::read_to_string(vault.join(&path)) {
+            out.insert(path, css);
+        }
+    }
+    out
 }
 
 /// Collect every file and folder below `dir`, without entering hidden
