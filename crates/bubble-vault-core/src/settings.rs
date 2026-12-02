@@ -94,7 +94,11 @@ enum Kind {
 
 fn kind(key: &str) -> Option<Kind> {
     Some(match key {
-        "author" | "activity.heading" | "capture.note_source" | "capture.task_source" => Kind::Name,
+        "author"
+        | "activity.heading"
+        | "capture.note_source"
+        | "capture.task_source"
+        | "capture.bookmark_source" => Kind::Name,
         "locale" => Kind::Locale,
         "folders.inbox" | "folders.dossiers" | "folders.daily" | "folders.contacts"
         | "folders.system" => Kind::Folder,
@@ -159,6 +163,7 @@ pub fn values(p: &Profile) -> Vec<(String, Setting)> {
         ("capture.task_state", text(&p.capture.task_state)),
         ("capture.note_source", text(&p.capture.note_source)),
         ("capture.task_source", text(&p.capture.task_source)),
+        ("capture.bookmark_source", text(&p.capture.bookmark_source)),
         ("layers.raw", text(&p.layers.raw)),
         ("layers.wiki", text(&p.layers.wiki)),
         ("tasks.id_pattern", text(&p.tasks.id_pattern)),
@@ -640,7 +645,7 @@ mod tests {
     #[test]
     fn values_cover_every_setting() {
         let list = values(&Profile::default());
-        assert_eq!(list.len(), 29 + RULE_IDS.len());
+        assert_eq!(list.len(), 30 + RULE_IDS.len());
         for (key, _) in &list {
             assert!(kind(key).is_some(), "{key}");
         }

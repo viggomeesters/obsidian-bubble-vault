@@ -212,6 +212,7 @@ With `--json` these print one object as well:
 | --- | --- | --- |
 | `fix <id>`, `fix --all` | `bubble-vault.fix.v1` | `dry_run`, `fixed` (`id`, `changes`), `skipped` (`id`, `error`) |
 | `bubble`, `capture`, `task …` with `--note`, `move` with `--note` (not an event, or `--plain`) | `bubble-vault.result.v1` | `applied`, `dry_run`, `path` (the note), `changes` (full write set); a `bubble` repeated with the same `--invocation` gives `applied: false` and empty `changes` |
+| `capture bookmark` | `bubble-vault.result.v1` | as above, plus `existing`: `true` when a note in the target folder already has the URL; then `path` is that note, `applied` is `false` and `changes` is empty |
 | `event path` | `bubble-vault.path.v1` | `path` |
 | `task stage`, `raw adopt` | `bubble-vault.package.v1` | `id`, `path` (the package note), `file` (where the source is now), `source`, `applied`, `dry_run`, `changes` (`op` and paths), `findings` (new ones; any refuse the write without `--allow-findings`, exit 1) |
 | `resolve <id>` | `bubble-vault.resolve.v1` | `id`, `path` |

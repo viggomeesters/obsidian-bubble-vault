@@ -67,6 +67,24 @@ test("plan capture avoids taken folders", () => {
   assert.match(owned.content, /category: "dossier-task"\n/);
 });
 
+test("plan bookmark names the note after the URL and finds the same URL", () => {
+  assert.equal(wasm.bookmarkFolder("", undefined), "inbox");
+  assert.equal(wasm.bookmarkFolder("", "dossiers/house/house.md"), "dossiers/house");
+  const url = "https://www.example.com/caf%C3%A9?x=1#top";
+  const plan = JSON.parse(
+    wasm.planBookmark("", url, "", "2026-12-02T14:05", "inbox", [], "/v", [], []),
+  );
+  assert.equal(plan.existing, false);
+  assert.equal(plan.path, "inbox/20261202-example-com-cafe/20261202-example-com-cafe.md");
+  assert.match(plan.content, /\nurl: "https:\/\/www\.example\.com\/caf%C3%A9\?x=1#top"\n/);
+  assert.match(plan.content, /\*14:05 · Me · Quick Bookmark\*\n$/);
+  const again = JSON.parse(
+    wasm.planBookmark("", url, "", "2026-12-02T14:05", "inbox", [], "/v", [plan.path], [plan.content]),
+  );
+  assert.deepEqual(again, { path: plan.path, existing: true });
+  assert.throws(() => wasm.planBookmark("", "not a url", "", "2026-12-02T14:05", "inbox", [], "/v", [], []));
+});
+
 test("check finds rule violations with planned fixes", () => {
   const snapshot = {
     entries: [

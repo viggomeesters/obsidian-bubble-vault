@@ -4,6 +4,7 @@
 //! returns plain strings or JSON, so the plugin needs no generated types.
 
 use bubble_vault_core::activity::{self, Bubble, Speaker};
+use bubble_vault_core::bookmark::{self, Bookmark, Planned};
 use bubble_vault_core::capture::{self, Capture, Kind};
 use bubble_vault_core::date::{Date, DateTime};
 use bubble_vault_core::move_note;
@@ -52,6 +53,7 @@ pub fn load_profile(toml: &str) -> Result<String, JsError> {
         "taskStates": states,
         "noteSource": p.capture.note_source,
         "taskSource": p.capture.task_source,
+        "bookmarkSource": p.capture.bookmark_source,
         "planField": p.tasks.plan_field,
         "deadlineField": p.tasks.deadline_field,
         "navigationTileIcon": p.layout.navigation_tile_icon,
@@ -170,6 +172,59 @@ pub fn plan_capture(
             Ok(serde_json::json!({ "path": path, "content": content }).to_string())
         }
         _ => Err(JsError::new("capture planned an unexpected change")),
+    }
+}
+
+/// The folder a Quick Bookmark made while `from` is open goes in: that
+/// wiki's folder, else the inbox.
+#[wasm_bindgen(js_name = bookmarkFolder)]
+pub fn bookmark_folder(toml: &str, from: Option<String>) -> Result<String, JsError> {
+    Ok(bookmark::folder(&profile(toml)?, from.as_deref()))
+}
+
+/// `{ "path": …, "content": …, "existing": false }` for a new Quick
+/// Bookmark in `folder`, or `{ "path": …, "existing": true }` when one of
+/// the notes in that folder (`paths` with their `texts`) has the same URL.
+/// An empty `title` names the note after the URL's host and path.
+#[wasm_bindgen(js_name = planBookmark)]
+#[allow(clippy::too_many_arguments)]
+pub fn plan_bookmark(
+    toml: &str,
+    url: &str,
+    title: &str,
+    at_text: &str,
+    folder: &str,
+    taken: Vec<String>,
+    base: Option<String>,
+    paths: Vec<String>,
+    texts: Vec<String>,
+) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let notes: Vec<(&str, &str)> = paths
+        .iter()
+        .zip(&texts)
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let planned = bookmark::plan(
+        &p,
+        &Bookmark {
+            url,
+            title: Some(title),
+            at: at(at_text)?,
+            author: &p.author,
+            base: base.as_deref(),
+        },
+        folder,
+        &notes,
+        |path| taken.iter().any(|t| t == path),
+    )
+    .map_err(js)?;
+    match planned {
+        Planned::Existing(path) => Ok(json!({ "path": path, "existing": true }).to_string()),
+        Planned::New(Change::Create { path, content }) => {
+            Ok(json!({ "path": path, "content": content, "existing": false }).to_string())
+        }
+        Planned::New(_) => Err(JsError::new("bookmark planned an unexpected change")),
     }
 }
 

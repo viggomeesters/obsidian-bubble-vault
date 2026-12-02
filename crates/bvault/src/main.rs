@@ -16,6 +16,7 @@ use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 
 mod adopt;
 mod assign;
+mod bookmark;
 mod changed;
 mod checker;
 mod clock;
@@ -52,6 +53,8 @@ USAGE:
                 [--invocation <id>] [--author <name>] [--source <label>] [--dry-run]
   bvault capture note|task --vault <dir> (--text <text> | --stdin)
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run]
+  bvault capture bookmark <url> --vault <dir> [--title <title>] [--into <folder>]
+                [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--json]
   bvault task status <state> --vault <dir> [--note <path>] [--reason <text>]
                 [--at <YYYY-MM-DDTHH:MM>] [--dry-run]
   bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD> | --clear) [--dry-run]
@@ -74,14 +77,20 @@ USAGE:
   bvault prompt <note> --vault <dir> [--today <YYYY-MM-DD>] [--json]
   bvault find <question> --vault <dir> [--scope <folder>] [--limit <n>] [--json]
   bvault open <action> --vault <dir> [--note <path>] [--text <text>] [--print]
-                actions: bubble.add, note.to-bubbles, capture.note, capture.task, open,
+                actions: bubble.add, note.to-bubbles, capture.note, capture.task,
+                capture.bookmark, open,
                 task.status, task.plan, task.today, task.deadline,
                 task.from-selection, note.move, note.assign
 
 Paths given to --note and --parent are relative to the vault root.
 capture prints the vault-relative path of the new note.
-Without --at, bubbles use the time from the system clock (macOS and Linux;
-on Windows --at is required for now). --at with Z or an offset is converted
+capture bookmark keeps an http(s) URL as a note with `url` in its
+frontmatter (user info dropped), in the inbox or --into; without --title it
+is named after the host and path. When a note directly in that folder
+already has the URL, it prints that note and writes nothing (`existing:
+true` with --json). Other folders are not searched. No network is used.
+Without --at, bubbles and captures (note, task, bookmark) use the time from
+the system clock (macOS and Linux; on Windows --at is required for now). --at with Z or an offset is converted
 to [activity] timezone (default: local time); without one it is already in
 that zone. bubble takes --at unknown (or a bare date) for a source without
 a time: the footer shows — instead of a time. bubble --invocation <id> is
@@ -266,6 +275,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["bubble"] => bubble(&flags),
         ["capture", "note"] => capture(&flags, Kind::Note),
         ["capture", "task"] => capture(&flags, Kind::Task),
+        ["capture", "bookmark", url] => bookmark::capture(&flags, url),
         ["open", action] => open(&flags, action),
         ["task", "status", state] => tasks::status(&flags, state),
         ["task", which @ ("plan" | "today" | "deadline")] => tasks::date(&flags, which),

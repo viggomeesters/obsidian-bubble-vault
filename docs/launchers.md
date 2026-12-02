@@ -49,6 +49,14 @@ A task also gets the status field from the profile (`status: "🔴 to-do"` by de
 
 The title is the first non-blank line, at most 100 characters. A taken name gets `-2`, `-3` and so on; an existing note is never overwritten. Text that starts with `--` goes through `--text=<value>` or `--stdin`.
 
+## Bookmarks
+
+```bash
+bvault capture bookmark "https://example.com/guide?lang=en" --vault ~/Notes
+```
+
+prints `inbox/20261202-example-com-guide/20261202-example-com-guide.md`: an event note with `url: "https://example.com/guide?lang=en"` in its frontmatter and the URL as its first bubble (source `Quick Bookmark`). `--title` names the note instead of the host and path, and `--into <folder>` puts it in a dossier or other folder of the vault. Capturing a URL that a note in that folder already has prints that note and writes nothing; with `--json` the result says `"existing": true`. No page is fetched.
+
 ## Raycast
 
 Copy [`raycast-quick-note.sh`](../examples/launchers/raycast-quick-note.sh) and [`raycast-quick-task.sh`](../examples/launchers/raycast-quick-task.sh) into a Raycast script-commands folder, set `BVAULT_VAULT` at the top or in your shell profile, and give each a hotkey. Both run silently and show the saved path.

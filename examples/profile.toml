@@ -40,10 +40,11 @@ plan_field = "work_date"          # date set by Plan and Today
 deadline_field = "due"            # date set by Deadline
 id_pattern = "{code}-T{nn}"       # id of `bvault task stage`; {code} from the project note
 
-[capture]                         # Quick Note and Quick Task
+[capture]                         # Quick Note, Quick Task and Quick Bookmark
 task_state = "todo"               # state id a new Quick Task starts in
 note_source = "Quick Note"        # source label on the first bubble
 task_source = "Quick Task"
+bookmark_source = "Quick Bookmark"
 
 [layout]
 home = "HOME"                     # where the Back button of an area root goes
