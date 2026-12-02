@@ -189,6 +189,17 @@ fn missing_children(
     ));
 }
 
+/// A row that holds one link and nothing else but quote and list markers.
+fn only_link(line: &str) -> bool {
+    let links = wikilinks(line);
+    let [link] = links.as_slice() else {
+        return false;
+    };
+    let rest = format!("{}{}", &line[..link.start], &line[link.end..]);
+    rest.chars()
+        .all(|c| c.is_whitespace() || matches!(c, '>' | '-' | '*' | '+'))
+}
+
 fn dead_links(
     profile: &Profile,
     index: &LinkIndex<'_>,
@@ -210,7 +221,7 @@ fn dead_links(
             .iter()
             .map(|l| l.line - 1)
             .filter(|&n| n > start && n < end)
-            .filter(|&n| wikilinks(lines[n]).len() == 1)
+            .filter(|&n| only_link(lines[n]))
             .collect(),
         None => BTreeSet::new(),
     };
@@ -452,5 +463,17 @@ mod tests {
         let mut partial = snap(&notes, FOLDERS);
         partial.notes.remove("dossiers/garden/garden.md");
         assert!(check(&on(), &partial).iter().all(|f| f.rule != ORPHAN));
+    }
+
+    #[test]
+    fn dead_rows_with_more_text_are_only_reported() {
+        let index = "# Dossiers\n\n> [!navigation]\n> - [[gone|Gone]] (see the archive)\n";
+        let s = snap(&[("dossiers/dossiers.md", index)], &["dossiers"]);
+        let f: Vec<_> = check(&on(), &s)
+            .into_iter()
+            .filter(|f| f.rule == DEAD_LINK)
+            .collect();
+        assert_eq!(f.len(), 1);
+        assert!(f[0].fix.is_none());
     }
 }
