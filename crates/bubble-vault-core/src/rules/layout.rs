@@ -21,7 +21,7 @@ pub const WIKI_BLOCKS: &str = "wiki-blocks";
 pub const LOCATIONS: &str = "internal-link-in-locations";
 pub const PROJECT_META: &str = "project-meta-format";
 
-const SHORTCUTS_HEAD: &str = "> [!navigation|shortcuts]";
+pub(crate) const SHORTCUTS_HEAD: &str = "> [!navigation|shortcuts]";
 
 /// The kind of a folder note, from its folder and name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +77,7 @@ pub fn note_kind(profile: &Profile, path: &str) -> Option<NoteKind> {
 }
 
 /// The note the Back button of a folder note points at, without `.md`.
-fn back_target(profile: &Profile, folder: &str) -> String {
+pub(crate) fn back_target(profile: &Profile, folder: &str) -> String {
     let parent = split(folder).0;
     if parent.is_empty() {
         profile.layout.home.clone()
@@ -87,7 +87,7 @@ fn back_target(profile: &Profile, folder: &str) -> String {
 }
 
 /// A `file://` URL for a folder inside the vault.
-fn finder_url(base: &str, folder: &str) -> String {
+pub(crate) fn finder_url(base: &str, folder: &str) -> String {
     let full = format!("{}/{folder}", base.trim_end_matches('/'));
     let mut out = String::from("file://");
     for c in full.chars() {
@@ -269,7 +269,7 @@ fn shortcuts(
     ));
 }
 
-fn fill(template: &str, folder: &str) -> String {
+pub(crate) fn fill(template: &str, folder: &str) -> String {
     template
         .replace("{folder}", folder)
         .replace("{name}", split(folder).1)

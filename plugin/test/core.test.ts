@@ -10,6 +10,7 @@ test("profile defaults and errors", () => {
   const info = JSON.parse(wasm.loadProfile(""));
   assert.equal(info.heading, "Activity");
   assert.equal(info.inbox, "inbox");
+  assert.equal(info.navigationTileIcon, "folder");
   assert.throws(() => wasm.loadProfile("nope = 1"), /profile\.toml/);
 });
 
@@ -36,10 +37,21 @@ test("note to bubbles, whole note and selection", () => {
 
 test("plan capture avoids taken folders", () => {
   const plan = JSON.parse(
-    wasm.planCapture("", true, "Call the bank", "2026-12-02T14:05", ["inbox/20261202-call-the-bank"]),
+    wasm.planCapture("", true, "Call the bank", "2026-12-02T14:05", ["inbox/20261202-call-the-bank"], "/v"),
   );
   assert.equal(plan.path, "inbox/20261202-call-the-bank-2/20261202-call-the-bank-2.md");
   assert.match(plan.content, /status: "🔴 to-do"/);
+  assert.match(plan.content, /cssclasses: \[vault-navigation, .*vault-event-compact\]\n/);
+  assert.match(plan.content, /> - \[Finder\]\(file:\/\/\/v\/inbox\/20261202-call-the-bank-2\)\n/);
+  assert.match(plan.content, /> Status: 🔴 to-do\n>\n> \*14:05 · Me · Task status\*\n$/);
+  // From a wiki: the capture goes in that wiki.
+  assert.equal(wasm.captureOwner("", "dossiers/house/house.md"), "dossiers/house/house.md");
+  assert.equal(wasm.captureOwner("", "dossiers/dossiers.md"), undefined);
+  const owned = JSON.parse(
+    wasm.planCapture("", true, "Call", "2026-12-02T14:05", [], "/v", "dossiers/house/house.md", "dossier"),
+  );
+  assert.equal(owned.path, "dossiers/house/20261202-call/20261202-call.md");
+  assert.match(owned.content, /category: "dossier-task"\n/);
 });
 
 test("check finds rule violations with planned fixes", () => {
@@ -84,11 +96,12 @@ test("task status, dates, from note and move", () => {
   const source = "# Call\n\n- [ ] Send the quote\n";
   const made = JSON.parse(
     wasm.taskFromNote("", "inbox/20261201-call/20261201-call.md", source, 2, 2, "2026-12-02T11:00",
-      ["inbox/20261201-call/20261201-call.md"], ["inbox/20261202-send-the-quote"]),
+      ["inbox/20261201-call/20261201-call.md"], ["inbox/20261202-quote"], undefined, "Quote"),
   );
-  assert.equal(made.path, "inbox/20261202-send-the-quote-2/20261202-send-the-quote-2.md");
+  assert.equal(made.path, "inbox/20261202-quote-2/20261202-quote-2.md");
   assert.equal(made.before, source);
-  assert.match(made.after, /Task created: \[\[20261202-send-the-quote-2\]\]/);
+  assert.equal(made.after, "# Call\n\n- [[20261202-quote-2]]\n");
+  assert.equal(wasm.taskTitle(source, 2, 2), "Send the quote");
 
   const moved = JSON.parse(
     wasm.planMove("", "inbox/20261201-call/20261201-call.md", "dossiers",
@@ -101,7 +114,7 @@ test("profile settings read and write one key", () => {
   const s = JSON.parse(wasm.profileSettings(""));
   assert.equal(s.values["folders.inbox"], "inbox");
   assert.equal(s.values["rules.empty-folder"], "fix");
-  assert.equal(s.rules.length, 23);
+  assert.equal(s.rules.length, 27);
   assert.equal(s.values["folders.templates"], "");
   assert.equal(s.values["tasks.id_pattern"], "{code}-T{nn}");
   assert.equal(s.values["layers.adopt_bubble"], false);
@@ -138,6 +151,17 @@ test("planAdd picks the next item by note kind", () => {
     wasm.planAdd("", "dossiers/dossiers.md", "Garden", "2026-12-02T14:05", "id-1", ["dossiers/garden"]),
   );
   assert.equal(wiki.path, "dossiers/garden-2/garden-2.md");
+  assert.deepEqual(
+    wiki.changes.map((c: { path: string }) => c.path),
+    [
+      "dossiers/garden-2/garden-2.md",
+      "dossiers/garden-2/garden-2-events.base",
+      "dossiers/garden-2/garden-2-taken.base",
+    ],
+  );
+  assert.deepEqual(wiki.tile, { page: "dossiers/dossiers.md", title: "Garden" });
+  const tile = JSON.parse(wasm.addTile("dossiers/dossiers.md", "# Dossiers\n", wiki.path, "Garden"));
+  assert.equal(tile.after, "# Dossiers\n\n> [!navigation]\n> - [[dossiers/garden-2/garden-2|Garden]]\n");
 });
 
 test("check fixes a wrong Back button with the vault's Finder link", () => {
@@ -147,10 +171,11 @@ test("check fixes a wrong Back button with the vault's Finder link", () => {
     notes: { "dossiers/x/x.md": note },
     today: "2026-12-02",
     base: "/v",
-  })));
-  assert.equal(found.length, 1);
-  assert.equal(found[0].rule, "shortcuts");
-  const change = found[0].fix?.[0];
+  }))) as { rule: string; fix?: { op: string; after?: string }[] }[];
+  // The wiki rules report its missing frontmatter and blocks too.
+  const shortcuts = found.filter((f) => f.rule === "shortcuts");
+  assert.equal(shortcuts.length, 1);
+  const change = shortcuts[0].fix?.[0];
   assert.ok(change?.op === "replace");
   assert.equal(
     change.after,

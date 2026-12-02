@@ -21,6 +21,7 @@ pub mod rules;
 pub mod settings;
 pub mod slug;
 pub mod task;
+pub mod template;
 pub mod to_bubbles;
 pub mod uri;
 pub mod version;

@@ -29,6 +29,7 @@ pub struct Profile {
     pub layout: Layout,
     pub layers: Layers,
     pub ai: Ai,
+    pub templates: Templates,
     pub rules: BTreeMap<String, RuleMode>,
 }
 
@@ -211,6 +212,136 @@ impl Default for Ai {
     }
 }
 
+/// The shape of the notes Bubble Vault creates, and the fields the checks
+/// require of existing ones.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Templates {
+    /// `activity_contract` of every event.
+    pub activity_contract: String,
+    /// The classes every event has in `cssclasses`.
+    pub event_cssclasses: Vec<String>,
+    /// `category` of a new note event.
+    pub note_category: String,
+    /// `category` of a new task.
+    pub task_category: String,
+    /// The classes every wiki has in `cssclasses`.
+    pub wiki_cssclasses: Vec<String>,
+    /// The wiki templates, one per `category`. The first is the fallback.
+    pub wiki: Vec<WikiTemplate>,
+}
+
+/// The shape of a wiki of one `category`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WikiTemplate {
+    /// The `category` this template is for.
+    pub category: String,
+    /// The `type` of a wiki of this category.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Where new wikis of this category live (vault-relative); empty for
+    /// `folders.dossiers`. A new wiki in this folder gets this template.
+    #[serde(default)]
+    pub folder: String,
+    /// More frontmatter lines (without `---`) of a new wiki. May use
+    /// `{title}`, `{date}` and `{id}`.
+    #[serde(default)]
+    pub frontmatter: String,
+    /// The blocks of the wiki, in order, below the navigation buttons:
+    /// `events` and `tasks` (the wiki's own Bases, embedded, with buttons
+    /// to their lists), `locations`, `toc` and `project-meta`.
+    #[serde(default)]
+    pub blocks: Vec<String>,
+    /// The `category` of a task made in or from a wiki of this category;
+    /// empty for `templates.task_category`.
+    #[serde(default)]
+    pub task_category: String,
+}
+
+impl WikiTemplate {
+    fn new(category: &str, kind: &str, folder: &str, frontmatter: &str, blocks: &[&str]) -> Self {
+        Self {
+            category: category.into(),
+            kind: kind.into(),
+            folder: folder.into(),
+            frontmatter: frontmatter.into(),
+            blocks: blocks.iter().map(|b| b.to_string()).collect(),
+            task_category: String::new(),
+        }
+    }
+}
+
+/// The extra frontmatter of a dossier or project wiki.
+const TOPIC: &str =
+    "status: active\nlayer: wiki\ncreated: {date}\ntitle: {title}\nobsidianUIMode: preview";
+
+/// The blocks of a dossier wiki.
+const TOPIC_BLOCKS: &[&str] = &["events", "tasks", "locations", "toc"];
+
+/// The blocks of a project wiki: as a dossier, with the project-meta bar first.
+const PROJECT_BLOCKS: &[&str] = &["project-meta", "events", "tasks", "locations", "toc"];
+
+/// The blocks of a contact wiki: as a dossier, without locations.
+const CONTACT_BLOCKS: &[&str] = &["events", "tasks", "toc"];
+
+/// The extra frontmatter of a contact wiki.
+fn contact(kind: &str) -> String {
+    format!(
+        "id: {{id}}\ncontact_kind: {kind}\nname: {{title}}\nlayer: wiki\ncreated: {{date}}\nobsidianUIMode: preview"
+    )
+}
+
+impl Default for Templates {
+    fn default() -> Self {
+        Self {
+            activity_contract: "provenance-v1".into(),
+            event_cssclasses: [
+                "vault-navigation",
+                "vault-dashboard",
+                "vault-event",
+                "vault-event-v1-1",
+                "vault-event-compact",
+            ]
+            .map(String::from)
+            .to_vec(),
+            note_category: "source".into(),
+            task_category: "task".into(),
+            wiki_cssclasses: [
+                "folder-note",
+                "vault-navigation",
+                "vault-dashboard",
+                "vault-wiki",
+                "vault-wiki-direct",
+                "vault-wiki-events",
+            ]
+            .map(String::from)
+            .to_vec(),
+            wiki: vec![
+                WikiTemplate {
+                    task_category: "dossier-task".into(),
+                    ..WikiTemplate::new("dossier", "collection", "", TOPIC, TOPIC_BLOCKS)
+                },
+                WikiTemplate::new("project", "project", "", TOPIC, PROJECT_BLOCKS),
+                WikiTemplate::new(
+                    "person",
+                    "entity",
+                    "contacts/people",
+                    &contact("person"),
+                    CONTACT_BLOCKS,
+                ),
+                WikiTemplate::new(
+                    "organization",
+                    "entity",
+                    "contacts/companies",
+                    &contact("organization"),
+                    CONTACT_BLOCKS,
+                ),
+            ],
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RuleMode {
@@ -374,6 +505,7 @@ impl Default for Profile {
             layout: Layout::default(),
             layers: Layers::default(),
             ai: Ai::default(),
+            templates: Templates::default(),
             rules: BTreeMap::new(),
         }
     }

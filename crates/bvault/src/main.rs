@@ -51,7 +51,7 @@ USAGE:
                 [--at <YYYY-MM-DDTHH:MM>] [--dry-run]
   bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD> | --clear) [--dry-run]
   bvault task today --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--dry-run]
-  bvault task from-note --vault <dir> [--note <path> --lines <first>-<last>] [--dry-run]
+  bvault task from-note --vault <dir> [--note <path> --lines <first>-<last>] [--title <title>] [--dry-run]
   bvault move --vault <dir> --to <folder> [--note <path>] [--dry-run]
   bvault move <folder> <target> --vault <dir> [--dry-run] [--allow-findings] [--json]
   bvault package <note> --vault <dir> [--dry-run] [--allow-findings] [--json]
@@ -402,13 +402,16 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
         Some(value) => DateTime::parse(value).map_err(|e| e.to_string())?,
         None => now()?,
     };
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let request = Capture {
         kind,
         text: &text,
         at,
         author: flags.get("author").unwrap_or(&profile.author),
+        base: root.to_str(),
+        title: None,
+        owner: None,
     };
-    let root = vault.canonicalize().map_err(|e| e.to_string())?;
     // A second capture can take the same name between planning and
     // creating (a hotkey fired twice); plan again with the next suffix.
     for _ in 0..5 {

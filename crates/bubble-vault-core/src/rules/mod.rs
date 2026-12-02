@@ -9,6 +9,7 @@ pub mod layout;
 pub mod navigation;
 pub mod notes;
 pub mod tiles;
+pub mod wikis;
 
 mod css;
 
@@ -78,6 +79,7 @@ pub fn check_all(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out.extend(notes::check(profile, snapshot));
     out.extend(layout::check(profile, snapshot));
     out.extend(events::check(profile, snapshot));
+    out.extend(wikis::check(profile, snapshot));
     out.extend(navigation::check(profile, snapshot));
     out.extend(tiles::check(profile, snapshot));
     out.extend(layers::check(profile, snapshot));
@@ -153,5 +155,48 @@ pub(crate) fn callout_lines(text: &str) -> Vec<Option<(String, String)>> {
             }
             current.clone()
         })
+        .collect()
+}
+
+/// The findings `check_all` reports for freshly written files: the files
+/// (path and text) plus every folder above them, at 2026-12-02 14:05.
+#[cfg(test)]
+pub(crate) fn findings_for(
+    profile: &Profile,
+    files: &[(&str, &str)],
+    base: Option<&str>,
+) -> Vec<Finding> {
+    let mut entries: Vec<Entry> = Vec::new();
+    for (path, _) in files {
+        let mut folder = split(path).0;
+        while !folder.is_empty() {
+            if !entries.iter().any(|e| e.path == folder) {
+                entries.push(Entry {
+                    path: folder.to_string(),
+                    kind: EntryKind::Folder,
+                });
+            }
+            folder = split(folder).0;
+        }
+        entries.push(Entry {
+            path: path.to_string(),
+            kind: EntryKind::File,
+        });
+    }
+    let snapshot = Snapshot {
+        entries,
+        notes: files
+            .iter()
+            .filter(|(p, _)| p.ends_with(".md"))
+            .map(|(p, t)| (p.to_string(), t.to_string()))
+            .collect(),
+        today: Date::new(2026, 12, 2).unwrap(),
+        time: Some(Time::new(14, 5).unwrap()),
+        base: base.map(String::from),
+        snippets: BTreeMap::new(),
+    };
+    check_all(profile, &snapshot)
+        .into_iter()
+        .filter(|f| files.iter().any(|(p, _)| *p == f.path))
         .collect()
 }

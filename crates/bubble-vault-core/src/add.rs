@@ -1,13 +1,14 @@
 //! Add: the next item for the open note. A navigation page gets a new wiki
-//! in its folder (the inbox gets an event), a wiki gets a new event package,
-//! and an event gets a new bubble.
+//! from its wiki template, in its folder when that is a wiki area and in
+//! the dossiers folder otherwise (the inbox gets an event), a wiki gets a
+//! new event package, and an event gets a new bubble.
 
 use crate::capture::{self, Capture, CaptureError, Kind, shorten};
 use crate::date::DateTime;
-use crate::frontmatter::yaml_string;
 use crate::profile::Profile;
 use crate::rules::layout::{NoteKind, note_kind};
 use crate::slug::slugify;
+use crate::template::{self, within};
 use crate::writeset::Change;
 
 /// What Add does for a note.
@@ -15,8 +16,21 @@ use crate::writeset::Change;
 pub enum Plan {
     /// Add a bubble to the note itself.
     Bubble,
-    /// Create this file.
-    Create { path: String, content: String },
+    /// Make these files; `path` is the new note to open. A new wiki also
+    /// gets a tile on the navigation page of its folder (`tile`).
+    Create {
+        path: String,
+        changes: Vec<Change>,
+        tile: Option<Tile>,
+    },
+}
+
+/// The tile a new wiki gets: on the navigation page `page`, with `title`.
+/// See [`crate::rules::navigation::add_tile`].
+#[derive(Debug, PartialEq, Eq)]
+pub struct Tile {
+    pub page: String,
+    pub title: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -49,20 +63,25 @@ pub fn target(profile: &Profile, path: &str) -> Option<&'static str> {
 }
 
 /// Plan Add for the note at `path`. `text` is the new title (or the first
-/// bubble of an event), `id` fills `{id}` in a wiki template, and `taken`
-/// says whether a vault-relative folder already exists.
+/// bubble of an event), `id` fills `{id}` in a wiki template, `base` is the
+/// vault's folder on disk (for Finder buttons) and `taken` says whether a
+/// vault-relative folder already exists.
 pub fn plan(
     profile: &Profile,
     path: &str,
     text: &str,
     at: DateTime,
     id: &str,
+    base: Option<&str>,
     taken: impl Fn(&str) -> bool,
 ) -> Result<Plan, AddError> {
     let here = folder(path);
-    let create = |change: Change| match change {
-        Change::Create { path, content } => Ok(Plan::Create { path, content }),
-        _ => unreachable!("capture only creates"),
+    let create = |change: Change| {
+        Ok(Plan::Create {
+            path: change.target().to_string(),
+            changes: vec![change],
+            tile: None,
+        })
     };
     match target(profile, path).ok_or(AddError::NotANote)? {
         "bubble" => Ok(Plan::Bubble),
@@ -72,6 +91,9 @@ pub fn plan(
                 text,
                 at,
                 author: &profile.author,
+                base,
+                title: None,
+                owner: None,
             };
             capture::plan_in(
                 profile,
@@ -83,23 +105,47 @@ pub fn plan(
             .map_err(AddError::Capture)
             .and_then(create)
         }
-        _ => wiki(profile, &here, text, at, id, taken).map_err(AddError::Capture),
+        _ => wiki(profile, &here, text, at, id, base, taken).map_err(AddError::Capture),
     }
+}
+
+/// Where a new wiki made from the navigation page in `here` goes: there
+/// when it is a wiki area (the dossiers folder, a contacts group, the folder
+/// of a wiki template or `layout.add`, a configured navigation folder),
+/// else `folders.dossiers`.
+fn wiki_parent(profile: &Profile, here: &str) -> String {
+    let dossiers = clean(&profile.folders.dossiers);
+    let contacts = clean(&profile.folders.contacts);
+    let group = here
+        .strip_prefix(&format!("{contacts}/"))
+        .is_some_and(|g| !contacts.is_empty() && !g.is_empty() && !g.contains('/'));
+    let area = within(here, &dossiers)
+        || group
+        || profile
+            .templates
+            .wiki
+            .iter()
+            .any(|t| within(here, &t.folder))
+        || profile.layout.add.iter().any(|t| within(here, &t.folder))
+        || profile.layout.navigation.iter().any(|n| clean(n) == here);
+    if area { here.to_string() } else { dossiers }
 }
 
 fn wiki(
     profile: &Profile,
-    parent: &str,
+    here: &str,
     text: &str,
     at: DateTime,
     id: &str,
+    base: Option<&str>,
     taken: impl Fn(&str) -> bool,
 ) -> Result<Plan, CaptureError> {
     let title = capture::title(text);
     if title.is_empty() {
         return Err(CaptureError::EmptyText);
     }
-    let base = slugify(&title)
+    let parent = wiki_parent(profile, here);
+    let stem = slugify(&title)
         .map(|s| shorten(&s))
         .unwrap_or_else(|| "wiki".to_string());
     let folder = |name: &str| {
@@ -109,29 +155,49 @@ fn wiki(
             format!("{parent}/{name}")
         }
     };
-    let name = std::iter::once(base.clone())
-        .chain((2..=999).map(|n| format!("{base}-{n}")))
+    let name = std::iter::once(stem.clone())
+        .chain((2..=999).map(|n| format!("{stem}-{n}")))
         .find(|name| !taken(&folder(name)))
-        .ok_or_else(|| CaptureError::NoFreeName(base.clone()))?;
-    let template = profile
-        .layout
-        .add
-        .iter()
-        .filter(|t| {
-            let f = clean(&t.folder);
-            parent == f || parent.starts_with(&format!("{f}/"))
+        .ok_or_else(|| CaptureError::NoFreeName(stem.clone()))?;
+    let here = folder(&name);
+    let path = format!("{here}/{name}.md");
+    let content = template::wiki(
+        profile,
+        &template::Wiki {
+            title: &title,
+            folder: &here,
+            at,
+            id,
+            base,
+        },
+    );
+    let blocks = template::wiki_template(profile, &parent, None, None)
+        .map_or(&[][..], |t| t.blocks.as_slice());
+    let mut changes = vec![Change::Create {
+        path: path.clone(),
+        content,
+    }];
+    changes.extend(
+        template::base_files(profile, blocks, &here)
+            .into_iter()
+            .map(|(file, content)| Change::Create {
+                path: format!("{here}/{file}"),
+                content,
+            }),
+    );
+    // The folder note of the wiki's folder lists it, when it is a navigation page.
+    let page = (!parent.is_empty())
+        .then(|| {
+            format!(
+                "{parent}/{}.md",
+                parent.rsplit('/').next().unwrap_or(&parent)
+            )
         })
-        .max_by_key(|t| clean(&t.folder).len())
-        .map_or("type: reference", |t| t.frontmatter.as_str());
-    let frontmatter = template
-        .trim()
-        .replace("{date}", &at.date.to_string())
-        .replace("{id}", id)
-        // Last, so a title that contains a placeholder stays as typed.
-        .replace("{title}", &yaml_string(&title));
+        .filter(|page| note_kind(profile, page) == Some(NoteKind::Navigation));
     Ok(Plan::Create {
-        path: format!("{}/{name}.md", folder(&name)),
-        content: format!("---\n{frontmatter}\n---\n\n# {title}\n"),
+        path,
+        changes,
+        tile: page.map(|page| Tile { page, title }),
     })
 }
 
@@ -159,7 +225,23 @@ mod tests {
 
     fn created(plan: Plan) -> (String, String) {
         match plan {
-            Plan::Create { path, content } => (path, content),
+            Plan::Create { path, changes, .. } => match &changes[0] {
+                Change::Create { content, .. } => (path, content.clone()),
+                other => panic!("{other:?}"),
+            },
+            Plan::Bubble => panic!("expected Create"),
+        }
+    }
+
+    fn files(plan: Plan) -> Vec<(String, String)> {
+        match plan {
+            Plan::Create { changes, .. } => changes
+                .into_iter()
+                .map(|c| match c {
+                    Change::Create { path, content } => (path, content),
+                    other => panic!("{other:?}"),
+                })
+                .collect(),
             Plan::Bubble => panic!("expected Create"),
         }
     }
@@ -167,10 +249,135 @@ mod tests {
     #[test]
     fn navigation_page_gets_a_new_wiki() {
         let p = Profile::default();
-        let (path, content) =
-            created(plan(&p, "dossiers/dossiers.md", "Garden", at(), "x1", |_| false).unwrap());
+        let (path, content) = created(
+            plan(
+                &p,
+                "dossiers/dossiers.md",
+                "Garden",
+                at(),
+                "x1",
+                None,
+                |_| false,
+            )
+            .unwrap(),
+        );
         assert_eq!(path, "dossiers/garden/garden.md");
-        assert_eq!(content, "---\ntype: reference\n---\n\n# Garden\n");
+        assert_eq!(
+            content,
+            "---\ntype: collection\ncategory: \"dossier\"\nstatus: active\nlayer: wiki\ncreated: 2026-12-02\ntitle: \"Garden\"\nobsidianUIMode: preview\ncssclasses: [folder-note, vault-navigation, vault-dashboard, vault-wiki, vault-wiki-direct, vault-wiki-events]\n---\n\n# Garden\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n> - [[garden-events.base#Events|Events →]]\n> - [[garden-taken.base#All tasks|Tasks →]]\n\n> [!info|event-summary] Event notes\n>\n> ![[garden-events.base#Event notes]]\n\n> [!info|event-summary] Tasks\n>\n> ![[garden-taken.base#Task summary]]\n\n> [!navigation|locations]\n\n```wiki-toc\n```\n"
+        );
+    }
+
+    #[test]
+    fn new_wikis_pass_every_check() {
+        let p = Profile::from_toml(
+            "[layout]\nnavigation = [\"contacts/people\"]\n[[layout.wiki_blocks]]\nfind = \"{name}-events.base\"\ntext = \"![[{name}-events.base]]\"",
+        )
+        .unwrap();
+        for (page, want) in [
+            ("dossiers/dossiers.md", "dossiers/garden/garden.md"),
+            (
+                "contacts/people/people.md",
+                "contacts/people/garden/garden.md",
+            ),
+            // `contacts` itself is no wiki area: the wiki goes to dossiers.
+            ("contacts/contacts.md", "dossiers/garden/garden.md"),
+            ("areas/areas.md", "dossiers/garden/garden.md"),
+        ] {
+            let made = files(plan(&p, page, "Garden", at(), "c-1", Some("/v"), |_| false).unwrap());
+            let (path, content) = &made[0];
+            assert_eq!(path, want);
+            assert!(content.contains("![[garden-events.base]]\n"), "{content}");
+            let dir = want.rsplit_once('/').unwrap().0;
+            assert_eq!(made[1].0, format!("{dir}/garden-events.base"));
+            assert_eq!(made[2].0, format!("{dir}/garden-taken.base"));
+            let all: Vec<(&str, &str)> =
+                made.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+            let found = crate::rules::findings_for(&p, &all, Some("/v"));
+            assert!(found.is_empty(), "{page}: {found:#?}");
+        }
+    }
+
+    #[test]
+    fn a_new_project_gets_its_meta_bar_and_passes_every_check() {
+        let mut p = Profile::default();
+        let project = p
+            .templates
+            .wiki
+            .iter_mut()
+            .find(|t| t.category == "project");
+        project.unwrap().folder = "projects".into();
+        let made = files(
+            plan(
+                &p,
+                "projects/projects.md",
+                "App",
+                at(),
+                "c-1",
+                Some("/v"),
+                |_| false,
+            )
+            .unwrap(),
+        );
+        let (path, content) = &made[0];
+        assert_eq!(path, "projects/app/app.md");
+        assert!(
+            content.contains("> - [[app-taken.base#All tasks|Tasks →]]\n\n> [!info|project-meta] Project\n> **Status** active\n\n> [!info|event-summary]"),
+            "{content}"
+        );
+        let all: Vec<(&str, &str)> = made.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+        let found = crate::rules::findings_for(&p, &all, Some("/v"));
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
+    #[test]
+    fn a_new_wiki_gets_one_tile_on_its_navigation_page() {
+        use crate::rules::navigation::add_tile;
+        let p = Profile::from_toml("[layout]\nnavigation = [\"contacts/people\"]").unwrap();
+        let tile = |page: &str| match plan(&p, page, "Garden | Tools", at(), "c-1", None, |_| false)
+            .unwrap()
+        {
+            Plan::Create { tile, path, .. } => (tile, path),
+            Plan::Bubble => panic!("expected Create"),
+        };
+        // From `contacts` the wiki goes to dossiers, so the dossiers page lists it.
+        let (t, path) = tile("contacts/contacts.md");
+        let t = t.unwrap();
+        assert_eq!(t.page, "dossiers/dossiers.md");
+        let shortcuts = "> [!navigation|shortcuts]\n> - [[home|Back]]\n";
+        let page = format!(
+            "# Dossiers\n\n{shortcuts}\n> [!navigation]\n> - [[dossiers/house/house|House]]\n\nText\n"
+        );
+        let Some(Change::Replace { after, .. }) = add_tile(&t.page, &page, &path, &t.title) else {
+            panic!()
+        };
+        assert_eq!(
+            after,
+            format!(
+                "# Dossiers\n\n{shortcuts}\n> [!navigation]\n> - [[dossiers/house/house|House]]\n> - [[dossiers/garden-tools/garden-tools|Garden - Tools]]\n\nText\n"
+            )
+        );
+        // A second run adds nothing.
+        assert_eq!(add_tile(&t.page, &after, &path, &t.title), None);
+        // Without a tile block, one is made under the shortcuts.
+        let bare = format!("# Dossiers\n\n{shortcuts}");
+        let Some(Change::Replace { after, .. }) = add_tile(&t.page, &bare, &path, &t.title) else {
+            panic!()
+        };
+        assert_eq!(
+            after,
+            format!(
+                "# Dossiers\n\n{shortcuts}\n> [!navigation]\n> - [[dossiers/garden-tools/garden-tools|Garden - Tools]]\n"
+            )
+        );
+        // A contacts group that is a navigation page lists its own wikis.
+        let (t, _) = tile("contacts/people/people.md");
+        assert_eq!(t.unwrap().page, "contacts/people/people.md");
+        // An event gets no tile.
+        assert!(matches!(
+            plan(&p, "dossiers/x/x.md", "Call", at(), "c-1", None, |_| false).unwrap(),
+            Plan::Create { tile: None, .. }
+        ));
     }
 
     #[test]
@@ -186,14 +393,17 @@ mod tests {
                 "Ada Lane",
                 at(),
                 "c-7",
+                None,
                 |_| false,
             )
             .unwrap(),
         );
         assert_eq!(path, "contacts/people/ada-lane/ada-lane.md");
-        assert_eq!(
-            content,
-            "---\nid: c-7\ncontact_kind: person\ncreated: 2026-12-02\n---\n\n# Ada Lane\n"
+        assert!(
+            content.starts_with(
+                "---\ntype: entity\ncategory: \"person\"\nid: c-7\ncontact_kind: person\ncreated: 2026-12-02\ncssclasses: [folder-note,"
+            ),
+            "{content}"
         );
     }
 
@@ -204,22 +414,25 @@ mod tests {
         )
         .unwrap();
         let (_, content) = created(
-            plan(&p, "dossiers/dossiers.md", "Plan {date}", at(), "x", |_| {
-                false
-            })
+            plan(
+                &p,
+                "dossiers/dossiers.md",
+                "Plan {date}",
+                at(),
+                "x",
+                None,
+                |_| false,
+            )
             .unwrap(),
         );
-        assert!(
-            content.starts_with("---\nname: \"Plan {date}\"\n"),
-            "{content}"
-        );
+        assert!(content.contains("\nname: \"Plan {date}\"\n"), "{content}");
     }
 
     #[test]
     fn taken_wiki_name_gets_a_suffix() {
         let p = Profile::default();
         let (path, _) = created(
-            plan(&p, "dossiers/dossiers.md", "Garden", at(), "", |f| {
+            plan(&p, "dossiers/dossiers.md", "Garden", at(), "", None, |f| {
                 f == "dossiers/garden"
             })
             .unwrap(),
@@ -237,6 +450,7 @@ mod tests {
                 "Cut hedge",
                 at(),
                 "",
+                Some("/v"),
                 |_| false,
             )
             .unwrap(),
@@ -246,6 +460,13 @@ mod tests {
             "dossiers/garden/20261202-cut-hedge/20261202-cut-hedge.md"
         );
         assert!(content.contains("# Cut hedge"));
+        assert!(
+            content.contains("> - [[dossiers/garden/garden|Back]]\n> - [Finder](file:///v/dossiers/garden/20261202-cut-hedge)\n"),
+            "{content}"
+        );
+        assert!(content.contains("event_date: 2026-12-02\n"), "{content}");
+        let found = crate::rules::findings_for(&p, &[(&path, &content)], Some("/v"));
+        assert!(found.is_empty(), "{found:#?}");
     }
 
     #[test]
@@ -259,6 +480,7 @@ mod tests {
                 "x",
                 at(),
                 "",
+                None,
                 |_| false
             ),
             Ok(Plan::Bubble)

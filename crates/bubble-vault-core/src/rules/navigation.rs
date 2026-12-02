@@ -135,7 +135,55 @@ fn missing_children(
         .iter()
         .map(|c| format!("> - [[{}|{}]]", link_to(files, c), label(snapshot, c)))
         .collect();
+    let (after, line) = with_rows(text, &rows);
+    let count = missing.len();
+    let names: Vec<&str> = missing.iter().map(|m| without_md(m)).collect();
+    out.extend(finding(
+        profile,
+        MISSING_CHILD,
+        path,
+        line,
+        format!(
+            "{count} {} not listed: {}.",
+            if count == 1 {
+                "child is"
+            } else {
+                "children are"
+            },
+            names.join(", ")
+        ),
+        Some(WriteSet::single(Change::Replace {
+            path: path.to_string(),
+            before: text.to_string(),
+            after,
+        })),
+    ));
+}
 
+/// The navigation page `page` (with `text`) with a tile for the new note
+/// `note` titled `title`, or None when the page already links to it. The
+/// tile goes at the end of the `[!navigation]` tile block, which is made
+/// under the buttons when there is none; the shortcuts stay as they are.
+pub fn add_tile(page: &str, text: &str, note: &str, title: &str) -> Option<Change> {
+    let index = LinkIndex::new([note]);
+    if wikilinks(text)
+        .iter()
+        .any(|l| index.resolve(l.target) == Some(note))
+    {
+        return None;
+    }
+    let row = format!("> - [[{}|{}]]", without_md(note), title.replace('|', "-"));
+    Some(Change::Replace {
+        path: page.to_string(),
+        before: text.to_string(),
+        after: with_rows(text, &[row]).0,
+    })
+}
+
+/// `text` with `rows` added to the end of its tile block, or in a new tile
+/// block under the buttons; also the 1-based line of the block's first row
+/// when the block already existed.
+fn with_rows(text: &str, rows: &[String]) -> (String, Option<usize>) {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut new: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
     let line = match tile_block(&lines) {
@@ -157,7 +205,7 @@ fn missing_children(
                 block.push(String::new());
             }
             block.push("> [!navigation]".to_string());
-            block.extend(rows);
+            block.extend(rows.iter().cloned());
             if after < lines.len() && !lines[after].trim().is_empty() {
                 block.push(String::new());
             }
@@ -165,28 +213,7 @@ fn missing_children(
             None
         }
     };
-    let count = missing.len();
-    let names: Vec<&str> = missing.iter().map(|m| without_md(m)).collect();
-    out.extend(finding(
-        profile,
-        MISSING_CHILD,
-        path,
-        line,
-        format!(
-            "{count} {} not listed: {}.",
-            if count == 1 {
-                "child is"
-            } else {
-                "children are"
-            },
-            names.join(", ")
-        ),
-        Some(WriteSet::single(Change::Replace {
-            path: path.to_string(),
-            before: text.to_string(),
-            after: new.join("\n"),
-        })),
-    ));
+    (new.join("\n"), line)
 }
 
 /// A row that holds one link and nothing else but quote and list markers.

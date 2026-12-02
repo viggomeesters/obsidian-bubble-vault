@@ -8,7 +8,7 @@ use crate::frontmatter::is_plain_key;
 use crate::profile::{Locale, NameCase, Profile, RuleMode};
 
 /// Every checker rule, in the order the settings show them.
-pub const RULE_IDS: [&str; 23] = [
+pub const RULE_IDS: [&str; 27] = [
     "empty-folder",
     "folder-note-missing",
     "readme-instead-of-folder-note",
@@ -23,6 +23,10 @@ pub const RULE_IDS: [&str; 23] = [
     "wiki-blocks",
     "event-frontmatter",
     "event-source",
+    "wiki-frontmatter",
+    "wiki-bases-missing",
+    "wiki-locations-missing",
+    "wiki-toc-missing",
     "internal-link-in-locations",
     "loose-activity-text",
     "project-meta-format",

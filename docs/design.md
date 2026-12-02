@@ -106,6 +106,15 @@ adopt_bubble = false              # adopting adds a bubble to the topic note
 # """
 # event_prompt = "Event: {note}\nWiki: {wiki}\n\nProcess this note … Set `processed: {today}`.\n"
 
+[templates]                       # the shape of new notes; the checks require it
+activity_contract = "provenance-v1"
+event_cssclasses = ["vault-navigation", "vault-dashboard", "vault-event", "vault-event-v1-1", "vault-event-compact"]
+note_category = "source"          # category of a new note event
+task_category = "task"            # category of a new task (a wiki template may set its own)
+wiki_cssclasses = ["folder-note", "vault-navigation", "vault-dashboard", "vault-wiki", "vault-wiki-direct", "vault-wiki-events"]
+# [[templates.wiki]]: category, type, folder, frontmatter, blocks, task_category — one per category
+# (dossier, project, person, organization; see examples/profile.toml)
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
@@ -129,12 +138,12 @@ Every action has one id. The same id is used as the Obsidian command, the sideba
 
 | Action | Id | Needs the open note | Writes |
 | --- | --- | --- | --- |
-| Quick Note | `capture.note` | no | new inbox event package |
-| Quick Task | `capture.task` | no | new inbox event package with status `todo` |
+| Quick Note | `capture.note` | no | new event package in the inbox, or in the wiki that is open |
+| Quick Task | `capture.task` | no | the same, with status `todo` and a status bubble |
 | New event in dossier | `dossier.new-event` | the open dossier (or `--dossier`) | new event package next to the wiki |
 | Add Bubble | `bubble.add` | yes | one bubble appended to Activity |
 | Note to Bubbles | `note.to-bubbles` | yes | loose paragraphs moved into bubbles (one per paragraph, a list stays one bubble, all stamped now) |
-| Task from Note | `task.from-selection` | yes (selection) | new task package, link back in a bubble |
+| Task from Note | `task.from-selection` | yes (selection) | new task package; the selection becomes a link to it |
 | Task status | `task.status <state>` | yes | `status` field plus a bubble recording the change and reason |
 | Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | yes | date fields |
 | Move note | `note.move` | yes | package moved, links updated |
@@ -152,7 +161,9 @@ Task details, as built in M4:
 - A note is a task when its frontmatter has `type: task`. The status is stored as the state's label (`"🟠 in progress"`); a label or an id is recognised when reading.
 - Every status change adds a bubble `Status: 🔴 to-do → 🟠 in progress`, with the reason below it when one is given. A note without a status can get one; its bubble has no arrow. Choosing the status, plan date or deadline the task already has reconfirms it: a bubble `Status stays 🟠 in progress` or `Plan stays 2026-12-05` with the optional reason, and only an existing `updated` field changes. The CLI reconfirms the status this way; its `task plan` and `task deadline` leave a same date as it is.
 - Plan, Today and Deadline write `tasks.plan_field` (default `work_date`) and `tasks.deadline_field` (default `due`) as `YYYY-MM-DD`, or remove the field. They only work on a task. Only that one frontmatter line changes.
-- Task from Note takes the selected lines (in the CLI `--lines a-b`, counted from 1). List markers, checkboxes and quote marks are dropped from the text. The new task package lands next to the source: beside its package folder for an event package, in the same folder otherwise. Its first bubble holds the text and `From [[source]]`; the source gets a bubble `Task created: [[task]]`. Links use the shortest unique form.
+- Every new event (Quick Note, Quick Task, Add on a wiki, Task from Note) comes from one template in the core: frontmatter `type`, `category`, `created`, `event_date`, `captured`, `source`, `cssclasses` and `activity_contract` from `[templates]`, the title, the Back and Finder buttons, then the Activity section. A task in a wiki whose template sets `task_category` gets that category (a dossier task: `dossier-task`). A new task's first bubble is followed by a status bubble `Status: 🔴 to-do` (source `Task status`), as the Status button writes it; a note has none. Quick Note and Quick Task made while a wiki, or an event or note inside one, is open go in that wiki, with Back to it; otherwise in the inbox. A new event passes every check.
+- Every new wiki (**+ New wiki** on a navigation page) comes from the wiki template of its folder (`[[templates.wiki]]`; the first, dossier, is the fallback): `type`, `category`, the template's frontmatter (or `layout.add` lines when they match the folder), `templates.wiki_cssclasses`, the title, the Back and Finder buttons, the blocks of its template (`blocks`: its own `<slug>-events.base` and `<slug>-taken.base` with embeds and buttons, locations, contents, and for a project first a one-line `[!info|project-meta]` bar; persons and organizations have no locations) and `layout.wiki_blocks`. The Bases are created with the note, and the navigation page of its folder gets a tile for it in its `[!navigation]` tile block (`navigation::add_tile`; never in the shortcuts). From a folder that is no wiki area (not the dossiers folder, a contacts group, a template or `layout.add` folder or a `layout.navigation` folder) it goes to `folders.dossiers`. A new wiki passes every check.
+- Task from Note takes the selected lines (in the CLI `--lines a-b`, counted from 1). List markers, checkboxes and quote marks are dropped from the text. The plugin proposes the first line as the title in a dialog where it can be changed (the CLI takes `--title`). The new task package lands next to the source: beside its package folder for an event package, in the same folder otherwise. It is an event note from the template above, with `source_note: "[[source]]"`; its first bubble holds the text and `From [[source]]`. In the source the selected lines become one bare link `[[task]]`, keeping the quote and list marks of the first line (a checkbox is dropped), any callout header and blank lines after the text. A selection that touches the frontmatter or a bubble footer, or runs into a second callout, is refused. A task made in or from a wiki gets the wiki's `task_category`, in the plugin, the CLI and the `event-frontmatter` fix alike. Links use the shortest unique form.
 - AI prompt builds a ready-made instruction from `[ai] wiki_prompt` or `event_prompt` and copies it; nothing runs an agent, calls a network or starts a process. On a wiki it lists the unprocessed events (no `processed` value) whose nearest wiki is this one, as absolute paths with their links; on an event it covers that event and the nearest wiki above it. Placeholders: `{note}`, `{wiki}`, `{events}`, `{today}`; other `{name}`s are refused when the profile loads. With nothing unprocessed, or an event without a wiki above it, no prompt is built and a notice says why. The toast reads "Prompt copied (n events)" ("Prompt gekopieerd (n events)" with `locale = "nl"`).
 - Stage task (needs `[layers] raw`) puts a file in a new raw package `<topic>/<raw>/<slug>/<slug>.md`. The folder note gets `id` (the next free one from `tasks.id_pattern`, counted over every note in the vault, ignored folders included), `type: task`, the status of `capture.task_state`, `source` (the file's vault path, its absolute path when it came from outside, or `--source`) and `created`. A file in the vault is moved and its links are updated; a text file from outside is copied byte for byte (other files from outside are refused). A note keeps its text as `<slug>-original.md`. The write set is checked like `bvault apply` before anything is written. `id` and `source` are never rewritten, so a moved package keeps both and `resolve` finds it, also after `bvault move <folder> <target>` (`move_note::plan_folder_move`).
 - Adopt source works like Stage task, with an id from `layers.raw_id_pattern` and a folder note holding only `id`, `source` and `adopted`. With `layers.adopt_bubble` the topic's folder note gets a bubble `Adopted [[package]] (<id>).` (source `Raw adopt`). The original is moved or copied unchanged, byte for byte; a binary file from outside the vault has to be moved into the vault first, because write sets carry text.
@@ -198,8 +209,14 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `folder-out-of-place` | a folder directly in the contacts root that is not `people` or `companies` | move it to its contact group (from `contact_kind`) or to the dossiers |
 | `bubble-malformed` | a bubble without footer or day header, an invalid or out-of-order day, callouts without a blank line between them | insert the missing blank lines; report the rest |
 | `link-style` | aliased or path-qualified wikilinks where the profile wants bare `[[slug]]` | rewrite the link |
+| `event-frontmatter` | an event without `type`, `category`, `created`, `event_date` (tasks too), `activity_contract` or one of `templates.event_cssclasses`, or with a class of `templates.wiki_cssclasses` that is no event class (`folder-note`): a dated package is no folder note, tasks included | add what is missing from the template and the date in the name and drop the wiki classes; other fields and classes stay |
+| `event-source` | an event without `source` | report only |
+| `wiki-frontmatter` | a wiki without `type` or one of `templates.wiki_cssclasses`, or with a `type` other than the template of its `category` | add what is missing from the wiki's template; other fields and classes stay; a wrong type is reported only |
+| `wiki-bases-missing` | a wiki without its own `<slug>-events.base` or `<slug>-taken.base`, their embeds or their buttons, when its template lists `events` or `tasks` | create the Bases from the template and insert the embeds in template order and the buttons in the shortcuts callout; an existing Base is never replaced |
+| `wiki-locations-missing` | a wiki whose template lists `locations` without a `[!navigation\|locations]` block | insert the block in template order |
+| `wiki-toc-missing` | a wiki whose template lists `toc` without a `wiki-toc` block | insert the block in template order |
 | `internal-link-in-locations` | a wikilink inside a `[!navigation|locations]` block | move it into the note as a bare link under Relations |
-| `loose-activity-text` | text in the Activity section outside a bubble | wrap it into bubbles, as Note to Bubbles does |
+| `loose-activity-text` | text in the Activity section outside a bubble; in an event also loose text between the title and Activity (or in an event without an Activity section) | wrap it into bubbles, as Note to Bubbles does |
 | `project-meta-format` | a `[!info|project-meta]` bar with bullets or more than one line | put the fields on one line, separated by ` · ` |
 | `index-missing-child` | a navigation page without a link to a direct subfolder or note (off by default) | add a row to its `[!navigation]` tile block |
 | `index-dead-link` | a navigation page linking to a note that does not exist (off by default) | remove the dead rows from the tile block |
@@ -229,7 +246,7 @@ plugin/                    TypeScript Obsidian plugin: sidebar view, commands, U
 
 ## 8. Styling
 
-`styles.css` ships with the plugin and styles everything the plugin creates: the navigation row on a wiki, event headers, Activity day headers and bubbles, and the checker view. Classes are prefixed `bv-`, and callout styles key on the callout types from the profile. Colours use Obsidian theme variables, with overrides exposed through Style Settings when that plugin is installed. A vault that used separate CSS snippets for this can drop them.
+`styles.css` ships with the plugin and styles everything the plugin creates: the navigation row on a wiki, event headers, Activity day headers and bubbles, the compact project-meta bar, the navigation tiles (each tile of a plain `[!navigation]` block gets the `layout.navigation_tile_icon` icon and one tile style), and the checker view. Classes are prefixed `bv-`, and callout styles key on the callout types from the profile. Colours use Obsidian theme variables, with overrides exposed through Style Settings when that plugin is installed. A vault that used separate CSS snippets for this can drop them.
 
 ## 9. Migration from predecessor tools
 

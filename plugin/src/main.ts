@@ -26,6 +26,7 @@ import {
 	findings,
 	fixNote,
 	prompt,
+	vaultBase,
 } from "./checker.ts";
 import { type AddTarget, type Finding, type NoteKind, core, type ProfileInfo } from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
@@ -72,6 +73,17 @@ export default class BubbleVaultPlugin extends Plugin {
 			(leaf) =>
 				new CheckerView(leaf, async () => (await this.profile())?.toml ?? null),
 		);
+
+		// Every tile of a `[!navigation]` block gets the one profile icon and
+		// the one tile style of styles.css; shortcuts and locations stay as they are.
+		this.registerMarkdownPostProcessor(async (el) => {
+			const blocks = Array.from(
+				el.querySelectorAll<HTMLElement>('.callout[data-callout="navigation"]'),
+			).filter((b) => !b.getAttribute("data-callout-metadata"));
+			if (blocks.length === 0) return;
+			const icon = await this.tileIcon();
+			for (const block of blocks) navigationTiles(block, icon);
+		});
 
 		this.addRibbonIcon(
 			"message-square-plus",
@@ -230,6 +242,27 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 	}
 
+	private tileIconCache: { at: number; icon: Promise<string> } | null = null;
+
+	/** The navigation tile icon of the profile; `folder` when it cannot be
+	 * read. The profile sits in a hidden folder without vault events, so the
+	 * icon is read again after a few seconds rather than on every render. */
+	tileIcon(): Promise<string> {
+		const now = Date.now();
+		if (this.tileIconCache && now - this.tileIconCache.at < 5000) return this.tileIconCache.icon;
+		const icon = (async () => {
+			const adapter = this.app.vault.adapter;
+			try {
+				const toml = (await adapter.exists(PROFILE_PATH)) ? await adapter.read(PROFILE_PATH) : "";
+				return core.loadProfile(toml).navigationTileIcon || "folder";
+			} catch {
+				return "folder";
+			}
+		})();
+		this.tileIconCache = { at: now, icon };
+		return icon;
+	}
+
 	// ---- Actions -----------------------------------------------------------
 
 	/**
@@ -339,9 +372,11 @@ export default class BubbleVaultPlugin extends Plugin {
 		);
 		if (!text?.trim()) return;
 		try {
-			const here = file.parent;
-			const taken =
-				here?.children.filter((c) => c instanceof TFolder).map((c) => c.path) ?? [];
+			// A new wiki may land outside this folder, so every folder counts.
+			const taken = this.app.vault
+				.getAllLoadedFiles()
+				.filter((f) => f instanceof TFolder)
+				.map((f) => f.path);
 			const plan = core.planAdd(
 				profile.toml,
 				file.path,
@@ -349,16 +384,27 @@ export default class BubbleVaultPlugin extends Plugin {
 				stamp(new Date()),
 				crypto.randomUUID(),
 				taken,
+				vaultBase(this.app),
 			);
 			if ("bubble" in plan) {
 				await this.addBubble(text, file.path);
 				return;
 			}
-			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
-			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
-				await this.app.vault.createFolder(folder);
+			// The note and, for a wiki, its own Bases and a tile on its navigation page.
+			const changes = [...plan.changes];
+			const page = plan.tile && this.app.vault.getAbstractFileByPath(plan.tile.page);
+			if (plan.tile && page instanceof TFile) {
+				const tile = core.addTile(
+					page.path,
+					await this.app.vault.read(page),
+					plan.path,
+					plan.tile.title,
+				);
+				if (tile) changes.push(tile);
 			}
-			const made = await this.app.vault.create(plan.path, plan.content);
+			await applyFix(this.app, changes);
+			const made = this.app.vault.getAbstractFileByPath(plan.path);
+			if (!(made instanceof TFile)) throw new Error(`${plan.path} was not created`);
 			// Give the new note its buttons and blocks straight away.
 			await fixNote(this.app, profile.toml, made.path);
 			new Notice(`${ADD_LABEL[what]}: ${made.basename}`);
@@ -447,12 +493,17 @@ export default class BubbleVaultPlugin extends Plugin {
 		const profile = await this.profile();
 		if (!profile) return;
 		try {
+			// From a wiki (or an event in one) the capture goes in that wiki.
+			const from = this.app.workspace.getActiveFile()?.path;
 			const plan = core.planCapture(
 				profile.toml,
 				task,
 				body,
 				stamp(new Date()),
-				this.inboxFolders(profile),
+				this.vaultPaths(),
+				vaultBase(this.app),
+				from,
+				this.ownerCategory(profile.toml, from),
 			);
 			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
 			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
@@ -557,15 +608,27 @@ export default class BubbleVaultPlugin extends Plugin {
 		const profile = await this.profile();
 		if (!profile) return;
 		try {
+			const source = editor.getValue();
+			const title = await askText(
+				this.app,
+				"Task from selection",
+				"Task name",
+				false,
+				core.taskTitle(source, lines),
+			);
+			if (!title?.trim()) return;
 			const paths = this.vaultPaths();
 			const plan = core.taskFromNote(
 				profile.toml,
 				target.file.path,
-				editor.getValue(),
+				source,
 				lines,
 				stamp(new Date()),
 				this.app.vault.getFiles().map((f) => f.path),
 				paths,
+				vaultBase(this.app),
+				title.trim(),
+				this.ownerCategory(profile.toml, target.file.path),
 			);
 			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
 			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
@@ -574,7 +637,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			const file = await this.app.vault.create(plan.path, plan.content);
 			const done = await this.rewrite(target, (note) => {
 				if (note !== plan.before)
-					throw new Error(`the note changed; task ${file.basename} has no bubble here`);
+					throw new Error(`the note changed; task ${file.basename} has no link here`);
 				return plan.after;
 			});
 			if (done) new Notice(`Task created: ${file.basename}`);
@@ -748,15 +811,30 @@ export default class BubbleVaultPlugin extends Plugin {
 			.filter((p) => p !== "/");
 	}
 
-	/** Folders that already exist in the inbox, as vault paths. */
-	inboxFolders(profile: Profile): string[] {
-		const inbox = this.app.vault.getAbstractFileByPath(
-			normalizePath(profile.info.inbox),
-		);
-		if (!(inbox instanceof TFolder)) return [];
-		return inbox.children
-			.filter((c) => c instanceof TFolder)
-			.map((c) => c.path);
+	/** The `category` of the wiki a capture made from `from` goes in. */
+	ownerCategory(toml: string, from: string | undefined): string | undefined {
+		const owner = from ? core.captureOwner(toml, from) : null;
+		const file = owner ? this.app.vault.getAbstractFileByPath(owner) : null;
+		const value: unknown =
+			file instanceof TFile
+				? this.app.metadataCache.getFileCache(file)?.frontmatter?.category
+				: undefined;
+		return typeof value === "string" ? value : undefined;
+	}
+
+}
+
+/** Mark a `[!navigation]` tile block and put `icon` in front of each tile. */
+function navigationTiles(block: HTMLElement, icon: string): void {
+	if (block.hasClass("bv-tiles")) return;
+	block.addClass("bv-tiles");
+	for (const item of Array.from(block.querySelectorAll<HTMLElement>(".callout-content li"))) {
+		// One icon per tile, in front of its first link.
+		const link = item.querySelector<HTMLElement>(":scope > a, :scope > p > a");
+		if (!link) continue;
+		const span = createSpan({ cls: "bv-tile-icon" });
+		setIcon(span, icon);
+		link.prepend(span);
 	}
 }
 
@@ -1121,9 +1199,10 @@ function askText(
 	title: string,
 	placeholder: string,
 	allowEmpty = false,
+	initial = "",
 ): Promise<string | null> {
 	return new Promise((resolve) =>
-		new TextModal(app, title, placeholder, resolve, allowEmpty).open(),
+		new TextModal(app, title, placeholder, resolve, allowEmpty, initial).open(),
 	);
 }
 
@@ -1137,6 +1216,7 @@ class TextModal extends Modal {
 		private readonly placeholder: string,
 		private readonly resolve: (value: string | null) => void,
 		private readonly allowEmpty = false,
+		private readonly initial = "",
 	) {
 		super(app);
 	}
@@ -1148,6 +1228,8 @@ class TextModal extends Modal {
 			cls: "bv-input",
 			attr: { placeholder: this.placeholder, rows: "5" },
 		});
+		area.value = this.initial;
+		this.value = this.initial;
 		area.addEventListener("input", () => (this.value = area.value));
 		area.addEventListener(
 			"keydown",
@@ -1162,7 +1244,10 @@ class TextModal extends Modal {
 					.setCta()
 					.onClick(() => this.submit()),
 			);
-		window.setTimeout(() => area.focus(), 0);
+		window.setTimeout(() => {
+			area.focus();
+			area.select();
+		}, 0);
 	}
 
 	private submit(): void {

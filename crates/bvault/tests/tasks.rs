@@ -153,7 +153,10 @@ fn from_note_creates_a_task_next_to_the_package() {
         text.contains("> Send the quote\n>\n> From [[20261201-call]]\n"),
         "{text}"
     );
-    assert!(read(&v, source).contains("> Task created: [[20261202-send-the-quote]]\n"));
+    assert_eq!(
+        read(&v, source),
+        "# Call\n\n- [[20261202-send-the-quote]]\nother\n"
+    );
     fs::remove_dir_all(&v).unwrap();
 }
 

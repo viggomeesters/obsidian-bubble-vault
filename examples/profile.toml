@@ -83,6 +83,70 @@ adopt_bubble = false              # adopting adds a bubble to the topic note
 # """
 # event_prompt = "Event: {note}\nWiki: {wiki}\n\nProcess this note … Set `processed: {today}`.\n"
 
+[templates]                       # the shape of new notes; the checks require it
+activity_contract = "provenance-v1"
+event_cssclasses = ["vault-navigation", "vault-dashboard", "vault-event", "vault-event-v1-1", "vault-event-compact"]
+note_category = "source"          # category of a new note event
+task_category = "task"            # category of a new task
+wiki_cssclasses = ["folder-note", "vault-navigation", "vault-dashboard", "vault-wiki", "vault-wiki-direct", "vault-wiki-events"]
+
+# One wiki template per category; the first is the fallback. A new wiki
+# under `folder` gets that template; otherwise it goes to folders.dossiers.
+# `frontmatter` may use {title}, {date} and {id}. layout.add, when it
+# matches the folder, replaces these lines. `blocks` lists the wiki's blocks
+# in order below the buttons: events and tasks (the wiki's own
+# <name>-events.base and <name>-taken.base, embedded, with buttons to their
+# lists), locations, toc and project-meta. `task_category` is the category
+# of a task made in or from such a wiki (default: templates.task_category).
+[[templates.wiki]]
+category = "dossier"
+type = "collection"
+task_category = "dossier-task"
+frontmatter = """
+status: active
+layer: wiki
+created: {date}
+title: {title}
+obsidianUIMode: preview"""
+blocks = ["events", "tasks", "locations", "toc"]
+
+[[templates.wiki]]
+category = "project"
+type = "project"
+frontmatter = """
+status: active
+layer: wiki
+created: {date}
+title: {title}
+obsidianUIMode: preview"""
+blocks = ["project-meta", "events", "tasks", "locations", "toc"]
+
+[[templates.wiki]]
+category = "person"
+type = "entity"
+folder = "contacts/people"
+frontmatter = """
+id: {id}
+contact_kind: person
+name: {title}
+layer: wiki
+created: {date}
+obsidianUIMode: preview"""
+blocks = ["events", "tasks", "toc"]
+
+[[templates.wiki]]
+category = "organization"
+type = "entity"
+folder = "contacts/companies"
+frontmatter = """
+id: {id}
+contact_kind: organization
+name: {title}
+layer: wiki
+created: {date}
+obsidianUIMode: preview"""
+blocks = ["events", "tasks", "toc"]
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
@@ -98,6 +162,10 @@ shortcuts = "report"
 wiki-blocks = "report"
 event-frontmatter = "report"
 event-source = "report"
+wiki-frontmatter = "report"
+wiki-bases-missing = "report"
+wiki-locations-missing = "report"
+wiki-toc-missing = "report"
 internal-link-in-locations = "report"
 loose-activity-text = "report"
 project-meta-format = "report"

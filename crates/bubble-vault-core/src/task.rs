@@ -8,12 +8,12 @@ use crate::event::is_package_note;
 use crate::frontmatter::{self, FrontmatterError, yaml_string};
 use crate::links::link_to;
 use crate::profile::Profile;
+use crate::rules::layout::{NoteKind, note_kind};
 use crate::writeset::{Change, WriteSet};
 
 /// Source label on bubbles written by a status change.
 pub const STATUS_SOURCE: &str = "Task status";
-/// Source label on a task made from a selection, and on the bubble in the
-/// note it came from.
+/// Source label on a task made from a selection.
 pub const FROM_NOTE_SOURCE: &str = "Task from Note";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -35,6 +35,9 @@ pub enum TaskError {
         lines: usize,
     },
     Capture(CaptureError),
+    /// The selection overlaps the frontmatter or a bubble footer, or runs
+    /// into a second callout; replacing it would break the note.
+    UnsafeSelection,
 }
 
 impl std::fmt::Display for TaskError {
@@ -52,6 +55,10 @@ impl std::fmt::Display for TaskError {
             Self::Frontmatter(e) => e.fmt(f),
             Self::Activity(e) => e.fmt(f),
             Self::EmptySelection => write!(f, "the selection holds no text"),
+            Self::UnsafeSelection => write!(
+                f,
+                "select text inside one block: the selection may not touch the frontmatter or a bubble footer, or run into a second callout"
+            ),
             Self::BadLines { from, to, lines } => write!(
                 f,
                 "lines {}-{} are outside the note, which has {lines} lines",
@@ -270,6 +277,9 @@ pub fn selection_text(note: &str, from: usize, to: usize) -> Result<String, Task
             lines: lines.len(),
         });
     }
+    if !safe_selection(&lines, from, to) {
+        return Err(TaskError::UnsafeSelection);
+    }
     let mut picked: Vec<&str> = lines[from..=to].to_vec();
     let quoted = picked
         .iter()
@@ -294,6 +304,32 @@ pub fn selection_text(note: &str, from: usize, to: usize) -> Result<String, Task
         return Err(TaskError::EmptySelection);
     }
     Ok(text)
+}
+
+/// Whether lines `from..=to` can be replaced by a link without breaking
+/// the note: outside the frontmatter, no bubble footer, and no callout
+/// header after the first line.
+fn safe_selection(lines: &[&str], from: usize, to: usize) -> bool {
+    let frontmatter_end = (lines.first().map(|l| l.trim_end()) == Some("---"))
+        .then(|| lines.iter().skip(1).position(|l| l.trim_end() == "---"))
+        .flatten()
+        .map(|i| i + 1);
+    if frontmatter_end.is_some_and(|end| from <= end) {
+        return false;
+    }
+    lines[from..=to].iter().enumerate().all(|(i, line)| {
+        let t = line.trim_start();
+        let Some(content) = t.strip_prefix('>') else {
+            return true;
+        };
+        let content = content.trim_start_matches(['>', ' ']).trim_end();
+        let header = content.starts_with("[!");
+        let footer = content.len() > 1
+            && content.starts_with('*')
+            && content.ends_with('*')
+            && content.contains(" · ");
+        !(footer || (header && i > 0))
+    })
 }
 
 fn clean_first_line(line: &str) -> String {
@@ -342,10 +378,24 @@ pub struct FromNote<'a> {
     pub author: &'a str,
     /// Every file path in the vault, for the shortest unique link.
     pub files: &'a [&'a str],
+    /// The vault's folder on disk, for the Finder button.
+    pub base: Option<&'a str>,
+    /// The task's title; `None` takes [`suggested_title`].
+    pub title: Option<&'a str>,
+    /// The `category` of the wiki the task goes in, when the caller knows
+    /// it; otherwise read from the source when that is the wiki itself.
+    pub owner: Option<&'a str>,
+}
+
+/// The title Task from Note proposes for the selected lines: the first line
+/// of the cleaned selection.
+pub fn suggested_title(note: &str, from: usize, to: usize) -> Result<String, TaskError> {
+    Ok(capture::title(&selection_text(note, from, to)?))
 }
 
 /// Plan a new task package from selected lines, linked both ways: the task
-/// says where it came from, the note gets a bubble with a link to the task.
+/// is an event note with the selection in its first bubble and the source
+/// in `source_note`; in the source the selection becomes a link to the task.
 pub fn from_note(
     profile: &Profile,
     input: &FromNote<'_>,
@@ -354,30 +404,40 @@ pub fn from_note(
     let selection = selection_text(input.source, input.from, input.to)?;
     let back = link_to(input.files, input.source_path);
     let text = format!("{selection}\n\nFrom [[{back}]]");
+    let parent = task_parent(input.source_path);
+    // When the source is the wiki the task goes in, its category is the owner's.
+    let (_, name) = crate::rules::split(&parent);
+    let own = (input.source_path == format!("{parent}/{name}.md")
+        && note_kind(profile, input.source_path) == Some(NoteKind::Wiki))
+    .then(|| frontmatter::get(input.source, "category"))
+    .flatten();
     let capture = Capture {
         kind: Kind::Task,
         text: &text,
         at: input.at,
         author: input.author,
+        base: input.base,
+        title: input.title,
+        owner: input.owner.or(own.as_deref()),
     };
-    let parent = task_parent(input.source_path);
     let create = capture::plan_in(profile, &capture, &parent, FROM_NOTE_SOURCE, taken)
         .map_err(TaskError::Capture)?;
-    let task_path = create.target().to_string();
-    let mut files = input.files.to_vec();
-    files.push(&task_path);
-    let link = link_to(&files, &task_path);
-    let bubble = Bubble {
-        at: input.at,
-        speaker: Speaker::Human,
-        author: input.author,
-        source: FROM_NOTE_SOURCE,
-        text: &format!("Task created: [[{link}]]"),
+    let Change::Create { path, content } = create else {
+        unreachable!("a capture plans one Create");
     };
-    let after = add_bubble(profile, input.source, &bubble).map_err(TaskError::Activity)?;
+    let content = frontmatter::set(
+        &content,
+        "source_note",
+        Some(&yaml_string(&format!("[[{back}]]"))),
+    )
+    .map_err(TaskError::Frontmatter)?;
+    let mut files = input.files.to_vec();
+    files.push(&path);
+    let link = link_to(&files, &path);
+    let after = replace_selection(input.source, input.from, input.to, &link);
     Ok(WriteSet {
         changes: vec![
-            create,
+            Change::Create { path, content },
             Change::Replace {
                 path: input.source_path.to_string(),
                 before: input.source.to_string(),
@@ -385,6 +445,64 @@ pub fn from_note(
             },
         ],
     })
+}
+
+/// The quote marks, indent and list marker a line starts with; a checkbox
+/// is dropped.
+fn marks(line: &str) -> String {
+    let mut rest = line;
+    let mut out = String::new();
+    loop {
+        let t = rest.trim_start_matches([' ', '\t']);
+        out.push_str(&rest[..rest.len() - t.len()]);
+        rest = t;
+        match rest.strip_prefix('>') {
+            Some(r) => {
+                out.push('>');
+                rest = r;
+            }
+            None => break,
+        }
+    }
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let marker = ["- ", "* ", "+ "]
+        .into_iter()
+        .find(|m| rest.starts_with(m))
+        .map(str::len)
+        .or_else(|| (digits > 0 && rest[digits..].starts_with(". ")).then_some(digits + 2));
+    if let Some(n) = marker {
+        out.push_str(&rest[..n]);
+    }
+    out
+}
+
+/// `source` with the selected lines (zero-based, inclusive) replaced by one
+/// line holding `[[link]]`, with the marks of the first selected line;
+/// callout headers and blank lines after the selected text stay.
+fn replace_selection(source: &str, from: usize, to: usize, link: &str) -> String {
+    let mut out = String::new();
+    let mut linked = false;
+    for (i, line) in source.split_inclusive('\n').enumerate() {
+        if i < from || i > to {
+            out.push_str(line);
+            continue;
+        }
+        let body = line.trim_end_matches(['\n', '\r']);
+        let ending = &line[body.len()..];
+        let content = body.trim_start_matches(['>', ' ', '\t']);
+        let blank = content.trim().is_empty();
+        if body.trim_start().starts_with('>') && content.starts_with("[!") {
+            out.push_str(line);
+        } else if blank && linked {
+            // A blank line after the selected text keeps separating what follows.
+            out.push_str(line);
+        } else if !linked && !blank {
+            linked = true;
+            out.push_str(&format!("{}[[{link}]]", marks(body)));
+            out.push_str(if ending.is_empty() { "" } else { ending });
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -562,6 +680,26 @@ mod tests {
     }
 
     #[test]
+    fn a_selection_that_would_break_the_note_is_refused() {
+        let note = "---\ntype: note\n---\n# N\n\n> [!activity-message|human] A\n> One\n>\n> *14:05 · A · Add Bubble*\n\n> [!activity-message|human] A\n> Two\n>\n> *14:06 · A · Add Bubble*\n";
+        let unsafe_at =
+            |from, to| selection_text(note, from, to) == Err(TaskError::UnsafeSelection);
+        // The frontmatter, a footer, and a run into the next bubble.
+        assert!(unsafe_at(1, 1));
+        assert!(unsafe_at(2, 3));
+        assert!(unsafe_at(6, 8));
+        assert!(unsafe_at(6, 11));
+        // Inside one bubble, and from its header on, is fine.
+        assert_eq!(selection_text(note, 6, 6).unwrap(), "One");
+        assert_eq!(selection_text(note, 5, 7).unwrap(), "One");
+        // The blank line before the footer stays.
+        assert_eq!(
+            replace_selection(note, 6, 7, "t"),
+            note.replace("> One\n>\n> *14:05", "> [[t]]\n>\n> *14:05")
+        );
+    }
+
+    #[test]
     fn task_goes_next_to_the_package_or_folder() {
         assert_eq!(task_parent("inbox/20261202-call/20261202-call.md"), "inbox");
         assert_eq!(task_parent("dossiers/house/house.md"), "dossiers/house");
@@ -569,25 +707,31 @@ mod tests {
         assert_eq!(task_parent("root.md"), "");
     }
 
-    #[test]
-    fn from_note_creates_a_linked_task() {
-        let p = profile();
-        let source = "# House\n\n- Fix the roof\n";
+    fn from_house(source: &str, from: usize, title: Option<&str>) -> WriteSet {
         let files = ["dossiers/house/house.md"];
-        let set = from_note(
-            &p,
+        from_note(
+            &profile(),
             &FromNote {
                 source_path: "dossiers/house/house.md",
                 source,
-                from: 2,
-                to: 2,
+                from,
+                to: from,
                 at: at(),
                 author: "Alex",
+                base: Some("/vault"),
                 files: &files,
+                title,
+                owner: None,
             },
             |_| false,
         )
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn from_note_creates_a_linked_task() {
+        let source = "# House\n\n- Fix the roof\n";
+        let set = from_house(source, 2, None);
         let Change::Create { path, content } = &set.changes[0] else {
             panic!("{set:?}")
         };
@@ -596,6 +740,11 @@ mod tests {
             "dossiers/house/20261202-fix-the-roof/20261202-fix-the-roof.md"
         );
         assert!(content.contains("type: task\n"), "{content}");
+        assert!(content.contains("category: \"task\"\n"), "{content}");
+        assert!(
+            content.contains("source_note: \"[[house]]\"\n"),
+            "{content}"
+        );
         assert!(
             content.contains("source: \"Task from Note\"\n"),
             "{content}"
@@ -608,9 +757,59 @@ mod tests {
             panic!("{set:?}")
         };
         assert_eq!(before, source);
+        // The selection becomes a bare link, with its list mark.
+        assert_eq!(after, "# House\n\n- [[20261202-fix-the-roof]]\n");
+    }
+
+    #[test]
+    fn task_from_a_wiki_follows_the_event_template_and_passes_every_check() {
+        let source = "---\ntype: collection\ncategory: dossier\n---\n# House\n\nDeadline: 2026-12-08\nmore\n";
+        let set = from_house(source, 6, Some("Book the window cleaner"));
+        let Change::Create { path, content } = &set.changes[0] else {
+            panic!("{set:?}")
+        };
+        assert_eq!(
+            path,
+            "dossiers/house/20261202-book-the-window-cleaner/20261202-book-the-window-cleaner.md"
+        );
         assert!(
-            after.contains("> Task created: [[20261202-fix-the-roof]]\n"),
+            content.contains("\n# Book the window cleaner\n"),
+            "{content}"
+        );
+        assert!(
+            content.contains("category: \"dossier-task\"\n"),
+            "{content}"
+        );
+        assert!(
+            content.contains("> - [[dossiers/house/house|Back]]\n"),
+            "{content}"
+        );
+        // The selection stays in the first bubble, the status follows it.
+        let first = content.find("> Deadline: 2026-12-08\n").expect(content);
+        let status = content.find("> Status: 🔴 to-do\n").expect(content);
+        assert!(first < status, "{content}");
+        let found = crate::rules::findings_for(&profile(), &[(path, content)], Some("/vault"));
+        assert!(found.is_empty(), "{found:#?}\n{content}");
+        let Change::Replace { after, .. } = &set.changes[1] else {
+            panic!("{set:?}")
+        };
+        assert!(
+            after.ends_with("\n[[20261202-book-the-window-cleaner]]\nmore\n"),
             "{after}"
         );
+        assert_eq!(
+            suggested_title(source, 6, 7).as_deref(),
+            Ok("Deadline: 2026-12-08")
+        );
+    }
+
+    #[test]
+    fn a_quoted_selection_keeps_its_callout() {
+        let note = "a\n> [!note] Hi\n> - [ ] Call\n> more\nb\n";
+        assert_eq!(
+            replace_selection(note, 1, 3, "x"),
+            "a\n> [!note] Hi\n> - [[x]]\nb\n"
+        );
+        assert_eq!(replace_selection("1. one", 0, 0, "x"), "1. [[x]]");
     }
 }

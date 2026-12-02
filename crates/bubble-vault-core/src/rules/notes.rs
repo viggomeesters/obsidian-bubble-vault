@@ -4,14 +4,15 @@
 //! - `bubble-malformed`: callouts glued to the quote above them (Obsidian
 //!   merges them), bubbles without a footer or before the first day header,
 //!   and day headers out of order.
-//! - `loose-activity-text`: text in the Activity section outside a bubble;
-//!   the fix wraps it into bubbles, as Note to Bubbles does.
+//! - `loose-activity-text`: text in the Activity section outside a bubble,
+//!   and in an event also text above it (or in an event without one); the
+//!   fix wraps it into bubbles, as Note to Bubbles does.
 //! - `link-style`: wikilinks with an alias, or with a folder path where the
 //!   name alone is unique.
 
 use std::collections::BTreeMap;
 
-use super::layout::LOCATIONS;
+use super::layout::{LOCATIONS, NoteKind, note_kind};
 use super::{EntryKind, Finding, Snapshot, callout_lines, finding, is_skipped};
 use crate::date::{Date, DateTime, Time};
 use crate::links::{Fences, LinkIndex, rewrite_links};
@@ -45,7 +46,11 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             date: snapshot.today,
             time,
         });
-        activity(profile, path, text, at, &mut out);
+        let event = note_kind(profile, path) == Some(NoteKind::Event);
+        activity(profile, path, text, at, event, &mut out);
+        if event {
+            event_loose(profile, path, text, at, &mut out);
+        }
         links(profile, path, text, &index, &mut out);
     }
     out
@@ -92,6 +97,7 @@ fn activity(
     path: &str,
     text: &str,
     at: Option<DateTime>,
+    event: bool,
     out: &mut Vec<Finding>,
 ) {
     let heading = format!("## {}", profile.activity.heading);
@@ -117,7 +123,19 @@ fn activity(
         ));
     }
     let section = &rest[..end];
-    loose(profile, path, text, section, at, out);
+    // An event's loose text is checked on the whole note (`event_loose`).
+    if !event && let Some(first) = first_loose(section) {
+        let to = section.last().map_or(first, |(n, _)| *n);
+        loose(
+            profile,
+            path,
+            text,
+            first,
+            Some((first - 1, to - 1)),
+            at,
+            out,
+        );
+    }
 
     let day_prefix = format!("> [!{}|", profile.activity.day_callout);
     let message_prefix = format!("> [!{}|", profile.activity.message_callout);
@@ -215,33 +233,68 @@ fn activity(
 
 /// Text in the Activity section outside a bubble. Detection and fix share
 /// Note to Bubbles, so only what it would move counts.
+/// The first line of `section` that may be loose text (1-based).
+fn first_loose(section: &[(usize, &str)]) -> Option<usize> {
+    section
+        .iter()
+        .find(|(_, l)| {
+            let t = l.trim_start();
+            !t.is_empty()
+                && !t.starts_with('>')
+                && !t.starts_with('|')
+                && !t.starts_with("<!--")
+                && !t.starts_with("![[")
+                && !t.starts_with("%%")
+                && !t.starts_with('#')
+        })
+        .map(|(n, _)| *n)
+}
+
+/// An event holds nothing but its title, buttons and Activity: loose text
+/// above the Activity section (or in a note without one) counts too, and
+/// the fix moves it into bubbles as Note to Bubbles on the whole note does.
+fn event_loose(
+    profile: &Profile,
+    path: &str,
+    text: &str,
+    at: Option<DateTime>,
+    out: &mut Vec<Finding>,
+) {
+    let heading = format!("## {}", profile.activity.heading);
+    let lines = prose_lines(text);
+    // Above the first `##` section, and inside the Activity section.
+    let above = lines
+        .iter()
+        .position(|(_, l)| l.starts_with("## "))
+        .unwrap_or(lines.len());
+    let mut candidates = lines[..above].to_vec();
+    if let Some(start) = lines.iter().position(|(_, l)| l.trim_end() == heading) {
+        let rest = &lines[start + 1..];
+        let end = rest
+            .iter()
+            .position(|(_, l)| is_section_heading(l))
+            .unwrap_or(rest.len());
+        candidates.extend_from_slice(&rest[..end]);
+    }
+    if let Some(first) = first_loose(&candidates) {
+        loose(profile, path, text, first, None, at, out);
+    }
+}
+
 fn loose(
     profile: &Profile,
     path: &str,
     text: &str,
-    section: &[(usize, &str)],
+    first: usize,
+    lines: Option<(usize, usize)>,
     at: Option<DateTime>,
     out: &mut Vec<Finding>,
 ) {
-    let Some(first) = section.iter().find(|(_, l)| {
-        let t = l.trim_start();
-        !t.is_empty()
-            && !t.starts_with('>')
-            && !t.starts_with('|')
-            && !t.starts_with("<!--")
-            && !t.starts_with("![[")
-            && !t.starts_with("%%")
-            && !t.starts_with('#')
-    }) else {
-        return;
-    };
-    let from = first.0 - 1;
-    let to = section.last().map_or(from, |(n, _)| n - 1);
     let request = |at| Request {
         at,
         author: &profile.author,
         source: "Note to Bubbles",
-        lines: Some((from, to)),
+        lines,
     };
     // The clock only stamps the bubbles; without it the finding has no fix.
     let probe = DateTime {
@@ -267,7 +320,7 @@ fn loose(
         profile,
         LOOSE,
         path,
-        Some(first.0),
+        Some(first),
         format!(
             "{count} {} in {} outside a bubble.",
             if count == 1 {
@@ -490,6 +543,32 @@ mod tests {
         assert!(
             after.contains("> Typed here.\n>\n> *09:30 · Me · Note to Bubbles*"),
             "{after}"
+        );
+    }
+
+    #[test]
+    fn loose_text_above_an_events_activity_becomes_a_bubble() {
+        let path = "dossiers/house/20261202-call/20261202-call.md";
+        let note = "# Call\n\n> [!navigation|shortcuts]\n> - [[house]]\n\nTask from mail.\n\n- Deadline: 2026-12-08\n";
+        let found = run(&[(path, note)], &[]);
+        let loose: Vec<_> = found.iter().filter(|f| f.rule == LOOSE).collect();
+        assert_eq!(loose.len(), 1, "{found:?}");
+        assert_eq!(loose[0].line, Some(6));
+        let Change::Replace { after, .. } = &loose[0].fix.as_ref().unwrap().changes[0] else {
+            panic!()
+        };
+        assert!(
+            after.starts_with("# Call\n\n> [!navigation|shortcuts]\n> - [[house]]\n\n## Activity"),
+            "{after}"
+        );
+        assert!(after.contains("> Task from mail.\n"), "{after}");
+        assert!(after.contains("> - Deadline: 2026-12-08\n"), "{after}");
+        assert!(run(&[(path, after)], &[]).iter().all(|f| f.rule != LOOSE));
+        // A wiki keeps its text above Activity.
+        assert!(
+            run(&[("dossiers/house/house.md", note)], &[])
+                .iter()
+                .all(|f| f.rule != LOOSE)
         );
     }
 

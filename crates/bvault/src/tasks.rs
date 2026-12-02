@@ -156,6 +156,9 @@ pub(crate) fn from_note(flags: &Flags) -> Result<(), String> {
         .map(|e| e.path.as_str())
         .collect();
     let author = flags.get("author").unwrap_or(&profile.author).to_string();
+    let owner = bubble_vault_core::capture::owner_category(&profile, rel, |p| {
+        snap.notes.get(p).map(String::as_str)
+    });
     let plan = task::from_note(
         &profile,
         &FromNote {
@@ -166,6 +169,9 @@ pub(crate) fn from_note(flags: &Flags) -> Result<(), String> {
             at: at(flags)?,
             author: &author,
             files: &files,
+            base: root.to_str(),
+            title: flags.get("title"),
+            owner: owner.as_deref(),
         },
         |path| fs::symlink_metadata(root.join(path)).is_ok(),
     )
