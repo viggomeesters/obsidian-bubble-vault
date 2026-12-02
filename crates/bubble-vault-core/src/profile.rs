@@ -101,7 +101,7 @@ pub struct TaskState {
     pub label: String,
 }
 
-/// Quick Note and Quick Task.
+/// Quick Note, Quick Task and Quick Bookmark.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Capture {
@@ -111,6 +111,8 @@ pub struct Capture {
     pub note_source: String,
     /// Source label on the first bubble of a Quick Task.
     pub task_source: String,
+    /// Source label on the first bubble of a Quick Bookmark.
+    pub bookmark_source: String,
 }
 
 /// The standard parts of folder notes: navigation buttons and wiki blocks.
@@ -669,6 +671,7 @@ impl Default for Capture {
             task_state: "todo".into(),
             note_source: "Quick Note".into(),
             task_source: "Quick Task".into(),
+            bookmark_source: "Quick Bookmark".into(),
         }
     }
 }

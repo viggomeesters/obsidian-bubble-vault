@@ -145,6 +145,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			callback: () => void this.capture(true),
 		});
 		this.addCommand({
+			id: "capture.bookmark",
+			name: "Quick bookmark",
+			icon: "bookmark",
+			callback: () => void this.bookmark(),
+		});
+		this.addCommand({
 			id: "task.status",
 			name: "Task: set status",
 			icon: "circle-dot",
@@ -538,6 +544,68 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 	}
 
+	/** Keep a URL as a note; the same URL in the target folder opens that note. */
+	async bookmark(url?: string, title?: string): Promise<void> {
+		const link =
+			url ?? (await askText(this.app, "Quick bookmark", "https://…"));
+		if (!link?.trim()) return;
+		const name =
+			title ??
+			(await askText(this.app, "Title", "Title (optional; empty uses the URL)", true));
+		if (name === null) return;
+		const profile = await this.profile();
+		if (!profile) return;
+		try {
+			// From a wiki (or an event in one) the bookmark goes in that wiki.
+			const from = this.app.workspace.getActiveFile()?.path;
+			const folder = core.bookmarkFolder(profile.toml, from);
+			const plan = core.planBookmark(
+				profile.toml,
+				link,
+				name,
+				stamp(new Date()),
+				folder,
+				this.vaultPaths(),
+				vaultBase(this.app),
+				await this.notesIn(folder),
+			);
+			if (plan.existing || plan.content === undefined) {
+				const file = this.app.vault.getAbstractFileByPath(plan.path);
+				new Notice(`Already bookmarked: ${plan.path}`);
+				if (file instanceof TFile) await this.app.workspace.getLeaf(false).openFile(file);
+				return;
+			}
+			const dir = plan.path.slice(0, plan.path.lastIndexOf("/"));
+			if (dir && !this.app.vault.getAbstractFileByPath(dir)) {
+				await this.app.vault.createFolder(dir);
+			}
+			const file = await this.app.vault.create(plan.path, plan.content);
+			new Notice(`Quick bookmark saved: ${file.basename}`);
+			await this.app.workspace.getLeaf(false).openFile(file);
+		} catch (error) {
+			fail(error);
+		}
+	}
+
+	/** The notes directly in `folder`: package notes and loose notes. */
+	async notesIn(folder: string): Promise<{ path: string; text: string }[]> {
+		const dir = folder
+			? this.app.vault.getAbstractFileByPath(folder)
+			: this.app.vault.getRoot();
+		if (!(dir instanceof TFolder)) return [];
+		const notes: { path: string; text: string }[] = [];
+		for (const child of dir.children) {
+			const note =
+				child instanceof TFolder
+					? this.app.vault.getAbstractFileByPath(`${child.path}/${child.name}.md`)
+					: child;
+			if (note instanceof TFile && note.extension === "md") {
+				notes.push({ path: note.path, text: await this.app.vault.cachedRead(note) });
+			}
+		}
+		return notes;
+	}
+
 	/** Set the status; asks for the state and an optional reason when missing. */
 	async taskStatus(state?: string, reason?: string, path?: string): Promise<void> {
 		const target = this.target(path);
@@ -803,6 +871,8 @@ export default class BubbleVaultPlugin extends Plugin {
 				return this.capture(false, text);
 			case "capture.task":
 				return this.capture(true, text);
+			case "capture.bookmark":
+				return this.bookmark(params.url || text || undefined, params.title ?? "");
 			case "task.status":
 				return this.taskStatus(params.state || undefined, params.reason ?? "", file);
 			case "task.plan":
@@ -1246,6 +1316,7 @@ class ActionsView extends ItemView {
 		const capture = section("Capture");
 		row(capture, "sticky-note", "Quick note", "capture.note", () => void this.plugin.capture(false));
 		row(capture, "square-check", "Quick task", "capture.task", () => void this.plugin.capture(true));
+		row(capture, "bookmark", "Quick bookmark", "capture.bookmark", () => void this.plugin.bookmark());
 
 		const check = section("Check");
 		row(check, "file-search", "This note", "check.note", () => void this.plugin.check("note"));

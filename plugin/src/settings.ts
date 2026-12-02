@@ -367,6 +367,11 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 			name: "Quick task source",
 			desc: "Source label on the first bubble of a Quick task.",
 		});
+		text_(el, {
+			key: "capture.bookmark_source",
+			name: "Quick bookmark source",
+			desc: "Source label on the first bubble of a Quick bookmark.",
+		});
 
 		new Setting(el)
 			.setName("Layers")

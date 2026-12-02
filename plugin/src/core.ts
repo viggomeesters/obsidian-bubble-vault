@@ -22,6 +22,7 @@ export interface ProfileInfo {
   taskStates: { id: string; label: string }[];
   noteSource: string;
   taskSource: string;
+  bookmarkSource: string;
   planField: string;
   deadlineField: string;
   /** The one Lucide icon of every navigation tile. */
@@ -168,6 +169,35 @@ export const core = {
       path: string;
       content: string;
     };
+  },
+  /** The folder a Quick Bookmark made from `from` goes in. */
+  bookmarkFolder(toml: string, from?: string): string {
+    return init().bookmarkFolder(toml, from);
+  },
+  /** A new bookmark note, or the note in `folder` that has the same URL. */
+  planBookmark(
+    toml: string,
+    url: string,
+    title: string,
+    at: string,
+    folder: string,
+    taken: string[],
+    base: string | undefined,
+    notes: { path: string; text: string }[],
+  ): { path: string; content?: string; existing: boolean } {
+    return JSON.parse(
+      init().planBookmark(
+        toml,
+        url,
+        title,
+        at,
+        folder,
+        taken,
+        base,
+        notes.map((n) => n.path),
+        notes.map((n) => n.text),
+      ),
+    ) as { path: string; content?: string; existing: boolean };
   },
   taskInfo(toml: string, note: string): TaskInfo {
     return JSON.parse(init().taskInfo(toml, note)) as TaskInfo;

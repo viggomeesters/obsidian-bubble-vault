@@ -160,6 +160,26 @@ pub fn plan_in(
     source: &str,
     taken: impl Fn(&str) -> bool,
 ) -> Result<Change, CaptureError> {
+    plan_with(profile, capture, parent, source, &Extra::default(), taken)
+}
+
+/// What a capture adds to the plain event: more frontmatter lines (already
+/// rendered as `key: value`) and the slug used when the title gives none.
+#[derive(Debug, Default)]
+pub(crate) struct Extra<'a> {
+    pub frontmatter: &'a [String],
+    pub fallback_slug: Option<&'a str>,
+}
+
+/// [`plan_in`] with [`Extra`] frontmatter and fallback slug.
+pub(crate) fn plan_with(
+    profile: &Profile,
+    capture: &Capture<'_>,
+    parent: &str,
+    source: &str,
+    extra: &Extra<'_>,
+    taken: impl Fn(&str) -> bool,
+) -> Result<Change, CaptureError> {
     // Drop a byte-order mark and turn CRLF and lone CR into LF.
     let text = capture
         .text
@@ -178,9 +198,12 @@ pub fn plan_in(
         Kind::Task => Some(task_status(profile)?),
     };
 
-    let slug = slugify(&title)
-        .map(|s| shorten(&s))
-        .unwrap_or_else(|| capture.kind.as_str().to_string());
+    let slug = slugify(&title).map(|s| shorten(&s)).unwrap_or_else(|| {
+        extra
+            .fallback_slug
+            .unwrap_or(capture.kind.as_str())
+            .to_string()
+    });
     let base = format!("{}-{slug}", capture.at.date.compact());
     let parent = parent
         .split('/')
@@ -214,7 +237,7 @@ pub fn plan_in(
             source,
             status,
             owner: capture.owner,
-            extra: &[],
+            extra: extra.frontmatter,
             base: capture.base,
         },
     );
