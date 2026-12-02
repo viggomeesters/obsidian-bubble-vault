@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
 ### Added
 
 - Sidebar: the kind of the open note (navigation, wiki or event, from folder and name), a **Fix** button that applies every fix for that note at once, and a **Checks** list with a Fix per finding. The other actions sit under **More**.
@@ -14,6 +16,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - `link-style` keeps aliases inside navigation callouts.
+- Note to Bubbles also converts loose text inside the Activity section, below the last bubble.
+
+### Fixed
+
+- The checker panel no longer stays empty when it opens.
 
 ## [1.0.0] - 2026-12-02
 
@@ -41,5 +48,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.0.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.1.0...HEAD
+[1.1.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.0.0...1.1.0
 [1.0.0]: https://github.com/viggomeesters/obsidian-bubble-vault/releases/tag/1.0.0
