@@ -10,7 +10,7 @@ use bubble_vault_core::{Change, WriteSet};
 use bubble_vault_fs::inside;
 
 use crate::checker::{snapshot, today};
-use crate::{Exit, Flags, load, now, writes};
+use crate::{Exit, Flags, load, writes};
 
 /// `owner` is a wiki folder (or its wiki note); with `--new` it is the name
 /// of a new dossier, made like New wiki makes it.
@@ -18,10 +18,7 @@ pub(crate) fn assign(flags: &Flags, note: &str, owner: &str) -> Result<Exit, Str
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     inside(&root, note)?;
-    let at = match flags.get("at") {
-        Some(text) => bubble_vault_core::date::DateTime::parse(text).map_err(|e| e.to_string())?,
-        None => now()?,
-    };
+    let at = crate::clock::at(flags, &profile)?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
     let base = root.to_str();
     // A new dossier: its files and its tile first, then the move into it.

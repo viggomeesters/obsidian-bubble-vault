@@ -9,6 +9,7 @@ use bubble_vault_core::date::{Date, DateTime};
 use bubble_vault_core::move_note;
 use bubble_vault_core::task::{self, DateField, FromNote};
 use bubble_vault_core::to_bubbles::{self, Request};
+use bubble_vault_core::zone::{self, SourceTime};
 use bubble_vault_core::{Change, Profile};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
@@ -17,8 +18,18 @@ fn profile(toml: &str) -> Result<Profile, JsError> {
     Profile::from_toml(toml).map_err(|e| JsError::new(&format!("profile.toml: {e}")))
 }
 
-fn at(text: &str) -> Result<DateTime, JsError> {
-    DateTime::parse(text).map_err(|e| JsError::new(&e.to_string()))
+/// `at` as a wall clock in the profile's zone. The plugin passes its local
+/// time with its UTC offset (`2026-12-02T14:05+01:00`); the core converts it
+/// when the profile sets `activity.timezone` and keeps it as written for the
+/// local default.
+fn at(p: &Profile, text: &str) -> Result<DateTime, JsError> {
+    let source = SourceTime::parse(text).map_err(|e| JsError::new(&e.to_string()))?;
+    if matches!(source, SourceTime::Unknown(_)) {
+        return Err(JsError::new("a time of day is needed here"));
+    }
+    zone::resolve(source, &p.zone(), None, None)
+        .map(|stamp| stamp.at)
+        .map_err(|e| JsError::new(&e.to_string()))
 }
 
 /// The profile as JSON, after validation.
@@ -60,7 +71,7 @@ pub fn add_bubble(
 ) -> Result<String, JsError> {
     let p = profile(toml)?;
     let bubble = Bubble {
-        at: at(at_text)?,
+        at: at(&p, at_text)?,
         speaker: if assistant {
             Speaker::Assistant
         } else {
@@ -80,7 +91,7 @@ pub fn add_bubble(
 pub fn loose_count(toml: &str, note: &str, at_text: &str, source: &str) -> Result<u32, JsError> {
     let p = profile(toml)?;
     let request = Request {
-        at: at(at_text)?,
+        at: at(&p, at_text)?,
         author: &p.author,
         source,
         lines: None,
@@ -112,7 +123,7 @@ pub fn note_to_bubbles(
         &p,
         note,
         &Request {
-            at: at(at_text)?,
+            at: at(&p, at_text)?,
             author: &p.author,
             source,
             lines,
@@ -144,7 +155,7 @@ pub fn plan_capture(
         &Capture {
             kind: if task { Kind::Task } else { Kind::Note },
             text,
-            at: at(at_text)?,
+            at: at(&p, at_text)?,
             author: &p.author,
             base: base.as_deref(),
             title: None,
@@ -193,7 +204,7 @@ pub fn task_status(
 ) -> Result<String, JsError> {
     let p = profile(toml)?;
     let reason = Some(reason).filter(|r| !r.trim().is_empty());
-    task::set_status(&p, note, state, reason, at(at_text)?, &p.author).map_err(js)
+    task::set_status(&p, note, state, reason, at(&p, at_text)?, &p.author).map_err(js)
 }
 
 /// The note with its plan (`which` = "plan") or deadline date set; an empty
@@ -219,7 +230,8 @@ pub fn task_date(
         d => Some(Date::parse(d).map_err(js)?),
     };
     let reason = Some(reason).filter(|r| !r.trim().is_empty());
-    task::set_or_confirm_date(&p, note, field, date, reason, at(at_text)?, &p.author).map_err(js)
+    task::set_or_confirm_date(&p, note, field, date, reason, at(&p, at_text)?, &p.author)
+        .map_err(js)
 }
 
 /// The wiki note a capture made while `from` is open goes in, or null for
@@ -269,7 +281,7 @@ pub fn task_from_note(
             source,
             from,
             to,
-            at: at(at_text)?,
+            at: at(&p, at_text)?,
             author: &p.author,
             files: &files,
             base: base.as_deref(),
@@ -393,7 +405,7 @@ pub fn plan_owner_move(
         } else {
             move_note::OwnerAction::Move
         },
-        at: at(at_text)?,
+        at: at(&p, at_text)?,
         base: base.as_deref(),
         old_category: old_category.as_deref(),
         new_category: new_category.as_deref(),
@@ -436,7 +448,7 @@ pub fn plan_add(
 ) -> Result<String, JsError> {
     use bubble_vault_core::add::{self, Plan};
     let p = profile(toml)?;
-    let plan = add::plan(&p, path, text, at(at_text)?, id, base.as_deref(), |f| {
+    let plan = add::plan(&p, path, text, at(&p, at_text)?, id, base.as_deref(), |f| {
         taken.iter().any(|t| t == f)
     })
     .map_err(js)?;

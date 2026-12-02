@@ -29,6 +29,17 @@ pub struct Bubble<'a> {
     pub text: &'a str,
 }
 
+/// Where a bubble's time comes from and how a repeated call is recognised.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Provenance<'a> {
+    /// The source gave no time: the footer shows `—`, never a guessed time.
+    /// The day header still uses `Bubble::at`'s date.
+    pub time_unknown: bool,
+    /// A caller's id for this call. The same id with the same content adds
+    /// no second bubble; the same id with other content is refused.
+    pub invocation: Option<&'a str>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ActivityError {
     EmptyText,
@@ -44,6 +55,14 @@ pub enum ActivityError {
     /// An author or source label holds a line break or other control
     /// character, which would break the callout.
     BadLabel(String),
+    /// An invocation id that is empty, too long or has characters outside
+    /// `A-Z a-z 0-9 . _ : -`.
+    BadInvocation(String),
+    /// The invocation id is already on a bubble with other content.
+    InvocationConflict {
+        id: String,
+        line: usize,
+    },
 }
 
 impl std::fmt::Display for ActivityError {
@@ -57,6 +76,14 @@ impl std::fmt::Display for ActivityError {
             Self::BadLabel(label) => write!(
                 f,
                 "author and source must be one line without control characters: {label:?}"
+            ),
+            Self::BadInvocation(id) => write!(
+                f,
+                "invocation id must be 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-': {id:?}"
+            ),
+            Self::InvocationConflict { id, line } => write!(
+                f,
+                "invocation {id:?} is already used by the bubble on line {line} with other content; use a new id"
             ),
             Self::DayOutOfOrder { newest } => write!(
                 f,
@@ -80,6 +107,47 @@ pub fn render_day_header(profile: &Profile, date: Date) -> String {
 
 /// One bubble as a callout, with blank lines in the text kept inside it.
 pub fn render_bubble(profile: &Profile, bubble: &Bubble<'_>) -> Result<String, ActivityError> {
+    render_bubble_with(profile, bubble, &Provenance::default())
+}
+
+/// The marker line that records a bubble's invocation id. An Obsidian
+/// comment, so reading view hides it.
+fn invocation_marker(id: &str) -> String {
+    format!("> %%invocation: {id}%%")
+}
+
+fn check_invocation(id: &str) -> Result<(), ActivityError> {
+    let ok = (1..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'));
+    if ok {
+        Ok(())
+    } else {
+        Err(ActivityError::BadInvocation(id.to_string()))
+    }
+}
+
+/// The footer text: `14:05 · author · source`, or `— · author · source`
+/// when the time is unknown.
+pub fn footer(bubble: &Bubble<'_>, provenance: &Provenance<'_>) -> String {
+    let time = if provenance.time_unknown {
+        crate::zone::UNKNOWN_TIME.to_string()
+    } else {
+        bubble.at.time.to_string()
+    };
+    format!("{time} · {} · {}", bubble.author, bubble.source)
+}
+
+/// [`render_bubble`] with provenance: an unknown time and an invocation id.
+pub fn render_bubble_with(
+    profile: &Profile,
+    bubble: &Bubble<'_>,
+    provenance: &Provenance<'_>,
+) -> Result<String, ActivityError> {
+    if let Some(id) = provenance.invocation {
+        check_invocation(id)?;
+    }
     let text = bubble.text.trim();
     if text.is_empty() {
         return Err(ActivityError::EmptyText);
@@ -106,11 +174,57 @@ pub fn render_bubble(profile: &Profile, bubble: &Bubble<'_>) -> Result<String, A
         }
     }
     out.push_str(">\n");
-    out.push_str(&format!(
-        "> *{} · {} · {}*",
-        bubble.at.time, bubble.author, bubble.source
-    ));
+    if let Some(id) = provenance.invocation {
+        out.push_str(&invocation_marker(id));
+        out.push('\n');
+    }
+    out.push_str(&format!("> *{}*", footer(bubble, provenance)));
     Ok(out)
+}
+
+/// When the note already holds a bubble with this invocation id: `Ok(true)`
+/// if it has the same content (header, text, author and source; the time
+/// may differ, as a retry happens later), an error otherwise.
+fn already_added(
+    profile: &Profile,
+    note: &str,
+    id: &str,
+    rendered: &str,
+) -> Result<bool, ActivityError> {
+    let marker = invocation_marker(id);
+    let lines: Vec<&str> = note.lines().collect();
+    let Some(at) = lines.iter().position(|l| l.trim_end() == marker) else {
+        return Ok(false);
+    };
+    let conflict = || ActivityError::InvocationConflict {
+        id: id.to_string(),
+        line: at + 1,
+    };
+    let header = format!("> [!{}|", profile.activity.message_callout);
+    let start = lines[..at]
+        .iter()
+        .rposition(|l| l.starts_with(&header))
+        .ok_or_else(conflict)?;
+    let new: Vec<&str> = rendered.lines().collect();
+    let new_marker = new.len() - 2;
+    let same_body = lines[start..=at]
+        .iter()
+        .map(|l| l.trim_end())
+        .eq(new[..=new_marker].iter().copied());
+    let after_time = |line: &str| {
+        line.trim_end()
+            .split_once(" · ")
+            .map(|(_, r)| r.to_string())
+    };
+    let same_footer = lines
+        .get(at + 1)
+        .and_then(|l| after_time(l))
+        .is_some_and(|rest| Some(rest) == after_time(new[new_marker + 1]));
+    if same_body && same_footer {
+        Ok(true)
+    } else {
+        Err(conflict())
+    }
 }
 
 /// Return the note text with one bubble appended to its Activity section.
@@ -120,6 +234,18 @@ pub fn add_bubble(
     note: &str,
     bubble: &Bubble<'_>,
 ) -> Result<String, ActivityError> {
+    add_bubble_with(profile, note, bubble, &Provenance::default())
+}
+
+/// [`add_bubble`] with provenance. With an invocation id that is already in
+/// the note with the same content, the note comes back unchanged.
+pub fn add_bubble_with(
+    profile: &Profile,
+    note: &str,
+    bubble: &Bubble<'_>,
+    provenance: &Provenance<'_>,
+) -> Result<String, ActivityError> {
+    let original = note;
     let crlf = note.contains("\r\n");
     let normalized;
     let note = if crlf {
@@ -128,7 +254,12 @@ pub fn add_bubble(
     } else {
         note
     };
-    let rendered = render_bubble(profile, bubble)?;
+    let rendered = render_bubble_with(profile, bubble, provenance)?;
+    if let Some(id) = provenance.invocation
+        && already_added(profile, note, id, &rendered)?
+    {
+        return Ok(original.to_string());
+    }
     let heading = format!("## {}", profile.activity.heading);
     let day_prefix = format!("> [!{}|", profile.activity.day_callout);
 
@@ -323,5 +454,118 @@ mod tests {
             add_bubble(&p, &note, &bubble("2026-12-02T09:00", "  \n ")),
             Err(ActivityError::EmptyText)
         );
+    }
+
+    fn with(time_unknown: bool, invocation: Option<&'static str>) -> Provenance<'static> {
+        Provenance {
+            time_unknown,
+            invocation,
+        }
+    }
+
+    #[test]
+    fn unknown_time_shows_a_dash_and_keeps_the_day() {
+        let p = Profile::default();
+        let out = add_bubble_with(
+            &p,
+            "# N\n",
+            &bubble("2026-12-02T00:00", "From an old mail."),
+            &with(true, None),
+        )
+        .unwrap();
+        assert!(out.contains("> [!activity-day|2026-12-02] Wednesday 2 December 2026"));
+        assert!(out.ends_with("> From an old mail.\n>\n> *— · Alex · Add Bubble*\n"));
+        assert!(!out.contains("00:00"));
+    }
+
+    #[test]
+    fn same_invocation_adds_one_bubble() {
+        let p = Profile::default();
+        let once = with(false, Some("launcher-7f3a"));
+        let first =
+            add_bubble_with(&p, "# N\n", &bubble("2026-12-02T09:00", "one"), &once).unwrap();
+        assert!(first.contains("> %%invocation: launcher-7f3a%%\n> *09:00 · Alex · Add Bubble*\n"));
+        // A retry a minute later, even on the next day, changes nothing.
+        let again = add_bubble_with(&p, &first, &bubble("2026-12-02T09:01", "one"), &once).unwrap();
+        assert_eq!(again, first);
+        let next_day =
+            add_bubble_with(&p, &first, &bubble("2026-12-03T08:00", "one"), &once).unwrap();
+        assert_eq!(next_day, first);
+        // CRLF notes come back byte for byte.
+        let crlf = first.replace('\n', "\r\n");
+        assert_eq!(
+            add_bubble_with(&p, &crlf, &bubble("2026-12-02T09:01", "one"), &once).unwrap(),
+            crlf
+        );
+        // Another id adds a bubble.
+        let other = add_bubble_with(
+            &p,
+            &first,
+            &bubble("2026-12-02T09:02", "one"),
+            &with(false, Some("launcher-8b21")),
+        )
+        .unwrap();
+        assert_eq!(other.matches("[!activity-message|").count(), 2);
+    }
+
+    #[test]
+    fn same_invocation_with_other_content_is_refused() {
+        let p = Profile::default();
+        let once = with(false, Some("call-1"));
+        let first =
+            add_bubble_with(&p, "# N\n", &bubble("2026-12-02T09:00", "one"), &once).unwrap();
+        assert!(matches!(
+            add_bubble_with(&p, &first, &bubble("2026-12-02T09:00", "two"), &once),
+            Err(ActivityError::InvocationConflict { line: 10, .. })
+        ));
+        let mut other_source = bubble("2026-12-02T09:00", "one");
+        other_source.source = "Mail";
+        assert!(matches!(
+            add_bubble_with(&p, &first, &other_source, &once),
+            Err(ActivityError::InvocationConflict { .. })
+        ));
+    }
+
+    #[test]
+    fn invocation_ids_are_checked() {
+        let p = Profile::default();
+        for bad in ["", "has space", "a%%b", "x\ny"] {
+            assert!(matches!(
+                add_bubble_with(
+                    &p,
+                    "# N\n",
+                    &bubble("2026-12-02T09:00", "t"),
+                    &with(false, Some(bad))
+                ),
+                Err(ActivityError::BadInvocation(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn source_time_in_another_zone_sets_day_and_footer() {
+        use crate::zone::{SourceTime, Zone, resolve};
+        let p = Profile {
+            activity: crate::profile::Activity {
+                timezone: "CET-1CEST,M3.5.0,M10.5.0/3".into(),
+                ..Default::default()
+            },
+            ..Profile::default()
+        };
+        let first = add_bubble(&p, "# N\n", &bubble("2026-12-31T21:00", "before")).unwrap();
+        // 23:30 in New York on New Year's Eve is 05:30 on 1 January here.
+        let stamp = resolve(
+            SourceTime::parse("2026-12-31T23:30-05:00").unwrap(),
+            &p.zone(),
+            None,
+            None,
+        )
+        .unwrap();
+        let mut late = bubble("2026-12-31T21:00", "from New York");
+        late.at = stamp.at;
+        let out = add_bubble(&p, &first, &late).unwrap();
+        assert!(out.contains("> [!activity-day|2027-01-01] Friday 1 January 2027"));
+        assert!(out.ends_with("> *05:30 · Alex · Add Bubble*\n"));
+        assert_eq!(Zone::parse("UTC").unwrap(), Zone::Fixed(0));
     }
 }

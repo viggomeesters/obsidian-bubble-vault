@@ -75,6 +75,9 @@ pub struct Activity {
     pub heading: String,
     pub day_callout: String,
     pub message_callout: String,
+    /// Zone of day headers and footer times: `""` (the writer's local
+    /// time), `UTC`, `±HH:MM` or a POSIX TZ rule. See [`crate::zone`].
+    pub timezone: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -420,6 +423,12 @@ impl std::fmt::Display for ProfileError {
 impl std::error::Error for ProfileError {}
 
 impl Profile {
+    /// The zone of day headers and footer times (`activity.timezone`).
+    pub fn zone(&self) -> crate::zone::Zone {
+        // validate() already accepted the value.
+        crate::zone::Zone::parse(&self.activity.timezone).unwrap_or(crate::zone::Zone::Local)
+    }
+
     /// Parse a profile, filling every missing key from the defaults.
     pub fn from_toml(text: &str) -> Result<Self, ProfileError> {
         let profile: Self = toml::from_str(text).map_err(|e| ProfileError::Parse(e.to_string()))?;
@@ -442,6 +451,7 @@ impl Profile {
 
     /// Check the keys that have rules beyond their type.
     fn validate(&self) -> Result<(), String> {
+        crate::zone::Zone::parse(&self.activity.timezone).map_err(|e| e.to_string())?;
         let templates = self.folders.templates.trim_matches('/');
         if !templates.is_empty() {
             if templates
@@ -625,6 +635,7 @@ impl Default for Activity {
             heading: "Activity".into(),
             day_callout: "activity-day".into(),
             message_callout: "activity-message".into(),
+            timezone: String::new(),
         }
     }
 }
@@ -689,6 +700,15 @@ mod tests {
             },
             defaults
         );
+    }
+
+    #[test]
+    fn timezone_is_validated() {
+        let p = Profile::from_toml("[activity]\ntimezone = \"UTC\"\n").unwrap();
+        assert_eq!(p.zone(), crate::zone::Zone::Fixed(0));
+        assert_eq!(Profile::default().zone(), crate::zone::Zone::Local);
+        let bad = Profile::from_toml("[activity]\ntimezone = \"Region/City\"\n").unwrap_err();
+        assert!(matches!(bad, ProfileError::Invalid(_)), "{bad}");
     }
 
     #[test]

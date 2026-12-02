@@ -37,6 +37,11 @@ test("selection lines", () => {
   assert.deepEqual(selectedLines({ line: 2, ch: 1 }, { line: 2, ch: 4 }), [2, 2]);
 });
 
-test("stamp is local minutes", () => {
-  assert.equal(stamp(new Date(2026, 11, 2, 9, 5)), "2026-12-02T09:05");
+test("stamp is local minutes with the offset", () => {
+  const date = new Date(2026, 11, 2, 9, 5);
+  const out = stamp(date);
+  assert.match(out, /^2026-12-02T09:05[+-]\d{2}:\d{2}$/);
+  const east = -date.getTimezoneOffset();
+  const [h, m] = out.slice(17).split(":").map(Number);
+  assert.equal((out[16] === "-" ? -1 : 1) * (h * 60 + m), east);
 });

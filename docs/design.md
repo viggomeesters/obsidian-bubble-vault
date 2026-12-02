@@ -71,6 +71,8 @@ folder_notes = true               # <dir>/<dir>.md instead of README/index
 heading = "Activity"
 day_callout = "activity-day"
 message_callout = "activity-message"
+timezone = ""                     # zone of day headers and footer times; "" = the writer's local time,
+                                  # or "UTC", "+05:30", a POSIX rule such as "CET-1CEST,M3.5.0,M10.5.0/3"
 
 [tasks]
 field = "status"
@@ -177,6 +179,14 @@ Task details, as built in M4:
 - Adopt source works like Stage task, with an id from `layers.raw_id_pattern` and a folder note holding only `id`, `source` and `adopted`. With `layers.adopt_bubble` the topic's folder note gets a bubble `Adopted [[package]]` (`Opgenomen: [[package]]` with `locale = "nl"`) whose source is the original path or `--source` URI. The original is moved or copied unchanged, byte for byte; a binary file from outside the vault is copied with a verified `copy` change and stays where it was.
 - Move note on an event or task moves its package into another dossier or contact wiki (`move_note::plan_owner_move`): the list holds every owner wiki except the current one, under **+ New dossier…**. The note's own edit (Back, Finder, frontmatter links that point at the old wiki, an automatic task `category`, a "Moved from [[old]] to [[new]]" bubble) is one replace at its old path, followed by the renames; a taken name gets `-2`, `-3` …. Bases select by folder, so the move itself puts the note in the new wiki's Bases; no new frontmatter key is added.
 - Move note moves a package note or folder note together with its folder; any other note moves alone. It refuses a target with `..`, a hidden or ignored folder, the folder it is already in, a folder inside itself and a name that is taken. The plugin moves through Obsidian, so its own link-update setting applies; the CLI always updates links.
+
+### Bubble provenance
+
+A bubble records when its source happened, not when it was written down. `bvault bubble --at` takes a wall time (`2026-12-02T09:00`, already in the profile's zone) or an instant with `Z` or an offset (`2026-12-02T08:00Z`, `2026-12-02T09:00+01:00`). The core converts an instant to `[activity] timezone`, so the day header and the footer time always come from the same zone, also when the conversion crosses midnight. The core has no zone database: `timezone` is empty (local time, which the CLI asks the system for), `UTC`, a fixed offset or a POSIX TZ rule; IANA names such as `Europe/Amsterdam` are refused with a hint to write the rule. The plugin passes its own local time with an offset.
+
+When the source has no time, `--at unknown` (today) or a bare date (`--at 2026-11-30`) writes `—` in the footer instead of a time: `> *— · author · source*`. The file, commit or import time is never filled in. Only `bubble` takes it; commands that need a time of day refuse it.
+
+`--invocation <id>` (1–128 characters of `A-Z a-z 0-9 . _ : -`) makes a repeat safe. The bubble gets a hidden line `> %%invocation: <id>%%` above its footer. A second call with the same id and the same text, author and source adds nothing (`applied: false`, empty `changes`); with other content it is refused (exit 2). Existing footers are never rewritten.
 
 ## 5. Two routes for launchers
 

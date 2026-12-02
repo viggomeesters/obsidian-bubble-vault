@@ -20,6 +20,19 @@ test("add bubble", () => {
   assert.throws(() => wasm.addBubble("", "# N\n", "bad", "Hi.", "Add Bubble", false), /invalid date/);
 });
 
+test("bubble time follows the profile's zone", () => {
+  // The local default keeps the plugin's own wall clock.
+  const local = wasm.addBubble("", "# N\n", "2026-12-02T14:05+01:00", "Hi.", "Add Bubble", false);
+  assert.match(local, /\*14:05 · Me · Add Bubble\*\n$/);
+  // A profile zone converts it, day header included.
+  const utc = '[activity]\ntimezone = "UTC"\n';
+  const out = wasm.addBubble(utc, "# N\n", "2027-01-01T00:30+01:00", "Hi.", "Add Bubble", false);
+  assert.match(out, /\[!activity-day\|2026-12-31\]/);
+  assert.match(out, /\*23:30 · Me · Add Bubble\*\n$/);
+  assert.throws(() => wasm.addBubble("", "# N\n", "unknown", "Hi.", "Add Bubble", false), /time of day/);
+  assert.throws(() => wasm.loadProfile('[activity]\ntimezone = "Region/City"\n'), /POSIX/);
+});
+
 test("note to bubbles, whole note and selection", () => {
   const note = "# N\n\nOne.\n\nTwo.\n";
   const all = JSON.parse(wasm.noteToBubbles("", note, "2026-12-02T14:05", "Note to Bubbles", -1, -1));

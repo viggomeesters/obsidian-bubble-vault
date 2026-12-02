@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use bubble_vault_core::activity::{Bubble, Speaker, add_bubble};
+use bubble_vault_core::activity::{Bubble, Provenance, Speaker, add_bubble_with};
 use bubble_vault_core::capture::{self, Capture, Kind};
 use bubble_vault_core::date::{Date, DateTime};
 use bubble_vault_core::event::package_note_path;
@@ -17,6 +17,7 @@ use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 mod adopt;
 mod assign;
 mod checker;
+mod clock;
 mod raw;
 mod report;
 mod tasks;
@@ -45,7 +46,8 @@ USAGE:
   bvault apply --vault <dir> [--dry-run] [--allow-findings] [--json] [--today <YYYY-MM-DD>]
   bvault event path --date <YYYY-MM-DD> --title <text> [--parent <folder>] [--json]
   bvault bubble --vault <dir> --note <path> --text <text>
-                [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--source <label>] [--dry-run]
+                [--at <YYYY-MM-DDTHH:MM[±HH:MM|Z]> | --at <YYYY-MM-DD> | --at unknown]
+                [--invocation <id>] [--author <name>] [--source <label>] [--dry-run]
   bvault capture note|task --vault <dir> (--text <text> | --stdin)
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run]
   bvault task status <state> --vault <dir> [--note <path>] [--reason <text>]
@@ -75,8 +77,13 @@ USAGE:
 
 Paths given to --note and --parent are relative to the vault root.
 capture prints the vault-relative path of the new note.
-Without --at, bubbles use the local time from the system clock
-(macOS and Linux; on Windows --at is required for now).
+Without --at, bubbles use the time from the system clock (macOS and Linux;
+on Windows --at is required for now). --at with Z or an offset is converted
+to [activity] timezone (default: local time); without one it is already in
+that zone. bubble takes --at unknown (or a bare date) for a source without
+a time: the footer shows — instead of a time. bubble --invocation <id> is
+repeat-safe: the same id with the same content adds no second bubble, with
+other content it is refused.
 open hands the action to the Obsidian plugin in the background (Route B);
 --print only prints the obsidian:// link. task and move without --note do
 the same for the note open in Obsidian (from-note uses its selection).
@@ -368,13 +375,10 @@ fn bubble(flags: &Flags) -> Result<(), String> {
     if !note_path.is_file() {
         return Err(format!("not a note file: {note_rel}"));
     }
-    let at = match flags.get("at") {
-        Some(text) => DateTime::parse(text).map_err(|e| e.to_string())?,
-        None => now()?,
-    };
+    let stamp = clock::stamp(flags, &profile)?;
     let author = flags.get("author").unwrap_or(&profile.author);
     let bubble = Bubble {
-        at,
+        at: stamp.at,
         speaker: Speaker::Human,
         author,
         source: flags.get("source").unwrap_or("Add Bubble"),
@@ -382,7 +386,18 @@ fn bubble(flags: &Flags) -> Result<(), String> {
     };
     let before =
         fs::read_to_string(&note_path).map_err(|e| format!("{}: {e}", note_path.display()))?;
-    let after = add_bubble(&profile, &before, &bubble).map_err(|e| e.to_string())?;
+    let provenance = Provenance {
+        time_unknown: !stamp.known,
+        invocation: flags.get("invocation"),
+    };
+    let after =
+        add_bubble_with(&profile, &before, &bubble, &provenance).map_err(|e| e.to_string())?;
+    if after == before {
+        if !report::result(flags, false, Some(note_rel), &[]) {
+            println!("bubble already in {note_rel} (same invocation)");
+        }
+        return Ok(());
+    }
     let change = Change::Replace {
         path: note_rel.to_string(),
         before,
@@ -417,10 +432,7 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
         }
         (None, false) => return Err("--text or --stdin is required".into()),
     };
-    let at = match flags.get("at") {
-        Some(value) => DateTime::parse(value).map_err(|e| e.to_string())?,
-        None => now()?,
-    };
+    let at = clock::at(flags, &profile)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let request = Capture {
         kind,

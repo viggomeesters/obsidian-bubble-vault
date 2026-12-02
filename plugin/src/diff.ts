@@ -42,12 +42,19 @@ export function applyEdit(text: string, edit: Edit | null): string {
   return edit ? text.slice(0, edit.from) + edit.text + text.slice(edit.to) : text;
 }
 
-/** Local time as `YYYY-MM-DDTHH:MM`, the core's stamp format. */
+/**
+ * Local time with its UTC offset, `YYYY-MM-DDTHH:MM±HH:MM`. The core keeps
+ * it as written for the local default and converts it when the profile sets
+ * `activity.timezone`, so the plugin and the CLI stamp alike.
+ */
 export function stamp(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
+  const east = -date.getTimezoneOffset();
+  const sign = east < 0 ? "-" : "+";
+  const abs = Math.abs(east);
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
     date.getHours(),
-  )}:${pad(date.getMinutes())}`;
+  )}:${pad(date.getMinutes())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
 }
 
 /**

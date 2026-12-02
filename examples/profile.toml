@@ -24,6 +24,7 @@ folder_notes = true               # <dir>/<dir>.md instead of README.md or index
 heading = "Activity"
 day_callout = "activity-day"
 message_callout = "activity-message"
+timezone = ""                     # day headers and footer times: "" = local time of the writer, "UTC", "+01:00" or a POSIX rule such as "CET-1CEST,M3.5.0,M10.5.0/3"
 
 [tasks]
 field = "status"
