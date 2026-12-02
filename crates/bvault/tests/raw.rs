@@ -130,3 +130,86 @@ fn stage_explains_what_is_missing() {
     assert!(v.join("inbox/Offer.txt").is_file());
     let _ = fs::remove_dir_all(&v);
 }
+
+#[test]
+fn adopt_copies_a_file_from_outside_byte_for_byte() {
+    let v = house("adopt", "adopt_bubble = true\n");
+    let outside = std::env::temp_dir().join(format!("bvault-raw-{}-mail.eml", std::process::id()));
+    let mail = "\u{feff}From: a\r\nSubject: offer\r\n\r\nHi\r\n";
+    fs::write(&outside, mail).unwrap();
+    let out = json(&bvault(
+        &v,
+        &[
+            "raw",
+            "adopt",
+            outside.to_str().unwrap(),
+            "--into",
+            "dossiers/house/raw",
+            "--source",
+            "https://example.com/mail/1",
+            "--json",
+        ],
+    ));
+    assert_eq!(out["id"], "HOUSE-R01");
+    assert_eq!(out["source"], "https://example.com/mail/1");
+    let file = out["file"].as_str().unwrap();
+    assert_eq!(fs::read(v.join(file)).unwrap(), mail.as_bytes());
+    assert!(outside.is_file(), "the original stays where it was");
+    let note = fs::read_to_string(v.join(out["path"].as_str().unwrap())).unwrap();
+    assert!(
+        note.contains(
+            "id: HOUSE-R01\nsource: \"https://example.com/mail/1\"\nadopted: 2026-12-02\n"
+        ),
+        "{note}"
+    );
+    let topic = fs::read_to_string(v.join("dossiers/house/house.md")).unwrap();
+    assert!(topic.contains("Adopted [["), "{topic}");
+
+    // A binary file from outside the vault is refused; nothing is written.
+    let binary = outside.with_extension("bin");
+    fs::write(&binary, [0xff, 0xfe, 0x00, 0x81]).unwrap();
+    let out = bvault(
+        &v,
+        &[
+            "raw",
+            "adopt",
+            binary.to_str().unwrap(),
+            "--into",
+            "dossiers/house",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not a text file"));
+    let _ = fs::remove_file(&outside);
+    let _ = fs::remove_file(&binary);
+    let _ = fs::remove_dir_all(&v);
+}
+
+#[test]
+fn adopt_moves_a_vault_file_unchanged() {
+    let v = house("adopt-move", "");
+    let bytes = [0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x0a];
+    fs::write(v.join("inbox/scan.pdf"), bytes).unwrap();
+    let out = json(&bvault(
+        &v,
+        &[
+            "raw",
+            "adopt",
+            "inbox/scan.pdf",
+            "--into",
+            "dossiers/house",
+            "--json",
+        ],
+    ));
+    assert_eq!(out["source"], "inbox/scan.pdf");
+    assert_eq!(
+        fs::read(v.join("dossiers/house/raw/scan/scan.pdf")).unwrap(),
+        bytes
+    );
+    // Without adopt_bubble the topic note is untouched.
+    assert_eq!(
+        fs::read_to_string(v.join("dossiers/house/house.md")).unwrap(),
+        PROJECT
+    );
+    let _ = fs::remove_dir_all(&v);
+}

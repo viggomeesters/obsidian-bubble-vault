@@ -130,6 +130,7 @@ Every action has one id. The same id is used as the Obsidian command, the sideba
 | Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | yes | date fields |
 | Move note | `note.move` | yes | package moved, links updated |
 | Stage task | `task stage <file>` (CLI only) | no (`--project`) | new raw package with a task folder note; the file moved in or copied |
+| Adopt source | `raw adopt <file>` (CLI only) | no (`--into`) | new raw package with `id`, `source`, `adopted`; a bubble on the topic note with `layers.adopt_bubble` |
 | Resolve id | `resolve <id>` (CLI only) | no | none |
 | Check | `check.note`, `check.folder`, `check.vault` | scope | none |
 | Fix | `fix <finding>` / `fix --all` | scope | as planned by the rule |
@@ -143,6 +144,7 @@ Task details, as built in M4:
 - Plan, Today and Deadline write `tasks.plan_field` (default `work_date`) and `tasks.deadline_field` (default `due`) as `YYYY-MM-DD`, or remove the field. They only work on a task. Only that one frontmatter line changes.
 - Task from Note takes the selected lines (in the CLI `--lines a-b`, counted from 1). List markers, checkboxes and quote marks are dropped from the text. The new task package lands next to the source: beside its package folder for an event package, in the same folder otherwise. Its first bubble holds the text and `From [[source]]`; the source gets a bubble `Task created: [[task]]`. Links use the shortest unique form.
 - Stage task (needs `[layers] raw`) puts a file in a new raw package `<topic>/<raw>/<slug>/<slug>.md`. The folder note gets `id` (the next free one from `tasks.id_pattern`, counted over every note in the vault, ignored folders included), `type: task`, the status of `capture.task_state`, `source` (the file's vault path, its absolute path when it came from outside, or `--source`) and `created`. A file in the vault is moved and its links are updated; a text file from outside is copied byte for byte (other files from outside are refused). A note keeps its text as `<slug>-original.md`. The write set is checked like `bvault apply` before anything is written. `id` and `source` are never rewritten, so a moved package keeps both and `resolve` finds it.
+- Adopt source works like Stage task, with an id from `layers.raw_id_pattern` and a folder note holding only `id`, `source` and `adopted`. With `layers.adopt_bubble` the topic's folder note gets a bubble `Adopted [[package]] (<id>).` (source `Raw adopt`). The original is moved or copied unchanged, byte for byte; a binary file from outside the vault has to be moved into the vault first, because write sets carry text.
 - Move note moves a package note or folder note together with its folder; any other note moves alone. It refuses a target with `..`, a hidden or ignored folder, the folder it is already in, a folder inside itself and a name that is taken. The plugin moves through Obsidian, so its own link-update setting applies; the CLI always updates links.
 
 ## 5. Two routes for launchers

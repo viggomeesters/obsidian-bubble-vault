@@ -188,7 +188,7 @@ With `--json` these print one object as well:
 | `fix <id>`, `fix --all` | `bubble-vault.fix.v1` | `dry_run`, `fixed` (`id`, `changes`), `skipped` (`id`, `error`) |
 | `bubble`, `capture`, `task …` with `--note`, `move` with `--note` | `bubble-vault.result.v1` | `applied`, `dry_run`, `path` (the note), `changes` (full write set) |
 | `event path` | `bubble-vault.path.v1` | `path` |
-| `task stage` | `bubble-vault.package.v1` | `id`, `path` (the package note), `file` (where the source is now), `source`, `applied`, `dry_run`, `changes` (`op` and paths), `findings` (new ones; any refuse the write without `--allow-findings`, exit 1) |
+| `task stage`, `raw adopt` | `bubble-vault.package.v1` | `id`, `path` (the package note), `file` (where the source is now), `source`, `applied`, `dry_run`, `changes` (`op` and paths), `findings` (new ones; any refuse the write without `--allow-findings`, exit 1) |
 | `resolve <id>` | `bubble-vault.resolve.v1` | `id`, `path` |
 | `profile check` | `bubble-vault.profile.v1` | `ok`, `source`, `version`, `locale`, `templates` (`""` = none), `layers` (`raw`, `wiki`; `""` = off) |
 | `version` | `bubble-vault.version.v1` | `version`, `commit`, `profile_version`, `schemas` |

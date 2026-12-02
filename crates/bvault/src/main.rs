@@ -60,6 +60,8 @@ USAGE:
   bvault adopt recover --vault <dir> [--dry-run] [--json]
   bvault task stage <file> --vault <dir> --project <folder> [--source <uri>]
                 [--at <YYYY-MM-DDTHH:MM>] [--dry-run] [--allow-findings] [--json]
+  bvault raw adopt <file> --vault <dir> --into <folder> [--source <uri>]
+                [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--allow-findings] [--json]
   bvault resolve <id> --vault <dir> [--json]
   bvault open <action> --vault <dir> [--note <path>] [--text <text>] [--print]
                 actions: bubble.add, note.to-bubbles, capture.note, capture.task, open,
@@ -86,7 +88,9 @@ saved plan, only when the vault is unchanged since, together with
 task stage puts a file in a new package in the project's raw folder
 ([layers] raw) with the next id from [tasks] id_pattern and its origin in
 `source`; a file outside the vault must be text and is copied, a file in
-the vault is moved. resolve prints the note with that id, wherever it is.
+the vault is moved. raw adopt does the same with an `adopted` date and an
+id from [layers] raw_id_pattern, plus a bubble on the topic note when
+[layers] adopt_bubble is on. resolve prints the note with that id.
 check lists findings as `<id>  <message>`; [fix] marks a fix you can apply
 with `bvault fix <id>`, [auto] a fix that `fix --all` applies (rule mode fix).
 A fix that renames a note other notes link to needs --with-links, which also
@@ -99,7 +103,7 @@ the findings the write set would add; apply writes it as one transaction
 (all or nothing) and refuses new findings unless --allow-findings is given.
 --json prints one JSON object (see docs/cli-json.md) for check, fix,
 write-check, apply, version, profile check, event path, bubble, capture,
-task (with --note), task stage, move, package, resolve and
+task (with --note), task stage, raw adopt, move, package, resolve and
 adopt apply|recover (adopt plan always prints JSON).
 Exit codes: 0 done and clean, 1 findings (check, write-check, apply),
 2 error (bad arguments, profile, or a read or write that failed).
@@ -139,6 +143,9 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["adopt", "recover"] => return adopt::recover_cmd(&flags),
         ["task", "stage", file] => {
             return raw::package(&flags, file, bubble_vault_core::raw::Purpose::Task);
+        }
+        ["raw", "adopt", file] => {
+            return raw::package(&flags, file, bubble_vault_core::raw::Purpose::Adopt);
         }
         ["fix"] if flags.has("stdin") => return checker::fix_stdin(&flags),
         ["fix", ..] if flags.has("stdin") => {
