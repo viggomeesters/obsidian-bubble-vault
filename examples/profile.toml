@@ -37,6 +37,7 @@ states = [
 ]
 plan_field = "work_date"          # date set by Plan and Today
 deadline_field = "due"            # date set by Deadline
+id_pattern = "{code}-T{nn}"       # id of `bvault task stage`; {code} from the project note
 
 [capture]                         # Quick Note and Quick Task
 task_state = "todo"               # state id a new Quick Task starts in
@@ -70,6 +71,8 @@ navigation_tile_icon = "folder"   # the one icon of every navigation tile
 [layers]                          # topics with a raw and a wiki layer; "" = off
 raw = ""                          # e.g. "raw": <topic>/raw/<package>/<package>.md + sources
 wiki = ""                         # e.g. "wiki": notes here link to raw packages, not their files
+raw_id_pattern = "{code}-R{nn}"   # id of `bvault raw adopt`
+adopt_bubble = false              # adopting adds a bubble to the topic note
 
 [rules]                           # off | report | fix
 empty-folder = "fix"

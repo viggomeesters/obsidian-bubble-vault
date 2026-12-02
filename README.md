@@ -104,7 +104,7 @@ name-case = "off"
 empty-folder = "report"   # off | report | fix
 ```
 
-`folders.templates` names a templates folder that every rule leaves alone. `[layers]` with `raw = "raw"` and `wiki = "wiki"` turns on a raw and a wiki layer per topic: each source sits in its own raw package `<topic>/raw/<slug>/<slug>.md`, and wiki notes link to that package note. Both are off by default.
+`folders.templates` names a templates folder that every rule leaves alone. `[layers]` with `raw = "raw"` and `wiki = "wiki"` turns on a raw and a wiki layer per topic: each source sits in its own raw package `<topic>/raw/<slug>/<slug>.md`, and wiki notes link to that package note. Both are off by default. With a raw layer, `bvault task stage <file> --project <topic>` puts a file in a new raw package whose folder note is a task with the next id from `tasks.id_pattern` (default `{code}-T{nn}`, with `code` from the topic's frontmatter, e.g. `HOUSE-T08`) and the file's origin in `source`. A file in the vault is moved, a text file from outside is copied. The id and `source` stay when the package moves; `bvault resolve <id>` finds it again.
 
 Every key with its default is in [`examples/profile.toml`](examples/profile.toml). The profile is versioned: an older engine refuses a newer profile instead of guessing. Set `engine = ">=1.1, <2"` to pin the Bubble Vault versions a vault expects; a script can check the same with `bvault version --require ">=1.1, <2"`.
 
@@ -209,6 +209,8 @@ bvault task status done --vault ~/Notes --reason "Sent"   # the open note
 bvault task deadline --vault ~/Notes --note inbox/20261202-roof/20261202-roof.md --date 2026-12-09
 bvault task from-note --vault ~/Notes --note dossiers/house/house.md --lines 12-14
 bvault move --vault ~/Notes --note inbox/20261202-roof/20261202-roof.md --to dossiers/house
+bvault task stage inbox/offer.pdf --vault ~/Notes --project dossiers/house --json
+bvault resolve HOUSE-T08 --vault ~/Notes
 ```
 
 With `--note` the task commands and `move` edit the file directly, also when Obsidian is closed; `move` then updates the links itself. Without it they act on the note open in Obsidian.

@@ -62,7 +62,7 @@ fn renamed(plan: &WriteSet, path: &str) -> String {
 /// vault holds more findings with its rule, path and message afterwards
 /// than before, so findings that only move to another line, or move along
 /// with a renamed file or folder, are not new.
-fn new_findings(
+pub(crate) fn new_findings(
     root: &Path,
     profile: &Profile,
     plan: &WriteSet,
@@ -92,7 +92,7 @@ fn new_findings(
         .collect())
 }
 
-fn print_findings(findings: &[Finding]) {
+pub(crate) fn print_findings(findings: &[Finding]) {
     for f in findings {
         println!("{}  {}", f.id(), f.message);
     }

@@ -16,6 +16,7 @@ use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 
 mod adopt;
 mod checker;
+mod raw;
 mod report;
 mod tasks;
 mod writes;
@@ -57,6 +58,9 @@ USAGE:
   bvault adopt plan --vault <dir>
   bvault adopt apply <plan.json> --vault <dir> [--dry-run] [--allow-findings] [--json]
   bvault adopt recover --vault <dir> [--dry-run] [--json]
+  bvault task stage <file> --vault <dir> --project <folder> [--source <uri>]
+                [--at <YYYY-MM-DDTHH:MM>] [--dry-run] [--allow-findings] [--json]
+  bvault resolve <id> --vault <dir> [--json]
   bvault open <action> --vault <dir> [--note <path>] [--text <text>] [--print]
                 actions: bubble.add, note.to-bubbles, capture.note, capture.task, open,
                 task.status, task.plan, task.today, task.deadline,
@@ -79,6 +83,10 @@ profile's folders (00-inbox -> inbox), the links that change and the
 folders left alone (conflicts); it writes nothing. adopt apply applies a
 saved plan, only when the vault is unchanged since, together with
 .bubble-vault/adopt-recovery.json; adopt recover undoes it with that file.
+task stage puts a file in a new package in the project's raw folder
+([layers] raw) with the next id from [tasks] id_pattern and its origin in
+`source`; a file outside the vault must be text and is copied, a file in
+the vault is moved. resolve prints the note with that id, wherever it is.
 check lists findings as `<id>  <message>`; [fix] marks a fix you can apply
 with `bvault fix <id>`, [auto] a fix that `fix --all` applies (rule mode fix).
 A fix that renames a note other notes link to needs --with-links, which also
@@ -91,8 +99,8 @@ the findings the write set would add; apply writes it as one transaction
 (all or nothing) and refuses new findings unless --allow-findings is given.
 --json prints one JSON object (see docs/cli-json.md) for check, fix,
 write-check, apply, version, profile check, event path, bubble, capture,
-task (with --note), move, package and adopt apply|recover
-(adopt plan always prints JSON).
+task (with --note), task stage, move, package, resolve and
+adopt apply|recover (adopt plan always prints JSON).
 Exit codes: 0 done and clean, 1 findings (check, write-check, apply),
 2 error (bad arguments, profile, or a read or write that failed).
 Use --text=<value> for text that starts with --.";
@@ -129,6 +137,9 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["adopt", "plan"] => return adopt::plan_cmd(&flags),
         ["adopt", "apply", file] => return adopt::apply_cmd(&flags, file),
         ["adopt", "recover"] => return adopt::recover_cmd(&flags),
+        ["task", "stage", file] => {
+            return raw::package(&flags, file, bubble_vault_core::raw::Purpose::Task);
+        }
         ["fix"] if flags.has("stdin") => return checker::fix_stdin(&flags),
         ["fix", ..] if flags.has("stdin") => {
             return Err("fix --stdin takes no finding id; it cleans the note from stdin".into());
@@ -214,6 +225,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["task", which @ ("plan" | "today" | "deadline")] => tasks::date(&flags, which),
         ["task", "from-note"] => tasks::from_note(&flags),
         ["move"] => tasks::move_note(&flags),
+        ["resolve", id] => raw::resolve(&flags, id),
         [] | ["help"] => {
             println!("{USAGE}");
             Ok(())

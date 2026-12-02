@@ -84,6 +84,9 @@ pub struct Tasks {
     pub plan_field: String,
     /// Date field written by Deadline.
     pub deadline_field: String,
+    /// Id of a task staged with `bvault task stage`: `{code}` and one
+    /// counter such as `{nn}` (at least two digits).
+    pub id_pattern: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -156,13 +159,28 @@ impl Default for Layout {
 
 /// Optional layers inside a topic folder: a `raw` layer of source packages
 /// and a `wiki` layer of processed notes. Empty names switch a layer off.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Layers {
     /// Name of the raw layer folder, such as `raw`.
     pub raw: String,
     /// Name of the wiki layer folder, such as `wiki`.
     pub wiki: String,
+    /// Id of a source adopted with `bvault raw adopt`, like `id_pattern`.
+    pub raw_id_pattern: String,
+    /// `raw adopt` also writes a bubble on the topic's own note.
+    pub adopt_bubble: bool,
+}
+
+impl Default for Layers {
+    fn default() -> Self {
+        Self {
+            raw: String::new(),
+            wiki: String::new(),
+            raw_id_pattern: "{code}-R{nn}".into(),
+            adopt_bubble: false,
+        }
+    }
 }
 
 impl Layers {
@@ -273,6 +291,10 @@ impl Profile {
         if !self.layers.raw.is_empty() && self.layers.raw == self.layers.wiki {
             return Err("layers.raw and layers.wiki must be different folders".into());
         }
+        crate::raw::IdPattern::parse(&self.tasks.id_pattern)
+            .map_err(|e| format!("tasks.id_pattern: {e}"))?;
+        crate::raw::IdPattern::parse(&self.layers.raw_id_pattern)
+            .map_err(|e| format!("layers.raw_id_pattern: {e}"))?;
         Ok(())
     }
 
@@ -383,6 +405,7 @@ impl Default for Tasks {
             ],
             plan_field: "work_date".into(),
             deadline_field: "due".into(),
+            id_pattern: "{code}-T{nn}".into(),
         }
     }
 }

@@ -339,6 +339,11 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 			name: "Deadline field",
 			desc: "Frontmatter key set by Deadline.",
 		});
+		text_(el, {
+			key: "tasks.id_pattern",
+			name: "Task id pattern",
+			desc: "Id of a task made with bvault task stage. {code} is the project's code, {nn} a counter.",
+		});
 
 		new Setting(el).setName("Capture").setHeading();
 		dropdown(
@@ -375,6 +380,17 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 			name: "Wiki folder",
 			desc: "Folder name of the wiki layer, e.g. wiki.",
 		});
+		text_(el, {
+			key: "layers.raw_id_pattern",
+			name: "Raw id pattern",
+			desc: "Id of a source adopted with bvault raw adopt. {code} is the topic's code, {nn} a counter.",
+		});
+		toggle(
+			el,
+			"layers.adopt_bubble",
+			"Adopt bubble",
+			"Adopting a source adds a bubble to the topic note.",
+		);
 
 		new Setting(el)
 			.setName("Rules")

@@ -72,6 +72,8 @@ enum Kind {
     OptionalFolder,
     /// One folder name, or empty for none.
     Layer,
+    /// An id pattern such as `{code}-T{nn}`.
+    IdPattern,
     Folders,
     Field,
     Callout,
@@ -92,7 +94,8 @@ fn kind(key: &str) -> Option<Kind> {
         "layers.raw" | "layers.wiki" => Kind::Layer,
         "folders.ignore" => Kind::Folders,
         "naming.case" => Kind::Case,
-        "naming.event_package" | "naming.folder_notes" => Kind::Flag,
+        "naming.event_package" | "naming.folder_notes" | "layers.adopt_bubble" => Kind::Flag,
+        "tasks.id_pattern" | "layers.raw_id_pattern" => Kind::IdPattern,
         "activity.day_callout" | "activity.message_callout" => Kind::Callout,
         "tasks.field" | "tasks.plan_field" | "tasks.deadline_field" => Kind::Field,
         "capture.task_state" => Kind::State,
@@ -148,6 +151,9 @@ pub fn values(p: &Profile) -> Vec<(String, Setting)> {
         ("capture.task_source", text(&p.capture.task_source)),
         ("layers.raw", text(&p.layers.raw)),
         ("layers.wiki", text(&p.layers.wiki)),
+        ("tasks.id_pattern", text(&p.tasks.id_pattern)),
+        ("layers.raw_id_pattern", text(&p.layers.raw_id_pattern)),
+        ("layers.adopt_bubble", Setting::Flag(p.layers.adopt_bubble)),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))
@@ -243,6 +249,9 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
                     Err(bad(key, "use one visible folder name, without /"))
                 }
                 Kind::Layer => Ok(Value::from(text)),
+                Kind::IdPattern => crate::raw::IdPattern::parse(text)
+                    .map(|_| Value::from(text))
+                    .map_err(|e| bad(key, &e)),
                 Kind::Field if is_plain_key(text) => Ok(Value::from(text)),
                 Kind::Field => Err(bad(key, "use letters, digits, - and _ only")),
                 Kind::Callout
@@ -513,6 +522,10 @@ mod tests {
             SettingError::BadValue { .. }
         ));
         assert!(matches!(
+            err("tasks.id_pattern", text("T-{x}")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
             err("activity.day_callout", text("Day")),
             SettingError::BadValue { .. }
         ));
@@ -553,7 +566,7 @@ mod tests {
     #[test]
     fn values_cover_every_setting() {
         let list = values(&Profile::default());
-        assert_eq!(list.len(), 23 + RULE_IDS.len());
+        assert_eq!(list.len(), 26 + RULE_IDS.len());
         for (key, _) in &list {
             assert!(kind(key).is_some(), "{key}");
         }
