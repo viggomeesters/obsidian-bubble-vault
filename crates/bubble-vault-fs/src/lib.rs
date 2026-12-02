@@ -311,7 +311,56 @@ pub fn describe(change: &Change) -> String {
         Change::Replace { path, .. } => format!("edit {path}"),
         Change::Rename { from, to } => format!("rename {from} -> {to}"),
         Change::DeleteEmptyFolder { path } => format!("delete {path}/"),
+        Change::Copy { from, to, .. } => format!("copy {from} -> {to}"),
     }
+}
+
+/// The size and SHA-256 (lowercase hex) of the file at `path`, read in
+/// chunks so large files are fine.
+pub fn digest(path: &Path) -> Result<(u64, String)> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut size = 0u64;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        size += n as u64;
+        hasher.update(&buf[..n]);
+    }
+    let hex = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Ok((size, hex))
+}
+
+/// Refuse unless `path` is a regular file of `size` bytes with SHA-256
+/// `sha256`. `what` names the file in the message.
+pub(crate) fn verify_digest(path: &Path, size: u64, sha256: &str, what: &str) -> Result<()> {
+    let meta = fs::metadata(path).map_err(|e| format!("{what}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{what} is not a file").into());
+    }
+    if meta.len() != size {
+        return Err(format!(
+            "{what} has {} bytes, not the {size} it had when planned",
+            meta.len()
+        )
+        .into());
+    }
+    let (_, found) = digest(path)?;
+    if found != sha256 {
+        return Err(format!("{what} changed since planning (SHA-256 differs)").into());
+    }
+    Ok(())
 }
 
 /// Apply a write set to the vault at `root` as one transaction.
@@ -332,7 +381,8 @@ pub fn apply(root: &Path, plan: &WriteSet) -> Result<()> {
 }
 
 /// Check a whole plan against the disk without writing: renamed sources
-/// exist and targets are free, created files are free, and every edited
+/// exist and targets are free, created and copied files are free, copied
+/// sources still have the planned size and SHA-256, and every edited
 /// note still holds the text the plan was made from (an edit planned at a
 /// renamed path is checked at the path it has now). A change at a path an
 /// earlier change creates or frees is left to the in-order checks of
@@ -408,6 +458,31 @@ pub fn validate(root: &Path, plan: &WriteSet) -> Result<()> {
                 filled.push(to);
             }
             Change::DeleteEmptyFolder { path } => changed.push(path),
+            Change::Copy {
+                from,
+                to,
+                size,
+                sha256,
+            } => {
+                if !Path::new(from).is_absolute() {
+                    return Err(format!("copy needs an absolute source path: {from}").into());
+                }
+                let vault =
+                    fs::canonicalize(root).map_err(|e| format!("{}: {e}", root.display()))?;
+                let source = fs::canonicalize(from).map_err(|e| format!("{from}: {e}"))?;
+                if source.starts_with(&vault) {
+                    return Err(format!(
+                        "{from} is inside the vault; rename it instead of copying it"
+                    )
+                    .into());
+                }
+                verify_digest(Path::new(from), *size, sha256, from)
+                    .map_err(|e| format!("{e}; nothing written"))?;
+                if !under(&changed, to) && exists(to)? {
+                    return Err(format!("{to} already exists; nothing written").into());
+                }
+                changed.push(to);
+            }
         }
     }
     Ok(())

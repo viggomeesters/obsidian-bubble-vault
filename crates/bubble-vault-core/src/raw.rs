@@ -12,7 +12,7 @@ use crate::clean::clean_note;
 use crate::date::DateTime;
 use crate::frontmatter::{self, yaml_string};
 use crate::links::link_to;
-use crate::profile::Profile;
+use crate::profile::{Locale, Profile};
 use crate::rules::{EntryKind, Snapshot, join, split};
 use crate::slug::slugify;
 use crate::writeset::{Change, WriteSet, apply_to_snapshot};
@@ -189,6 +189,15 @@ pub enum Origin<'a> {
     Moved { from: &'a str },
     /// A text file from outside the vault, copied in byte for byte.
     Copied { name: &'a str, content: &'a str },
+    /// Any file from outside the vault (an absolute path), copied in byte
+    /// for byte by the applier, which checks `size` and `sha256` before and
+    /// after the copy.
+    External {
+        name: &'a str,
+        from: &'a str,
+        size: u64,
+        sha256: &'a str,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,7 +275,7 @@ pub fn plan(
             }
             split(from).1
         }
-        Origin::Copied { name, .. } => name,
+        Origin::Copied { name, .. } | Origin::External { name, .. } => name,
     };
     let stem = name.rsplit_once('.').map_or(name, |(s, _)| s).trim();
     let title = if stem.is_empty() { name } else { stem };
@@ -300,6 +309,14 @@ pub fn plan(
         Origin::Copied { content, .. } => vec![Change::Create {
             path: file.clone(),
             content: content.to_string(),
+        }],
+        Origin::External {
+            from, size, sha256, ..
+        } => vec![Change::Copy {
+            from: from.to_string(),
+            to: file.clone(),
+            size,
+            sha256: sha256.to_string(),
         }],
     };
     let after = apply_to_snapshot(
@@ -362,12 +379,17 @@ pub fn plan(
             .notes
             .get(&topic_note)
             .ok_or_else(|| RawError::NoOwner(topic_note.clone()))?;
-        let message = format!("Adopted [[{}]] ({id}).", link_to(&files, &path));
+        let word = match profile.locale {
+            Locale::En => "Adopted",
+            Locale::Nl => "Opgenomen:",
+        };
+        let message = format!("{word} [[{}]]", link_to(&files, &path));
+        // The bubble's source is where the file came from.
         let bubble = Bubble {
             at: request.at,
             speaker: Speaker::Human,
             author: request.author,
-            source: "Raw adopt",
+            source: request.source,
             text: &message,
         };
         let after =
@@ -579,10 +601,63 @@ mod tests {
             panic!()
         };
         assert_eq!(path, "dossiers/house/house.md");
-        assert!(after.contains("Adopted [[mail]] (HOUSE-R01)."), "{after}");
+        assert!(
+            after.contains("https://example.com/mail/1") && after.contains("Adopted [[mail]]\n"),
+            "{after}"
+        );
         // Without the profile switch there is no bubble.
         let quiet = plan(&layered(""), &s, &[], &req).unwrap();
         assert_eq!(quiet.plan.changes.len(), 2);
+    }
+
+    #[test]
+    fn adopting_a_binary_file_from_outside_plans_a_verified_copy() {
+        let s = vault();
+        let hash = "ab".repeat(32);
+        let req = Request {
+            topic: "dossiers/house",
+            origin: Origin::External {
+                name: "Scan.pdf",
+                from: "/somewhere/Scan.pdf",
+                size: 7,
+                sha256: &hash,
+            },
+            source: "/somewhere/Scan.pdf",
+            purpose: Purpose::Adopt,
+            at: at(),
+            author: "Me",
+        };
+        let profile = layered("adopt_bubble = true\n");
+        let nl = Profile::from_toml(
+            "locale = \"nl\"\n[layers]\nraw = \"raw\"\nwiki = \"wiki\"\nadopt_bubble = true\n",
+        )
+        .unwrap();
+        let planned = plan(&profile, &s, &[], &req).unwrap();
+        assert_eq!(
+            planned.plan.changes[1],
+            Change::Copy {
+                from: "/somewhere/Scan.pdf".into(),
+                to: "dossiers/house/raw/scan/Scan.pdf".into(),
+                size: 7,
+                sha256: hash.clone(),
+            }
+        );
+        let Change::Create { content, .. } = &planned.plan.changes[0] else {
+            panic!()
+        };
+        assert!(content.contains("![[Scan.pdf]]"), "{content}");
+        let Change::Replace { after, .. } = &planned.plan.changes[2] else {
+            panic!()
+        };
+        assert!(
+            after.contains("/somewhere/Scan.pdf") && after.contains("Adopted [[scan]]"),
+            "{after}"
+        );
+        let planned = plan(&nl, &s, &[], &req).unwrap();
+        let Change::Replace { after, .. } = &planned.plan.changes[2] else {
+            panic!()
+        };
+        assert!(after.contains("Opgenomen: [[scan]]"), "{after}");
     }
 
     #[test]

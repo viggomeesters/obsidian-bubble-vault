@@ -52,7 +52,9 @@ export type Change =
   | { op: "create"; path: string; content: string }
   | { op: "replace"; path: string; before: string; after: string }
   | { op: "rename"; from: string; to: string }
-  | { op: "delete-empty-folder"; path: string };
+  | { op: "delete-empty-folder"; path: string }
+  /** A file from outside the vault; only `bvault` applies it. */
+  | { op: "copy"; from: string; to: string; size: number; sha256: string };
 
 export interface Finding {
   id: string;

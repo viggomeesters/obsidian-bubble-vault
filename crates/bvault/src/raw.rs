@@ -29,14 +29,20 @@ fn all_notes(root: &Path, snap: &Snapshot) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The source as a vault path, or the absolute path and text of a file
-/// outside the vault.
+/// The source as a vault path, or a file outside the vault: its text, or
+/// for any other file its size and SHA-256, so the copy can be checked.
 enum Found {
     Inside(String),
     Outside {
         name: String,
         absolute: String,
         content: String,
+    },
+    Binary {
+        name: String,
+        absolute: String,
+        size: u64,
+        sha256: String,
     },
 }
 
@@ -64,16 +70,23 @@ fn find_source(root: &Path, arg: &str) -> Result<Found, String> {
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .ok_or_else(|| format!("not a file: {arg}"))?;
+    let absolute = path.to_string_lossy().to_string();
     let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let content = String::from_utf8(bytes).map_err(|_| {
-        format!(
-            "{arg} is not a text file; move it into the vault first, then stage or adopt it there"
-        )
-    })?;
-    Ok(Found::Outside {
-        name,
-        absolute: path.to_string_lossy().to_string(),
-        content,
+    Ok(match String::from_utf8(bytes) {
+        Ok(content) => Found::Outside {
+            name,
+            absolute,
+            content,
+        },
+        Err(_) => {
+            let (size, sha256) = bubble_vault_fs::digest(&path)?;
+            Found::Binary {
+                name,
+                absolute,
+                size,
+                sha256,
+            }
+        }
     })
 }
 
@@ -104,6 +117,20 @@ pub(crate) fn package(flags: &Flags, file: &str, purpose: Purpose) -> Result<Exi
             absolute,
             content,
         } => (Origin::Copied { name, content }, absolute.as_str()),
+        Found::Binary {
+            name,
+            absolute,
+            size,
+            sha256,
+        } => (
+            Origin::External {
+                name,
+                from: absolute,
+                size: *size,
+                sha256,
+            },
+            absolute.as_str(),
+        ),
     };
     let request = Request {
         topic,

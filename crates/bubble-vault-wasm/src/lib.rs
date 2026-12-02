@@ -379,7 +379,7 @@ pub fn add_tile(page: &str, text: &str, note: &str, title: &str) -> String {
 }
 
 /// One planned change as JSON: `{ op: "create" | "replace" | "rename" |
-/// "delete-empty-folder", … }`.
+/// "delete-empty-folder" | "copy", … }`.
 fn change(c: &Change) -> Value {
     match c {
         Change::Create { path, content } => {
@@ -392,6 +392,12 @@ fn change(c: &Change) -> Value {
         } => json!({"op": "replace", "path": path, "before": before, "after": after}),
         Change::Rename { from, to } => json!({"op": "rename", "from": from, "to": to}),
         Change::DeleteEmptyFolder { path } => json!({"op": "delete-empty-folder", "path": path}),
+        Change::Copy {
+            from,
+            to,
+            size,
+            sha256,
+        } => json!({"op": "copy", "from": from, "to": to, "size": size, "sha256": sha256}),
     }
 }
 

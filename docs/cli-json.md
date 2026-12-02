@@ -49,17 +49,19 @@ A write set is a list of planned changes, the same model the plugin and `bvault 
     { "op": "create", "path": "dossiers/garden/garden.md", "content": "# Garden\n" },
     { "op": "replace", "path": "dossiers/house/house.md", "before": "# House\n", "after": "# Home\n" },
     { "op": "rename", "from": "dossiers/house", "to": "dossiers/home" },
-    { "op": "delete-empty-folder", "path": "old" }
+    { "op": "delete-empty-folder", "path": "old" },
+    { "op": "copy", "from": "/…/Downloads/plan.pdf", "to": "dossiers/home/raw/plan/plan.pdf", "size": 48213, "sha256": "…64 hex characters…" }
   ]
 }
 ```
 
-Paths are relative to the vault and use `/`. Unknown fields and unknown `op` values are refused. The changes run in order, so a `replace` after a `rename` uses the new path.
+Paths are relative to the vault and use `/`, except the `from` of a `copy`, which is an absolute path outside the vault. Unknown fields and unknown `op` values are refused. The changes run in order, so a `replace` after a `rename` uses the new path.
 
 - `create` refuses when the path exists.
 - `replace` refuses when the file no longer holds `before`. A file that already holds `after` counts as done.
 - `rename` refuses when `to` exists (a change of case only is allowed).
 - `delete-empty-folder` refuses when the folder holds a note or attachment; system files such as `.DS_Store` do not count.
+- `copy` copies any file, binary or text, from outside the vault to `to` without changing it. It refuses when `from` is not absolute or lies inside the vault, when `to` exists or is a note (`.md`; a note comes as `create` with its text), or when `from` does not have exactly `size` bytes and the lowercase hex SHA-256 `sha256` before anything is written. The staged copy, the file at `to` and the original are checked again during the transaction; a difference undoes every step. The original is only read. The plugin refuses a `copy`; only `bvault` applies it.
 
 ### `bvault write-check`
 
