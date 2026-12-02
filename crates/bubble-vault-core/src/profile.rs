@@ -27,6 +27,7 @@ pub struct Profile {
     pub tasks: Tasks,
     pub capture: Capture,
     pub layout: Layout,
+    pub layers: Layers,
     pub rules: BTreeMap<String, RuleMode>,
 }
 
@@ -46,6 +47,8 @@ pub struct Folders {
     pub daily: String,
     pub contacts: String,
     pub system: String,
+    /// Templates: left out of every rule. Empty means none.
+    pub templates: String,
     pub ignore: Vec<String>,
 }
 
@@ -151,6 +154,24 @@ impl Default for Layout {
     }
 }
 
+/// Optional layers inside a topic folder: a `raw` layer of source packages
+/// and a `wiki` layer of processed notes. Empty names switch a layer off.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Layers {
+    /// Name of the raw layer folder, such as `raw`.
+    pub raw: String,
+    /// Name of the wiki layer folder, such as `wiki`.
+    pub wiki: String,
+}
+
+impl Layers {
+    /// The raw layer folder of `topic`, when the profile has a raw layer.
+    pub fn raw_of(&self, topic: &str) -> Option<String> {
+        (!self.raw.is_empty()).then(|| crate::rules::join(topic, &self.raw))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RuleMode {
@@ -163,6 +184,8 @@ pub enum RuleMode {
 pub enum ProfileError {
     Parse(String),
     UnsupportedVersion(u32),
+    /// A key holds a value the engine cannot use.
+    Invalid(String),
     /// `engine` does not include this engine's version.
     Engine {
         range: String,
@@ -174,6 +197,7 @@ impl std::fmt::Display for ProfileError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Parse(message) => write!(f, "profile could not be read: {message}"),
+            Self::Invalid(message) => write!(f, "profile is not valid: {message}"),
             Self::UnsupportedVersion(version) => write!(
                 f,
                 "profile version {version} is newer than this engine supports ({PROFILE_VERSION}); update Bubble Vault"
@@ -205,7 +229,57 @@ impl Profile {
                 });
             }
         }
+        profile.validate().map_err(ProfileError::Invalid)?;
         Ok(profile)
+    }
+
+    /// Check the keys that have rules beyond their type.
+    fn validate(&self) -> Result<(), String> {
+        let templates = self.folders.templates.trim_matches('/');
+        if !templates.is_empty() {
+            if templates
+                .split('/')
+                .any(|p| p.is_empty() || p == "." || p == ".." || p.starts_with('.'))
+                || templates.contains('\\')
+            {
+                return Err(format!(
+                    "folders.templates = {:?}: use a visible folder inside the vault, with / between folders",
+                    self.folders.templates
+                ));
+            }
+            let areas = [
+                ("inbox", &self.folders.inbox),
+                ("dossiers", &self.folders.dossiers),
+                ("daily", &self.folders.daily),
+                ("contacts", &self.folders.contacts),
+            ];
+            for (key, area) in areas {
+                if area.trim_matches('/') == templates {
+                    return Err(format!(
+                        "folders.templates is the same folder as folders.{key}"
+                    ));
+                }
+            }
+        }
+        for (key, name) in [("raw", &self.layers.raw), ("wiki", &self.layers.wiki)] {
+            if !name.is_empty()
+                && (name.contains(['/', '\\']) || name.starts_with('.') || name.trim() != name)
+            {
+                return Err(format!(
+                    "layers.{key} = {name:?}: use one visible folder name, without /"
+                ));
+            }
+        }
+        if !self.layers.raw.is_empty() && self.layers.raw == self.layers.wiki {
+            return Err("layers.raw and layers.wiki must be different folders".into());
+        }
+        Ok(())
+    }
+
+    /// True when `path` is the templates folder or inside it.
+    pub fn is_template(&self, path: &str) -> bool {
+        let templates = self.folders.templates.trim_matches('/');
+        !templates.is_empty() && (path == templates || path.starts_with(&format!("{templates}/")))
     }
 
     /// The mode for a rule; rules not named in the profile use their default.
@@ -251,6 +325,7 @@ impl Default for Profile {
             tasks: Tasks::default(),
             capture: Capture::default(),
             layout: Layout::default(),
+            layers: Layers::default(),
             rules: BTreeMap::new(),
         }
     }
@@ -264,6 +339,7 @@ impl Default for Folders {
             daily: "daily".into(),
             contacts: "contacts".into(),
             system: "system".into(),
+            templates: String::new(),
             ignore: vec!["archive".into(), ".trash".into()],
         }
     }
@@ -386,6 +462,36 @@ mod tests {
         assert_eq!(p.rule_mode("empty-folder"), RuleMode::Report);
         assert_eq!(p.rule_mode("folder-note-missing"), RuleMode::Fix);
         assert_eq!(p.rule_mode("name-case"), RuleMode::Report);
+    }
+
+    #[test]
+    fn templates_and_layers_are_validated() {
+        let p = Profile::from_toml(
+            "[folders]\ntemplates = \"system/templates\"\n[layers]\nraw = \"raw\"\nwiki = \"wiki\"\n",
+        )
+        .unwrap();
+        assert!(p.is_template("system/templates"));
+        assert!(p.is_template("system/templates/day.md"));
+        assert!(!p.is_template("system/templates-old/day.md"));
+        assert!(!Profile::default().is_template("templates/day.md"));
+        assert_eq!(
+            p.layers.raw_of("dossiers/x").as_deref(),
+            Some("dossiers/x/raw")
+        );
+        assert_eq!(Profile::default().layers.raw_of("dossiers/x"), None);
+        for bad in [
+            "[folders]\ntemplates = \"../t\"\n",
+            "[folders]\ntemplates = \".templates\"\n",
+            "[folders]\ntemplates = \"inbox\"\n",
+            "[layers]\nraw = \"a/raw\"\n",
+            "[layers]\nwiki = \".wiki\"\n",
+            "[layers]\nraw = \"x\"\nwiki = \"x\"\n",
+        ] {
+            assert!(
+                matches!(Profile::from_toml(bad), Err(ProfileError::Invalid(_))),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

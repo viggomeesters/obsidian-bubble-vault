@@ -12,6 +12,7 @@ dossiers = "dossiers"
 daily = "daily"
 contacts = "contacts"
 system = "system"
+templates = ""                    # templates folder: left out of every rule; "" = none
 ignore = ["archive", ".trash"]    # never checked, never written
 
 [naming]
@@ -66,6 +67,10 @@ navigation_tile_icon = "folder"   # the one icon of every navigation tile
 # created: {date}
 # """
 
+[layers]                          # topics with a raw and a wiki layer; "" = off
+raw = ""                          # e.g. "raw": <topic>/raw/<package>/<package>.md + sources
+wiki = ""                         # e.g. "wiki": notes here link to raw packages, not their files
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
@@ -88,3 +93,5 @@ index-missing-child = "off"
 index-dead-link = "off"
 index-orphan = "off"
 navigation-tile-style = "report"
+raw-package = "report"
+wiki-raw-link = "report"

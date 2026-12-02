@@ -26,6 +26,8 @@ Bubble Vault puts the habits in one place:
 | **Bubble** | an `activity-message` callout | Author, text and a footer with time, author and source. |
 | **Task** | an event note with a `status` field | States and labels come from the profile. |
 | **Capture** | a new event package in the inbox | Created by Quick Note or Quick Task, processed later. |
+| **Templates** | the folder in `folders.templates` | Left out of every rule; it can still be read as a source. |
+| **Layers** | `<topic>/<raw>/` and `<topic>/<wiki>/` (names from `[layers]`) | Optional. Each source in the raw layer is a **raw package** `<raw>/<slug>/<slug>.md` next to the files it keeps. Wiki notes link to the package note, not to its files. |
 
 A bubble on disk:
 
@@ -57,6 +59,7 @@ dossiers = "dossiers"
 daily = "daily"
 contacts = "contacts"
 system = "system"
+templates = ""                    # templates folder: left out of every rule; "" = none
 ignore = ["archive", ".trash"]    # never checked, never written
 
 [naming]
@@ -87,6 +90,10 @@ task_state = "todo"               # state id a new Quick Task starts in
 note_source = "Quick Note"        # source label on the first bubble
 task_source = "Quick Task"
 
+[layers]                          # topics with a raw and a wiki layer; "" = off
+raw = ""                          # e.g. "raw"
+wiki = ""                         # e.g. "wiki"
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
@@ -99,6 +106,8 @@ folder-out-of-place = "report"
 bubble-malformed = "report"
 link-style = "report"
 ```
+
+The profile is checked on load: `folders.templates` must be a visible folder inside the vault that is not the inbox, dossiers, daily or contacts folder, and `layers.raw` and `layers.wiki` must be single folder names that differ. Files in the templates folder are never reported.
 
 Profiles are versioned. A newer engine reads older versions. An older engine refuses a newer version instead of guessing.
 
@@ -177,6 +186,8 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `index-dead-link` | a navigation page linking to a note that does not exist (off by default) | remove the dead rows from the tile block |
 | `index-orphan` | a wiki or navigation page no folder note links to (off by default; needs every note) | report only |
 | `navigation-tile-style` | a CSS rule in an active snippet that styles one navigation tile (`a[data-href…]` under `.vault-dashboard`/`.vault-navigation`), on the page with the tile; rules for notes that no longer exist on the snippet | back up the snippet and remove only those rules |
+| `raw-package` | with `[layers] raw` set: a loose file directly in a raw folder, or a raw package without its folder note | move the file into its own package with a folder note; create the missing folder note |
+| `wiki-raw-link` | with `[layers]` set: a note in a wiki layer that links to a file inside a raw package (embeds are left alone) | link to the package note instead |
 
 ## 7. Architecture
 

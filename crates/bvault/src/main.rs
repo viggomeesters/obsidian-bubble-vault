@@ -167,6 +167,8 @@ fn run(args: &[String]) -> Result<Exit, String> {
                     "source": source,
                     "version": profile.version,
                     "locale": format!("{:?}", profile.locale).to_lowercase(),
+                    "templates": profile.folders.templates,
+                    "layers": {"raw": profile.layers.raw, "wiki": profile.layers.wiki},
                 });
                 println!("{out}");
             } else {
@@ -174,6 +176,15 @@ fn run(args: &[String]) -> Result<Exit, String> {
                     "profile ok ({source}), version {}, locale {:?}",
                     profile.version, profile.locale
                 );
+                if !profile.folders.templates.is_empty() {
+                    println!("templates: {}", profile.folders.templates);
+                }
+                if !profile.layers.raw.is_empty() || !profile.layers.wiki.is_empty() {
+                    println!(
+                        "layers: raw {:?}, wiki {:?}",
+                        profile.layers.raw, profile.layers.wiki
+                    );
+                }
             }
             Ok(())
         }

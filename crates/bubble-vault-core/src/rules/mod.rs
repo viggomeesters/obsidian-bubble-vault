@@ -4,6 +4,7 @@
 pub mod empty_folder;
 pub mod events;
 pub mod folders;
+pub mod layers;
 pub mod layout;
 pub mod navigation;
 pub mod notes;
@@ -79,6 +80,9 @@ pub fn check_all(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out.extend(events::check(profile, snapshot));
     out.extend(navigation::check(profile, snapshot));
     out.extend(tiles::check(profile, snapshot));
+    out.extend(layers::check(profile, snapshot));
+    // The templates folder is left out of every rule.
+    out.retain(|f| !profile.is_template(&f.path));
     out.sort_by(|a, b| (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule)));
     out
 }

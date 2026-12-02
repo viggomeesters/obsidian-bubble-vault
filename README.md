@@ -104,6 +104,8 @@ name-case = "off"
 empty-folder = "report"   # off | report | fix
 ```
 
+`folders.templates` names a templates folder that every rule leaves alone. `[layers]` with `raw = "raw"` and `wiki = "wiki"` turns on a raw and a wiki layer per topic: each source sits in its own raw package `<topic>/raw/<slug>/<slug>.md`, and wiki notes link to that package note. Both are off by default.
+
 Every key with its default is in [`examples/profile.toml`](examples/profile.toml). The profile is versioned: an older engine refuses a newer profile instead of guessing. Set `engine = ">=1.1, <2"` to pin the Bubble Vault versions a vault expects; a script can check the same with `bvault version --require ">=1.1, <2"`.
 
 The settings tab writes into the same file and keeps your comments and other keys. A reset button appears next to every value that differs from its default; a reset removes the key again. **Create with comments** writes the example profile when there is none yet. Task states are edited in the file itself.
@@ -136,6 +138,8 @@ The settings tab writes into the same file and keeps your comments and other key
 | `index-dead-link` | a navigation page linking to a note that does not exist (off by default) | remove the dead rows from the tile block |
 | `index-orphan` | a wiki or navigation page no folder note links to (off by default; needs every note) | report only |
 | `navigation-tile-style` | a CSS rule in an active snippet that styles one navigation tile (`a[data-href…]` under `.vault-dashboard`/`.vault-navigation`), on the page with the tile; rules for notes that no longer exist on the snippet | back up the snippet and remove only those rules |
+| `raw-package` | with `[layers] raw`: a loose file in a raw folder, or a raw package without its folder note | move the file into its own package; create the folder note |
+| `wiki-raw-link` | with `[layers]`: a wiki-layer note linking to a file inside a raw package | link to the package note |
 
 Each rule can be set to `off`, `report` or `fix` in the profile.
 
