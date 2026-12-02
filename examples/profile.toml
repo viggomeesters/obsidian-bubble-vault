@@ -88,6 +88,55 @@ activity_contract = "provenance-v1"
 event_cssclasses = ["vault-navigation", "vault-dashboard", "vault-event", "vault-event-v1-1", "vault-event-compact"]
 note_category = "source"          # category of a new note event
 task_category = "task"            # category of a new task
+wiki_cssclasses = ["folder-note", "vault-navigation", "vault-dashboard", "vault-wiki", "vault-wiki-direct", "vault-wiki-events"]
+
+# One wiki template per category; the first is the fallback. A new wiki
+# under `folder` gets that template; otherwise it goes to folders.dossiers.
+# `frontmatter` may use {title}, {date} and {id}. layout.add, when it
+# matches the folder, replaces these lines.
+[[templates.wiki]]
+category = "dossier"
+type = "collection"
+frontmatter = """
+status: active
+layer: wiki
+created: {date}
+title: {title}
+obsidianUIMode: preview"""
+
+[[templates.wiki]]
+category = "project"
+type = "project"
+frontmatter = """
+status: active
+layer: wiki
+created: {date}
+title: {title}
+obsidianUIMode: preview"""
+
+[[templates.wiki]]
+category = "person"
+type = "entity"
+folder = "contacts/people"
+frontmatter = """
+id: {id}
+contact_kind: person
+name: {title}
+layer: wiki
+created: {date}
+obsidianUIMode: preview"""
+
+[[templates.wiki]]
+category = "organization"
+type = "entity"
+folder = "contacts/companies"
+frontmatter = """
+id: {id}
+contact_kind: organization
+name: {title}
+layer: wiki
+created: {date}
+obsidianUIMode: preview"""
 
 [rules]                           # off | report | fix
 empty-folder = "fix"
@@ -104,6 +153,7 @@ shortcuts = "report"
 wiki-blocks = "report"
 event-frontmatter = "report"
 event-source = "report"
+wiki-frontmatter = "report"
 internal-link-in-locations = "report"
 loose-activity-text = "report"
 project-meta-format = "report"

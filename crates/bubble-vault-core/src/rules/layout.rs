@@ -269,7 +269,7 @@ fn shortcuts(
     ));
 }
 
-fn fill(template: &str, folder: &str) -> String {
+pub(crate) fn fill(template: &str, folder: &str) -> String {
     template
         .replace("{folder}", folder)
         .replace("{name}", split(folder).1)

@@ -55,6 +55,7 @@ export const RULES: Record<string, [string, string]> = {
 	"wiki-blocks": ["Wiki blocks", "Blocks from layout.wiki_blocks in every wiki."],
 	"event-frontmatter": ["Event frontmatter", "Events have type, created and event_date (filled in from the name)."],
 	"event-source": ["Event source", "Events say where they came from in source."],
+	"wiki-frontmatter": ["Wiki frontmatter", "Wikis have the type and classes of their wiki template."],
 	"internal-link-in-locations": ["Internal links in locations", "The locations block holds Finder, GitHub and website links only."],
 	"loose-activity-text": ["Loose text in Activity", "Text in the Activity section outside a bubble; the fix wraps it into bubbles."],
 	"project-meta-format": ["Project data bar", "The project-meta bar holds its fields on one line, without bullets."],

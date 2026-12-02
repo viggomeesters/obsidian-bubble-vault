@@ -25,12 +25,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Rule `project-meta-format`: a `[!info|project-meta]` bar with bullets or several lines is reported; the fix puts its fields on one line, separated by ` · `.
 - Navigation rules `index-missing-child`, `index-dead-link` and `index-orphan` (off by default): a navigation page that does not list a direct subfolder or note (the fix adds a tile row), links to a note that does not exist (the fix removes dead tile rows), or a wiki no folder note links to.
 - Profile section `[templates]`: the event classes, `activity_contract` and the categories of new notes. Every new event (Quick Note, Quick Task, **+ New event**, Task from selection) gets them, plus `event_date` and the Back and Finder buttons, from one template in the core, and passes every check.
+- Wiki templates in the profile (`templates.wiki_cssclasses`, `[[templates.wiki]]`, one per category: dossier, project, person, organization). **+ New wiki** uses them: the new wiki has the same frontmatter, classes, buttons and blocks as an existing one, and passes every check.
+- Rule `wiki-frontmatter`: a wiki without `type` or the wiki classes is reported; the fix adds them from its template. A `type` that differs from the template of its category is reported.
 - `event-frontmatter` also reports a missing `category`, `activity_contract`, event classes in `cssclasses` and, for tasks, `event_date`; the fix adds them and keeps every other field and class.
 - `navigation-tile-style` reports CSS that styles one navigation tile on its own (or points at no note) and removes it after a backup; `layout.navigation_tile_icon` (default `folder`) names the one tile icon.
 
 ### Changed
 
 - `bvault write-check` and `apply`: a finding that moves along with a renamed file or folder no longer counts as new.
+- **+ New wiki** from a folder that is no wiki area (for example `contacts` itself) puts the wiki in `folders.dossiers` instead of that folder.
 - `bvault` exit codes: 0 clean, 1 findings (`check` now exits with 1 when it finds something), 2 error (was 1).
 - `bvault check --json` prints a versioned object (`bubble-vault.check.v1`) with `checked`, `errors`, `warnings` and `findings` (now with `severity` and `target`) instead of a bare list. See `docs/cli-json.md`.
 - Input dialogs: Enter saves and Shift+Enter starts a new line (Cmd/Ctrl+Enter still saves; Enter during IME composition does not). Enter confirms "Fix all".

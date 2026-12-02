@@ -1,13 +1,14 @@
 //! Add: the next item for the open note. A navigation page gets a new wiki
-//! in its folder (the inbox gets an event), a wiki gets a new event package,
-//! and an event gets a new bubble.
+//! from its wiki template, in its folder when that is a wiki area and in
+//! the dossiers folder otherwise (the inbox gets an event), a wiki gets a
+//! new event package, and an event gets a new bubble.
 
 use crate::capture::{self, Capture, CaptureError, Kind, shorten};
 use crate::date::DateTime;
-use crate::frontmatter::yaml_string;
 use crate::profile::Profile;
 use crate::rules::layout::{NoteKind, note_kind};
 use crate::slug::slugify;
+use crate::template::{self, within};
 use crate::writeset::Change;
 
 /// What Add does for a note.
@@ -86,23 +87,47 @@ pub fn plan(
             .map_err(AddError::Capture)
             .and_then(create)
         }
-        _ => wiki(profile, &here, text, at, id, taken).map_err(AddError::Capture),
+        _ => wiki(profile, &here, text, at, id, base, taken).map_err(AddError::Capture),
     }
+}
+
+/// Where a new wiki made from the navigation page in `here` goes: there
+/// when it is a wiki area (the dossiers folder, a contacts group, the folder
+/// of a wiki template or `layout.add`, a configured navigation folder),
+/// else `folders.dossiers`.
+fn wiki_parent(profile: &Profile, here: &str) -> String {
+    let dossiers = clean(&profile.folders.dossiers);
+    let contacts = clean(&profile.folders.contacts);
+    let group = here
+        .strip_prefix(&format!("{contacts}/"))
+        .is_some_and(|g| !contacts.is_empty() && !g.is_empty() && !g.contains('/'));
+    let area = within(here, &dossiers)
+        || group
+        || profile
+            .templates
+            .wiki
+            .iter()
+            .any(|t| within(here, &t.folder))
+        || profile.layout.add.iter().any(|t| within(here, &t.folder))
+        || profile.layout.navigation.iter().any(|n| clean(n) == here);
+    if area { here.to_string() } else { dossiers }
 }
 
 fn wiki(
     profile: &Profile,
-    parent: &str,
+    here: &str,
     text: &str,
     at: DateTime,
     id: &str,
+    base: Option<&str>,
     taken: impl Fn(&str) -> bool,
 ) -> Result<Plan, CaptureError> {
     let title = capture::title(text);
     if title.is_empty() {
         return Err(CaptureError::EmptyText);
     }
-    let base = slugify(&title)
+    let parent = wiki_parent(profile, here);
+    let stem = slugify(&title)
         .map(|s| shorten(&s))
         .unwrap_or_else(|| "wiki".to_string());
     let folder = |name: &str| {
@@ -112,29 +137,23 @@ fn wiki(
             format!("{parent}/{name}")
         }
     };
-    let name = std::iter::once(base.clone())
-        .chain((2..=999).map(|n| format!("{base}-{n}")))
+    let name = std::iter::once(stem.clone())
+        .chain((2..=999).map(|n| format!("{stem}-{n}")))
         .find(|name| !taken(&folder(name)))
-        .ok_or_else(|| CaptureError::NoFreeName(base.clone()))?;
-    let template = profile
-        .layout
-        .add
-        .iter()
-        .filter(|t| {
-            let f = clean(&t.folder);
-            parent == f || parent.starts_with(&format!("{f}/"))
-        })
-        .max_by_key(|t| clean(&t.folder).len())
-        .map_or("type: reference", |t| t.frontmatter.as_str());
-    let frontmatter = template
-        .trim()
-        .replace("{date}", &at.date.to_string())
-        .replace("{id}", id)
-        // Last, so a title that contains a placeholder stays as typed.
-        .replace("{title}", &yaml_string(&title));
+        .ok_or_else(|| CaptureError::NoFreeName(stem.clone()))?;
+    let content = template::wiki(
+        profile,
+        &template::Wiki {
+            title: &title,
+            folder: &folder(&name),
+            at,
+            id,
+            base,
+        },
+    );
     Ok(Plan::Create {
         path: format!("{}/{name}.md", folder(&name)),
-        content: format!("---\n{frontmatter}\n---\n\n# {title}\n"),
+        content,
     })
 }
 
@@ -183,7 +202,35 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(path, "dossiers/garden/garden.md");
-        assert_eq!(content, "---\ntype: reference\n---\n\n# Garden\n");
+        assert_eq!(
+            content,
+            "---\ntype: collection\ncategory: \"dossier\"\nstatus: active\nlayer: wiki\ncreated: 2026-12-02\ntitle: \"Garden\"\nobsidianUIMode: preview\ncssclasses: [folder-note, vault-navigation, vault-dashboard, vault-wiki, vault-wiki-direct, vault-wiki-events]\n---\n\n# Garden\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n"
+        );
+    }
+
+    #[test]
+    fn new_wikis_pass_every_check() {
+        let p = Profile::from_toml(
+            "[layout]\nnavigation = [\"contacts/people\"]\n[[layout.wiki_blocks]]\nfind = \"{name}-events.base\"\ntext = \"![[{name}-events.base]]\"",
+        )
+        .unwrap();
+        for (page, want) in [
+            ("dossiers/dossiers.md", "dossiers/garden/garden.md"),
+            (
+                "contacts/people/people.md",
+                "contacts/people/garden/garden.md",
+            ),
+            // `contacts` itself is no wiki area: the wiki goes to dossiers.
+            ("contacts/contacts.md", "dossiers/garden/garden.md"),
+            ("areas/areas.md", "dossiers/garden/garden.md"),
+        ] {
+            let (path, content) =
+                created(plan(&p, page, "Garden", at(), "c-1", Some("/v"), |_| false).unwrap());
+            assert_eq!(path, want);
+            assert!(content.contains("![[garden-events.base]]\n"), "{content}");
+            let found = crate::rules::findings_for(&p, &[(&path, &content)], Some("/v"));
+            assert!(found.is_empty(), "{page}: {found:#?}");
+        }
     }
 
     #[test]
@@ -205,9 +252,11 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(path, "contacts/people/ada-lane/ada-lane.md");
-        assert_eq!(
-            content,
-            "---\nid: c-7\ncontact_kind: person\ncreated: 2026-12-02\n---\n\n# Ada Lane\n"
+        assert!(
+            content.starts_with(
+                "---\ntype: entity\ncategory: \"person\"\nid: c-7\ncontact_kind: person\ncreated: 2026-12-02\ncssclasses: [folder-note,"
+            ),
+            "{content}"
         );
     }
 
@@ -229,10 +278,7 @@ mod tests {
             )
             .unwrap(),
         );
-        assert!(
-            content.starts_with("---\nname: \"Plan {date}\"\n"),
-            "{content}"
-        );
+        assert!(content.contains("\nname: \"Plan {date}\"\n"), "{content}");
     }
 
     #[test]

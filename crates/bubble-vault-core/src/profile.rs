@@ -225,6 +225,51 @@ pub struct Templates {
     pub note_category: String,
     /// `category` of a new task.
     pub task_category: String,
+    /// The classes every wiki has in `cssclasses`.
+    pub wiki_cssclasses: Vec<String>,
+    /// The wiki templates, one per `category`. The first is the fallback.
+    pub wiki: Vec<WikiTemplate>,
+}
+
+/// The shape of a wiki of one `category`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WikiTemplate {
+    /// The `category` this template is for.
+    pub category: String,
+    /// The `type` of a wiki of this category.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Where new wikis of this category live (vault-relative); empty for
+    /// `folders.dossiers`. A new wiki in this folder gets this template.
+    #[serde(default)]
+    pub folder: String,
+    /// More frontmatter lines (without `---`) of a new wiki. May use
+    /// `{title}`, `{date}` and `{id}`.
+    #[serde(default)]
+    pub frontmatter: String,
+}
+
+impl WikiTemplate {
+    fn new(category: &str, kind: &str, folder: &str, frontmatter: &str) -> Self {
+        Self {
+            category: category.into(),
+            kind: kind.into(),
+            folder: folder.into(),
+            frontmatter: frontmatter.into(),
+        }
+    }
+}
+
+/// The extra frontmatter of a dossier or project wiki.
+const TOPIC: &str =
+    "status: active\nlayer: wiki\ncreated: {date}\ntitle: {title}\nobsidianUIMode: preview";
+
+/// The extra frontmatter of a contact wiki.
+fn contact(kind: &str) -> String {
+    format!(
+        "id: {{id}}\ncontact_kind: {kind}\nname: {{title}}\nlayer: wiki\ncreated: {{date}}\nobsidianUIMode: preview"
+    )
 }
 
 impl Default for Templates {
@@ -242,6 +287,27 @@ impl Default for Templates {
             .to_vec(),
             note_category: "source".into(),
             task_category: "task".into(),
+            wiki_cssclasses: [
+                "folder-note",
+                "vault-navigation",
+                "vault-dashboard",
+                "vault-wiki",
+                "vault-wiki-direct",
+                "vault-wiki-events",
+            ]
+            .map(String::from)
+            .to_vec(),
+            wiki: vec![
+                WikiTemplate::new("dossier", "collection", "", TOPIC),
+                WikiTemplate::new("project", "project", "", TOPIC),
+                WikiTemplate::new("person", "entity", "contacts/people", &contact("person")),
+                WikiTemplate::new(
+                    "organization",
+                    "entity",
+                    "contacts/companies",
+                    &contact("organization"),
+                ),
+            ],
         }
     }
 }

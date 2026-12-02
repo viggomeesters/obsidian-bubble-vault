@@ -9,6 +9,7 @@ pub mod layout;
 pub mod navigation;
 pub mod notes;
 pub mod tiles;
+pub mod wikis;
 
 mod css;
 
@@ -78,6 +79,7 @@ pub fn check_all(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out.extend(notes::check(profile, snapshot));
     out.extend(layout::check(profile, snapshot));
     out.extend(events::check(profile, snapshot));
+    out.extend(wikis::check(profile, snapshot));
     out.extend(navigation::check(profile, snapshot));
     out.extend(tiles::check(profile, snapshot));
     out.extend(layers::check(profile, snapshot));
