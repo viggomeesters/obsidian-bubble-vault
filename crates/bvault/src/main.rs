@@ -24,7 +24,9 @@ USAGE:
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--source <label>] [--dry-run]
 
 Paths given to --note and --parent are relative to the vault root.
-Without --at, the bubble uses the local time from the system clock.";
+Without --at, the bubble uses the local time from the system clock
+(macOS and Linux; on Windows --at is required for now).
+Use --text=<value> for text that starts with --.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -87,16 +89,21 @@ impl Flags {
         let mut out = Vec::new();
         let mut iter = args.iter();
         while let Some(arg) = iter.next() {
-            let name = arg
+            let flag = arg
                 .strip_prefix("--")
                 .ok_or_else(|| format!("unexpected argument '{arg}'"))?;
-            if Self::SWITCHES.contains(&name) {
-                out.push((name.to_string(), None));
+            if let Some((name, value)) = flag.split_once('=') {
+                out.push((name.to_string(), Some(value.to_string())));
+            } else if Self::SWITCHES.contains(&flag) {
+                out.push((flag.to_string(), None));
             } else {
                 let value = iter
                     .next()
-                    .ok_or_else(|| format!("--{name} needs a value"))?;
-                out.push((name.to_string(), Some(value.clone())));
+                    .filter(|v| !v.starts_with("--"))
+                    .ok_or_else(|| {
+                        format!("--{flag} needs a value (use --{flag}=<value> for text starting with --)")
+                    })?;
+                out.push((flag.to_string(), Some(value.clone())));
             }
         }
         Ok(Self(out))
@@ -189,6 +196,9 @@ fn bubble(flags: &Flags) -> Result<(), String> {
     let (vault, profile, _) = load(flags)?;
     let note_rel = flags.required("note")?;
     let note_path = inside(&vault, note_rel)?;
+    if !note_path.is_file() {
+        return Err(format!("not a note file: {note_rel}"));
+    }
     let at = match flags.get("at") {
         Some(text) => DateTime::parse(text).map_err(|e| e.to_string())?,
         None => now()?,
@@ -220,17 +230,32 @@ fn bubble(flags: &Flags) -> Result<(), String> {
     Ok(())
 }
 
-/// Resolve a vault-relative path and refuse anything that leaves the vault.
+/// Resolve a vault-relative path and refuse anything that leaves the vault,
+/// including through symbolic links. A symlinked note itself is refused too,
+/// because an atomic rename would replace the link with a plain file.
 fn inside(vault: &Path, rel: &str) -> Result<PathBuf, String> {
     let rel_path = Path::new(rel);
+    let escape = || format!("path must stay inside the vault: {rel}");
     if rel_path.is_absolute()
         || rel_path
             .components()
             .any(|c| matches!(c, std::path::Component::ParentDir))
     {
-        return Err(format!("path must stay inside the vault: {rel}"));
+        return Err(escape());
     }
-    Ok(vault.join(rel_path))
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    let joined = root.join(rel_path);
+    if fs::symlink_metadata(&joined).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(format!("refusing to write through a symbolic link: {rel}"));
+    }
+    let parent = joined.parent().ok_or_else(escape)?;
+    let real_parent = parent
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", parent.display()))?;
+    if !real_parent.starts_with(&root) {
+        return Err(escape());
+    }
+    Ok(joined)
 }
 
 /// Write `after` atomically, but only when the file still holds `before`.
@@ -239,6 +264,9 @@ fn apply_replace(path: &Path, change: &Change) -> Result<(), String> {
         return Err("internal: expected a Replace change".into());
     };
     let current = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    if &current == after {
+        return Ok(()); // already applied
+    }
     if &current != before {
         return Err(format!(
             "{} changed while planning; nothing written",
@@ -258,6 +286,13 @@ fn apply_replace(path: &Path, change: &Change) -> Result<(), String> {
 }
 
 /// Local wall-clock time. The core stays clock-free; the CLI asks the OS.
+/// Uses `date`, so on Windows pass `--at` explicitly.
+#[cfg(not(unix))]
+fn now() -> Result<DateTime, String> {
+    Err("no local clock on this platform yet; pass --at <YYYY-MM-DDTHH:MM>".into())
+}
+
+#[cfg(unix)]
 fn now() -> Result<DateTime, String> {
     let output = std::process::Command::new("date")
         .arg("+%Y-%m-%dT%H:%M")

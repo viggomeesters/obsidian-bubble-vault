@@ -108,20 +108,40 @@ pub fn add_bubble(
     note: &str,
     bubble: &Bubble<'_>,
 ) -> Result<String, ActivityError> {
+    let crlf = note.contains("\r\n");
+    let normalized;
+    let note = if crlf {
+        normalized = note.replace("\r\n", "\n");
+        normalized.as_str()
+    } else {
+        note
+    };
     let rendered = render_bubble(profile, bubble)?;
     let heading = format!("## {}", profile.activity.heading);
     let day_prefix = format!("> [!{}|", profile.activity.day_callout);
 
-    let mut in_fence = false;
+    // The open fence: its character and length. A fence closes only with
+    // the same character repeated at least as often.
+    let mut fence: Option<(u8, usize)> = None;
     let mut activity_line: Option<usize> = None;
     let mut newest_day: Option<Date> = None;
     for (index, line) in note.lines().enumerate() {
         let trimmed = line.trim_start();
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            in_fence = !in_fence;
+        if let Some((ch, len)) = fence_marker(trimmed) {
+            match fence {
+                None => fence = Some((ch, len)),
+                Some((open, open_len))
+                    if open == ch
+                        && len >= open_len
+                        && trimmed.trim_end().bytes().all(|b| b == ch) =>
+                {
+                    fence = None
+                }
+                Some(_) => {}
+            }
             continue;
         }
-        if in_fence {
+        if fence.is_some() {
             continue;
         }
         if activity_line.is_none() {
@@ -161,7 +181,17 @@ pub fn add_bubble(
     out.push_str("\n\n");
     out.push_str(&rendered);
     out.push('\n');
-    Ok(out)
+    Ok(if crlf { out.replace('\n', "\r\n") } else { out })
+}
+
+/// A code fence opener or closer: three or more backticks or tildes.
+fn fence_marker(line: &str) -> Option<(u8, usize)> {
+    let ch = *line.as_bytes().first()?;
+    if ch != b'`' && ch != b'~' {
+        return None;
+    }
+    let len = line.bytes().take_while(|b| *b == ch).count();
+    (len >= 3).then_some((ch, len))
 }
 
 /// `#` or `##` headings end the Activity section; deeper headings may live
@@ -252,6 +282,21 @@ mod tests {
     fn headings_in_code_fences_are_ignored() {
         let note = "# N\n\n## Activity\n\n```md\n## not a heading\n```\n";
         assert!(add_bubble(&Profile::default(), note, &bubble("2026-12-02T09:00", "t")).is_ok());
+    }
+
+    #[test]
+    fn mixed_fences_do_not_hide_the_heading() {
+        let note = "# N\n\n~~~\n```\n~~~\n\n## Activity\n";
+        let out = add_bubble(&Profile::default(), note, &bubble("2026-12-02T09:00", "t")).unwrap();
+        assert_eq!(out.matches("## Activity").count(), 1);
+    }
+
+    #[test]
+    fn keeps_crlf_line_endings() {
+        let note = "# N\r\n\r\nBody.\r\n";
+        let out = add_bubble(&Profile::default(), note, &bubble("2026-12-02T09:00", "t")).unwrap();
+        assert!(out.contains("\r\n## Activity\r\n"));
+        assert_eq!(out.matches('\n').count(), out.matches("\r\n").count());
     }
 
     #[test]

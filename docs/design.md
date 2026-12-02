@@ -156,7 +156,7 @@ plugin/                    (M2) TypeScript Obsidian plugin: sidebar view, comman
                            checker view, editor adapter, settings, styles.css.
 ```
 
-**WriteSet.** Every change is planned as a list of `Create`, `Replace { before, after }`, `Rename` and `DeleteEmptyFolder`. The applier checks `before` against the current content and refuses on drift. The same plan can be shown as a preview, applied by the CLI or applied by the plugin. Replaying an applied plan is a no-op, not a duplicate.
+**WriteSet.** Every change is planned as a list of `Create`, `Replace { before, after }`, `Rename` and `DeleteEmptyFolder`. The applier checks `before` against the current content and refuses on drift. The same plan can be shown as a preview, applied by the CLI or applied by the plugin. Replaying an applied `Replace` is a no-op: when the file already holds `after`, the applier reports success instead of writing twice.
 
 **Why Rust and WASM.** The rules run in three places: the plugin, the CLI for launchers and coding agents that maintain the vault. One implementation compiled to native and to WASM keeps them from drifting apart.
 
@@ -168,7 +168,7 @@ plugin/                    (M2) TypeScript Obsidian plugin: sidebar view, comman
 
 ## 9. Migration from predecessor tools
 
-This project replaces a set of tools built around the same habits: a read-only link-style checker plugin (ViggVault), a layout CLI, launcher writer scripts and CSS snippets.
+This project replaces a set of tools built around the same habits: a read-only link-style checker plugin, a layout CLI, launcher writer scripts and CSS snippets.
 
 | Predecessor | Becomes |
 | --- | --- |

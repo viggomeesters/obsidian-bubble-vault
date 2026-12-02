@@ -134,7 +134,7 @@ cargo build --release
 ./target/release/bvault bubble --vault ~/Notes --note dossiers/new-office/new-office.md --text "Keys at reception."
 ```
 
-`bubble` writes atomically and refuses when the note changed while it was planning. Add `--dry-run` to print the result instead.
+`bubble` writes atomically, refuses when the note changed while it was planning, and never writes through a symbolic link or outside the vault. Add `--dry-run` to print the result instead. Without `--at` it reads the local clock on macOS and Linux; on Windows, pass `--at` for now.
 
 ## Roadmap
 
