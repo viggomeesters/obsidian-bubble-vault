@@ -318,7 +318,7 @@ export class CheckerView extends ItemView {
 		});
 		where.addEventListener("click", (event) => {
 			event.preventDefault();
-			void this.open(f);
+			void this.openFinding(f);
 		});
 		row.createDiv({ cls: "bv-checker-message", text: f.message });
 		if (f.fix) {
@@ -331,7 +331,7 @@ export class CheckerView extends ItemView {
 	}
 
 	/** Open the note (at the line) or the folder note of a finding. */
-	private async open(f: Finding): Promise<void> {
+	private async openFinding(f: Finding): Promise<void> {
 		const item = this.app.vault.getAbstractFileByPath(f.path);
 		const file =
 			item instanceof TFolder
