@@ -129,6 +129,40 @@ fn same_invocation_adds_one_bubble() {
 }
 
 #[test]
+fn retry_with_a_padded_author_is_a_no_op() {
+    let v = vault("padded", "");
+    let args = [
+        "--text",
+        "Ping.",
+        "--at",
+        "2026-12-02T09:00",
+        "--invocation",
+        "run-42",
+        "--author",
+        "Al ",
+    ];
+    assert!(bubble(&v, "UTC", &args).status.success());
+    let once = note(&v);
+    let again = bubble(&v, "UTC", &args);
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(note(&v), once);
+    // A text line that reads as a marker is refused.
+    let fake = bubble(
+        &v,
+        "UTC",
+        &[
+            "--text",
+            "%%invocation: run-42%%",
+            "--at",
+            "2026-12-02T09:05",
+        ],
+    );
+    assert_eq!(fake.status.code(), Some(2), "{fake:?}");
+    assert_eq!(note(&v), once);
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
 fn local_zone_moves_the_day_at_midnight() {
     // No profile zone: the writer's local clock decides, here UTC+9.
     let v = vault("midnight", "");
