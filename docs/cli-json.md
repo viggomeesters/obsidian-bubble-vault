@@ -8,9 +8,12 @@
 bvault check --vault ~/Notes --json
 bvault check --vault ~/Notes --folder dossiers/house --json
 bvault check --vault ~/Notes --paths inbox dossiers/house/house.md --json
+bvault check --vault ~/Notes --changed-since HEAD~1 --json
 ```
 
 `--paths` takes one or more vault-relative paths (until the next flag), `--folder` one folder. Only findings whose path is one of them, or lies inside one, are reported and counted; a path that does not exist is an error. Without them the whole vault is checked.
+
+`--changed-since <rev>` takes the files git sees as changed or added since that revision (`git diff <rev>` plus untracked files that are not ignored, so uncommitted and staged changes count) and checks them as `--paths` would. Paths are relative to the vault, which may be a folder inside the repository. Deleted files are left out; a link to one is still reported by the usual rules on the note that holds it. With no changed files nothing is checked (`checked` is 0, exit 0). Outside a git work tree, with an unknown revision or together with `--paths` or `--folder` it is an error (exit 2).
 
 ```json
 {
