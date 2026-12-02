@@ -1,0 +1,198 @@
+# Bubble Vault — design
+
+Status: **design, M0**. Nothing here is released yet. This document is the contract the code is built against; change it in the same pull request as the behaviour.
+
+## 1. Why
+
+A vault that works well is built on a small set of habits. Every topic gets a folder with one wiki note. Every meeting, mail or thought becomes a dated event note next to it. Updates are added as timestamped bubbles in an Activity log at the bottom of the note. Tasks are notes with a status, and folders hold no clutter.
+
+Those habits are usually spread across tools: a link checker here, a layout script there, launcher scripts for quick capture and CSS snippets for the look. Each tool has its own idea of the rules, and none of them lets you act on the note you are looking at.
+
+Bubble Vault puts the habits in one place:
+
+- **One profile** describes your vault's conventions. Every surface reads it.
+- **One Rust engine** checks the rules and plans every write.
+- **One Obsidian plugin** shows a sidebar of actions for the open note, a checker with quick fixes and the styling.
+- **One CLI** (`bvault`) gives launchers such as Raycast, Alfred, Shortcuts or a hotkey daemon the same actions, including while Obsidian is in the background or closed.
+
+## 2. Concepts
+
+| Concept | Shape on disk | Notes |
+| --- | --- | --- |
+| **Area** | top-level folder (`inbox/`, `dossiers/`, `daily/`, `contacts/`, `system/`) | Names come from the profile. |
+| **Dossier** | `dossiers/<slug>/<slug>.md` plus its children | The folder note is the dossier's **wiki**: navigation, summary and sections. |
+| **Event note** | `<dossier>/<YYYYMMDD>-<slug>/<YYYYMMDD>-<slug>.md` | A dated package. Attachments live in the same folder. Always shows up in the dossier's Events base. |
+| **Activity** | last `## Activity` section of a note | A day header callout followed by message bubbles, oldest first. |
+| **Bubble** | an `activity-message` callout | Author, text and a footer with time, author and source. |
+| **Task** | an event note with a `status` field | States and labels come from the profile. |
+| **Capture** | a new event package in the inbox | Created by Quick Note or Quick Task, processed later. |
+
+A bubble on disk:
+
+```markdown
+## Activity
+
+> [!activity-day|2026-12-02] Wednesday 2 December 2026
+
+> [!activity-message|human] Alex
+> Called the supplier. Delivery moves to Friday.
+>
+> *14:05 · Alex · Add Bubble*
+```
+
+The callout type, the heading text and the day header language come from the profile. A note with Activity keeps it as the **last** section. Writers refuse to append when another section follows, rather than writing into the wrong place.
+
+## 3. The profile
+
+The profile is a TOML file at `<vault>/.bubble-vault/profile.toml`. The plugin and the CLI read the same file, through the same parser in the Rust core. Without the file, the built-in defaults below apply. The defaults are the conventions this project grew out of. You only write the keys you want to change.
+
+```toml
+version = 1
+locale = "en"          # day headers: "en" or "nl"
+author = "Me"          # name on human bubbles
+
+[folders]
+inbox = "inbox"
+dossiers = "dossiers"
+daily = "daily"
+contacts = "contacts"
+system = "system"
+ignore = ["archive", ".trash"]    # never checked, never written
+
+[naming]
+case = "kebab"                    # kebab | any
+event_package = true              # YYYYMMDD-slug/YYYYMMDD-slug.md
+folder_notes = true               # <dir>/<dir>.md instead of README/index
+
+[activity]
+heading = "Activity"
+day_callout = "activity-day"
+message_callout = "activity-message"
+
+[tasks]
+field = "status"
+states = [
+  { id = "backlog",     label = "🟣 backlog" },
+  { id = "todo",        label = "🔴 to-do" },
+  { id = "in-progress", label = "🟠 in progress" },
+  { id = "waiting",     label = "🔵 waiting" },
+  { id = "done",        label = "🟢 done" },
+  { id = "cancelled",   label = "⚫ cancelled" },
+]
+
+[rules]                           # off | report | fix
+empty-folder = "fix"
+folder-note-missing = "fix"
+readme-instead-of-folder-note = "fix"
+event-package-mismatch = "fix"
+name-case = "report"
+activity-not-last = "report"
+stray-file-in-area-root = "report"
+```
+
+Profiles are versioned. A newer engine reads older versions. An older engine refuses a newer version instead of guessing.
+
+## 4. Actions
+
+Every action has one id. The same id is used as the Obsidian command, the sidebar button, the CLI subcommand and the URI action.
+
+| Action | Id | Needs the open note | Writes |
+| --- | --- | --- | --- |
+| Quick Note | `capture.note` | no | new inbox event package |
+| Quick Task | `capture.task` | no | new inbox event package with status `todo` |
+| New event in dossier | `dossier.new-event` | the open dossier (or `--dossier`) | new event package next to the wiki |
+| Add Bubble | `bubble.add` | yes | one bubble appended to Activity |
+| Note to Bubbles | `note.to-bubbles` | yes | loose paragraphs moved into bubbles (one per paragraph, a list stays one bubble, all stamped now) |
+| Task from Note | `task.from-selection` | yes (selection) | new task package, link back in a bubble |
+| Task status | `task.status <state>` | yes | `status` field plus a bubble recording the change and reason |
+| Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | yes | date fields |
+| Move note | `note.move` | yes | package moved, links updated |
+| Check | `check.note`, `check.folder`, `check.vault` | scope | none |
+| Fix | `fix <finding>` / `fix --all` | scope | as planned by the rule |
+
+The sidebar shows the actions that apply to the open note. A wiki gets **+ Event**. A task gets its state buttons. Every note gets **Add Bubble**, **Note to Bubbles** and **Check**.
+
+## 5. Two routes for launchers
+
+Actions fall into two groups, and the CLI routes them differently.
+
+**Route A — headless.** `capture.note`, `capture.task`, `dossier.new-event --dossier <path>`, `check.*` and any action called with an explicit `--note <path>`. The CLI plans the write in the core, then applies it to disk atomically (temporary file plus rename, with the expected previous content checked). Obsidian may be in the background or closed; it picks the file up through its own file watcher. This is the route for hotkeys that must work while you are in another app.
+
+**Route B — active note.** `bubble.add`, `note.to-bubbles`, `task.*` without `--note`, `note.move`. These depend on what is open and selected in Obsidian. The CLI hands the action to the plugin through the URI `obsidian://bubble-vault?action=<id>&...`, opened in the background (`open -g` on macOS), so Obsidian does not steal focus. The plugin runs the action inside the editor: the cursor stays put, undo works and nothing races the editor's own save. If Obsidian is not running, the CLI stops with a clear message and suggests `--note <path>`.
+
+```text
+ launcher hotkey ──► bvault <action> ──┬─ Route A ─► core plans WriteSet ─► atomic write to disk
+                                       │
+                                       └─ Route B ─► obsidian://bubble-vault?action=… (background)
+                                                        └─► plugin ─► core (WASM) plans ─► editor applies
+ sidebar / command palette ──────────────────────────────► plugin ─► core (WASM) plans ─► editor/vault applies
+```
+
+The open question for the M2 spike is whether `open -g` keeps Obsidian in the background on every macOS version we support. The fallback is an `x-callback` round trip through Shortcuts.
+
+## 6. Rules and quick fixes
+
+Every rule produces **findings**. A finding has a rule id, a path, an optional line, a message and, when the rule can fix it, a planned **WriteSet**. Nothing is written until you apply the fix. In Obsidian, renames go through Obsidian's file manager, so links are updated. The CLI only applies fixes that do not touch links unless `--with-links` is given.
+
+| Rule | Finds | Quick fix |
+| --- | --- | --- |
+| `empty-folder` | a folder with no notes or attachments (system files such as `.DS_Store` do not count) | delete the folder |
+| `folder-note-missing` | a dossier folder without `<dir>/<dir>.md` | create a wiki from the profile template |
+| `readme-instead-of-folder-note` | `README.md` or `index.md` as folder note | rename to `<dir>.md` |
+| `event-package-mismatch` | `20261202-foo/20261201-bar.md` | rename the note to match its folder |
+| `name-case` | names that break the naming case | rename (report only by default) |
+| `activity-not-last` | a section after `## Activity` | report; moving content is a human call |
+| `stray-file-in-area-root` | loose files directly in an area root | report, with "move to inbox" offered |
+| `bubble-malformed` | a bubble without footer or a day header out of order | rewrite the bubble |
+| `link-style` | aliased or path-qualified wikilinks where the profile wants bare `[[slug]]` | rewrite the link |
+
+## 7. Architecture
+
+```text
+crates/bubble-vault-core   pure Rust: profile, rules, planners. Snapshot in, Findings/WriteSet out. No I/O.
+crates/bvault              CLI: file-system adapter, atomic apply, Route A and Route B dispatch.
+crates/bubble-vault-wasm   (M2) wasm-bindgen wrapper around the core for the plugin.
+plugin/                    (M2) TypeScript Obsidian plugin: sidebar view, commands, URI handler,
+                           checker view, editor adapter, settings, styles.css.
+```
+
+**WriteSet.** Every change is planned as a list of `Create`, `Replace { before, after }`, `Rename` and `DeleteEmptyFolder`. The applier checks `before` against the current content and refuses on drift. The same plan can be shown as a preview, applied by the CLI or applied by the plugin. Replaying an applied `Replace` is a no-op: when the file already holds `after`, the applier reports success instead of writing twice.
+
+**Why Rust and WASM.** The rules run in three places: the plugin, the CLI for launchers and coding agents that maintain the vault. One implementation compiled to native and to WASM keeps them from drifting apart.
+
+**Privacy.** No network, no telemetry and no background scanning. Checks run when you ask for them.
+
+## 8. Styling
+
+`styles.css` ships with the plugin and styles everything the plugin creates: the navigation row on a wiki, event headers, Activity day headers and bubbles, and the checker view. Classes are prefixed `bv-`, and callout styles key on the callout types from the profile. Colours use Obsidian theme variables, with overrides exposed through Style Settings when that plugin is installed. A vault that used separate CSS snippets for this can drop them.
+
+## 9. Migration from predecessor tools
+
+This project replaces a set of tools built around the same habits: a read-only link-style checker plugin, a layout CLI, launcher writer scripts and CSS snippets.
+
+| Predecessor | Becomes |
+| --- | --- |
+| link-style checker plugin | rule `link-style` inside the checker |
+| layout CLI | `bvault check` |
+| launcher writer subcommands (`capture`, `bubble`, `task-active …`, `format-bubbles`, `move`) | `bvault` actions with the same ids as the plugin |
+| CSS snippets | the plugin's `styles.css` |
+
+Migration is gradual. A launcher entry moves to `bvault` once that action reaches parity, verified on a copy of a real vault. The predecessors are retired after that.
+
+## 10. Roadmap
+
+| Milestone | Delivers |
+| --- | --- |
+| **M0 foundation** | this design, the README, the repository, the core skeleton (profile defaults, event package naming, bubble rendering and insertion, `empty-folder`), and the first CLI commands including `bvault bubble --note` with atomic, drift-checked apply |
+| **M1 CLI capture** | `bvault capture note/task`, launcher examples |
+| **M2 plugin shell** | WASM build, sidebar view, commands, URI bridge (Route B), Add Bubble and Note to Bubbles in the editor, `styles.css` |
+| **M3 checker** | all rules in section 6, checker view, quick fixes with preview |
+| **M4 tasks** | Task from Note, status, plan, today, deadline, move |
+| **M5 release** | settings UI for the profile, documentation and screenshots, Obsidian Community submission |
+
+## 11. Open questions
+
+1. **Task registry.** Should a task be file-only (frontmatter is the truth) or also registered in an index for fast queries? The proposal is file-only, with Obsidian Bases for views.
+2. **Several vaults.** Should the CLI choose the vault through `--vault`, an environment variable or a small config listing named vaults? The proposal is all three, in that order.
+3. **Mobile.** Plugin actions can work on mobile, but the CLI and the launcher routes are desktop only. Is that acceptable for a first release?
+4. **Day header language.** Does the first release need locales other than `en` and `nl`?

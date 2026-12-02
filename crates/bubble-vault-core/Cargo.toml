@@ -1,0 +1,13 @@
+[package]
+name = "bubble-vault-core"
+description = "Pure rule engine and write planner for Bubble Vault"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"

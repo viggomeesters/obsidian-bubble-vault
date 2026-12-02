@@ -1,3 +1,162 @@
-# Bubble Vault
+<p align="center">
+  <img src="assets/hero.png" alt="Bubble Vault: a note with an Activity timeline of message bubbles, next to a sidebar with Add Bubble, Note to Bubbles, Task from Note and task status actions" width="100%">
+</p>
 
-Dossiers, event notes and Activity bubbles for Obsidian. Design in progress.
+<p align="center">
+  <strong>Dossiers, event notes and Activity bubbles for Obsidian.</strong><br>
+  One profile · one Rust rule engine · a sidebar of actions · a CLI for launchers
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a78bfa"></a>
+  <img alt="Status: M0 foundation" src="https://img.shields.io/badge/status-M0%20foundation-60a5fa">
+  <img alt="Core: Rust and WASM" src="https://img.shields.io/badge/core-Rust%20%2B%20WASM-f97316">
+</p>
+
+---
+
+> **Status: early.** This repository holds the design and the Rust foundation. The Obsidian plugin itself arrives in milestone M2. See the [roadmap](#roadmap).
+
+## What it is
+
+Bubble Vault is a way of keeping an Obsidian vault tidy and alive, packaged as one plugin plus a small command-line tool:
+
+- **Dossiers.** Every ongoing topic is a folder with a wiki note of the same name (`dossiers/new-office/new-office.md`). No `README.md`, no `index.md`, no loose files.
+- **Event notes.** Anything that happens on a date gets its own package, `20261202-call-with-supplier/20261202-call-with-supplier.md`, next to the dossier it belongs to.
+- **Activity bubbles.** Every note ends with an `## Activity` section: a dated timeline of short messages, written by you, by a launcher hotkey or by an assistant.
+- **Vault rules.** Empty folders, missing folder notes, mismatched event packages and other drift are found and, where it is safe, fixed with one click.
+
+All of this is driven by one **profile** file, so your folder names, language, task states and rule strictness are yours to choose.
+
+```markdown
+## Activity
+
+> [!activity-day|2026-12-02] Wednesday 2 December 2026
+
+> [!activity-message|human] Alex
+> Delivery moves to Friday.
+> Keys at reception.
+>
+> *09:12 · Alex · Quick Note*
+```
+
+## Why
+
+Notes rot in two ways: they pile up in the wrong place, and the story of what happened gets scattered over daily notes, chat logs and task apps. Bubble Vault keeps each topic in one place and gives every note a running log you can add to in a second, from Obsidian or from anywhere else on your machine.
+
+## How it works
+
+```text
+            ┌──────────────── profile.toml ────────────────┐
+            ▼                                              ▼
+  Obsidian plugin (TypeScript)                    bvault CLI (Rust)
+  sidebar · commands · checker view               launchers · scripts · agents
+            │                                              │
+            └──────────►  bubble-vault-core (Rust)  ◄──────┘
+                          compiled to WASM for the plugin
+                          snapshot in → findings / planned writes out
+```
+
+The core never touches the disk. It reads a snapshot and returns a **write set**: `Create`, `Replace { before, after }`, `Rename` or `DeleteEmptyFolder`. The plugin or the CLI applies it, and refuses when the file changed in the meantime. That makes every action previewable, safe to retry and identical in Obsidian and on the command line.
+
+### Two routes for launchers
+
+Quick capture has to work while you are in another app. The CLI therefore routes actions two ways:
+
+| Route | Actions | How |
+| --- | --- | --- |
+| **A — headless** | Quick Note, Quick Task, new event in a dossier, checks, anything with `--note <path>` | Writes the file directly and atomically. Obsidian may be in the background or closed. |
+| **B — active note** | Add Bubble, Note to Bubbles, task actions on the open note | Hands the action to the plugin through `obsidian://bubble-vault?action=…`, opened in the background, so the cursor and undo history stay intact. |
+
+Any launcher that can run a shell command (Raycast, Alfred, Shortcuts, a hotkey daemon) can drive Bubble Vault.
+
+## Actions
+
+Every action has one id, used for the Obsidian command, the sidebar button, the CLI and the URI.
+
+| Action | Id | What it does |
+| --- | --- | --- |
+| Quick Note | `capture.note` | New event package in the inbox |
+| Quick Task | `capture.task` | Same, with a task status |
+| New event | `dossier.new-event` | New event package inside the open dossier |
+| Add Bubble | `bubble.add` | Appends a bubble to Activity |
+| Note to Bubbles | `note.to-bubbles` | Moves loose paragraphs into bubbles |
+| Task from Note | `task.from-selection` | Turns the selection into a task, with a link back |
+| Task status | `task.status <state>` | Sets the status and logs the change as a bubble |
+| Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | Sets date fields |
+| Move note | `note.move` | Moves a package and updates links |
+| Check | `check.note`, `check.folder`, `check.vault` | Runs the rules |
+
+## Profile
+
+The profile lives at `<vault>/.bubble-vault/profile.toml`. Without it, sensible defaults apply. Write only the keys you want to change:
+
+```toml
+version = 1
+locale = "nl"       # day headers in Dutch
+author = "Alex"
+
+[folders]
+dossiers = "projects"
+ignore = ["archive", ".trash", "templates"]
+
+[rules]
+name-case = "off"
+empty-folder = "report"   # off | report | fix
+```
+
+Every key with its default is in [`examples/profile.toml`](examples/profile.toml). The profile is versioned: an older engine refuses a newer profile instead of guessing.
+
+## Rules
+
+| Rule | Finds | Quick fix |
+| --- | --- | --- |
+| `empty-folder` | folders with no notes or attachments | delete the folder |
+| `folder-note-missing` | a dossier without `<dir>/<dir>.md` | create the wiki |
+| `readme-instead-of-folder-note` | `README.md` or `index.md` as folder note | rename to `<dir>.md` |
+| `event-package-mismatch` | `20261202-foo/20261201-bar.md` | rename the note |
+| `name-case` | names that break the naming case | rename |
+| `activity-not-last` | a section after `## Activity` | report only |
+| `stray-file-in-area-root` | loose files in an area root | offer "move to inbox" |
+| `bubble-malformed` | bubbles without footer, days out of order | rewrite |
+| `link-style` | aliased or path-qualified wikilinks | rewrite |
+
+Each rule can be set to `off`, `report` or `fix` in the profile. Only `empty-folder` is implemented so far.
+
+## Try the CLI today
+
+The foundation already includes a working `bvault` binary. You need Rust 1.89 or newer.
+
+```bash
+cargo build --release
+./target/release/bvault check --vault ~/Notes
+./target/release/bvault event path --date 2026-12-02 --title "Call with supplier" --parent dossiers/new-office
+./target/release/bvault bubble --vault ~/Notes --note dossiers/new-office/new-office.md --text "Keys at reception."
+```
+
+`bubble` writes atomically, refuses when the note changed while it was planning, and never writes through a symbolic link or outside the vault. Add `--dry-run` to print the result instead. Without `--at` it reads the local clock on macOS and Linux; on Windows, pass `--at` for now.
+
+## Roadmap
+
+| Milestone | Delivers |
+| --- | --- |
+| **M0 foundation** ← you are here | design, profile defaults, event package naming, bubble insertion, `empty-folder`, the first `bvault` commands |
+| **M1 CLI capture** | `bvault capture note/task`, launcher examples |
+| **M2 plugin shell** | WASM build, sidebar, commands, URI bridge, Add Bubble and Note to Bubbles in the editor, `styles.css` |
+| **M3 checker** | all rules, checker view, quick fixes with preview |
+| **M4 tasks** | Task from Note, status, plan, today, deadline, move |
+| **M5 release** | settings UI, docs and screenshots, Obsidian Community submission |
+
+The full design, including open questions, is in [`docs/design.md`](docs/design.md).
+
+## Privacy
+
+No network access, no telemetry, no background scanning. Checks run when you ask. Fixes are previewed and only written when you apply them.
+
+## Contributing
+
+Issues and ideas are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Security issues go through [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)
