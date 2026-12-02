@@ -60,7 +60,7 @@ export const RULES: Record<string, [string, string]> = {
 	"wiki-locations-missing": ["Wiki locations", "Wikis whose template has locations show a locations block."],
 	"wiki-toc-missing": ["Wiki contents", "Wikis whose template has a contents list show it."],
 	"internal-link-in-locations": ["Internal links in locations", "The locations block holds Finder, GitHub and website links only."],
-	"loose-activity-text": ["Loose text in Activity", "Text in the Activity section outside a bubble; the fix wraps it into bubbles."],
+	"loose-activity-text": ["Loose text in Activity", "Text in the Activity section outside a bubble (in an event also above it); the fix wraps it into bubbles."],
 	"project-meta-format": ["Project data bar", "The project-meta bar holds its fields on one line, without bullets."],
 	"index-missing-child": ["Index: missing children", "A navigation page lists every direct subfolder and note (off by default)."],
 	"index-dead-link": ["Index: dead links", "A navigation page links to a note that does not exist (off by default)."],

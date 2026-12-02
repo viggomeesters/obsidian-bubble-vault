@@ -209,14 +209,14 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `folder-out-of-place` | a folder directly in the contacts root that is not `people` or `companies` | move it to its contact group (from `contact_kind`) or to the dossiers |
 | `bubble-malformed` | a bubble without footer or day header, an invalid or out-of-order day, callouts without a blank line between them | insert the missing blank lines; report the rest |
 | `link-style` | aliased or path-qualified wikilinks where the profile wants bare `[[slug]]` | rewrite the link |
-| `event-frontmatter` | an event without `type`, `category`, `created`, `event_date` (tasks too), `activity_contract` or one of `templates.event_cssclasses` | add what is missing from the template and the date in the name; other fields and classes stay |
+| `event-frontmatter` | an event without `type`, `category`, `created`, `event_date` (tasks too), `activity_contract` or one of `templates.event_cssclasses`, or with a class of `templates.wiki_cssclasses` that is no event class (`folder-note`): a dated package is no folder note, tasks included | add what is missing from the template and the date in the name and drop the wiki classes; other fields and classes stay |
 | `event-source` | an event without `source` | report only |
 | `wiki-frontmatter` | a wiki without `type` or one of `templates.wiki_cssclasses`, or with a `type` other than the template of its `category` | add what is missing from the wiki's template; other fields and classes stay; a wrong type is reported only |
 | `wiki-bases-missing` | a wiki without its own `<slug>-events.base` or `<slug>-taken.base`, their embeds or their buttons, when its template lists `events` or `tasks` | create the Bases from the template and insert the embeds in template order and the buttons in the shortcuts callout; an existing Base is never replaced |
 | `wiki-locations-missing` | a wiki whose template lists `locations` without a `[!navigation\|locations]` block | insert the block in template order |
 | `wiki-toc-missing` | a wiki whose template lists `toc` without a `wiki-toc` block | insert the block in template order |
 | `internal-link-in-locations` | a wikilink inside a `[!navigation|locations]` block | move it into the note as a bare link under Relations |
-| `loose-activity-text` | text in the Activity section outside a bubble | wrap it into bubbles, as Note to Bubbles does |
+| `loose-activity-text` | text in the Activity section outside a bubble; in an event also loose text between the title and Activity (or in an event without an Activity section) | wrap it into bubbles, as Note to Bubbles does |
 | `project-meta-format` | a `[!info|project-meta]` bar with bullets or more than one line | put the fields on one line, separated by ` · ` |
 | `index-missing-child` | a navigation page without a link to a direct subfolder or note (off by default) | add a row to its `[!navigation]` tile block |
 | `index-dead-link` | a navigation page linking to a note that does not exist (off by default) | remove the dead rows from the tile block |

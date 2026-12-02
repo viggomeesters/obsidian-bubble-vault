@@ -5,6 +5,8 @@
 //!   `cssclasses` (`templates` in the profile). The fix adds what is missing
 //!   and keeps every other field: `type: note`, the category for its type,
 //!   the date from the note's name, and the classes after the ones present.
+//!   Wiki-only classes such as `folder-note` are reported and removed: a
+//!   dated package is no folder note, also when it is a task.
 //! - `event-source`: an event lacks `source`. Report only: the source
 //!   cannot be derived.
 
@@ -72,6 +74,12 @@ fn fields(profile: &Profile, path: &str, text: &str, date: Option<Date>, out: &m
         .iter()
         .filter(|c| !have.contains(c))
         .collect();
+    // Wiki-only classes (`folder-note` and the like): a dated package is no
+    // folder note, also when it is a task.
+    let stray: Vec<&String> = have
+        .iter()
+        .filter(|c| t.wiki_cssclasses.contains(c) && !t.event_cssclasses.contains(c))
+        .collect();
     let mut names: Vec<_> = missing.iter().map(|(k, _)| format!("`{k}`")).collect();
     if !lacking.is_empty() {
         let list: Vec<&str> = lacking.iter().map(|c| c.as_str()).collect();
@@ -80,7 +88,18 @@ fn fields(profile: &Profile, path: &str, text: &str, date: Option<Date>, out: &m
             list.join(", ")
         ));
     }
-    if names.is_empty() {
+    let mut parts = Vec::new();
+    if !names.is_empty() {
+        parts.push(format!("misses {}", names.join(", ")));
+    }
+    if !stray.is_empty() {
+        let list: Vec<&str> = stray.iter().map(|c| c.as_str()).collect();
+        parts.push(format!(
+            "has the wiki classes {} in `cssclasses`",
+            list.join(", ")
+        ));
+    }
+    if parts.is_empty() {
         return;
     }
     // A fix only when every missing value is known, no key is present with
@@ -93,10 +112,14 @@ fn fields(profile: &Profile, path: &str, text: &str, date: Option<Date>, out: &m
                 .try_fold(text.to_string(), |note, (key, value)| {
                     frontmatter::set(&note, key, Some((*value)?)).ok()
                 })?;
-            if lacking.is_empty() {
+            if lacking.is_empty() && stray.is_empty() {
                 return Some(note);
             }
-            let mut all = have.clone();
+            let mut all: Vec<String> = have
+                .iter()
+                .filter(|c| !stray.contains(c))
+                .cloned()
+                .collect();
             all.extend(lacking.iter().map(|c| c.to_string()));
             frontmatter::set(&note, "cssclasses", Some(&frontmatter::flow_list(&all))).ok()
         })
@@ -113,7 +136,7 @@ fn fields(profile: &Profile, path: &str, text: &str, date: Option<Date>, out: &m
         FRONTMATTER,
         path,
         None,
-        format!("Event frontmatter misses {}.", names.join(", ")),
+        format!("Event frontmatter {}.", parts.join("; ")),
         fix,
     ));
 }
@@ -192,6 +215,66 @@ mod tests {
         // A new task gets the task category.
         let found = run(PATH, "---\ntype: task\nsource: x\n---\n");
         assert!(apply(&found[0]).contains("category: \"task\"\n"));
+    }
+
+    #[test]
+    fn a_task_package_loses_the_folder_note_class() {
+        let note = "---\ntype: task\ncategory: dossier-task\nstatus: x\nwork_date: \"2026-12-07\"\ncreated: 2026-12-02\nsource: mail\ncssclasses: [folder-note]\n---\n";
+        let found = run("dossiers/house/20261202-call/20261202-call.md", note);
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0]
+                .message
+                .contains("has the wiki classes folder-note"),
+            "{}",
+            found[0].message
+        );
+        let fixed = apply(&found[0]);
+        assert_eq!(
+            fixed,
+            format!(
+                "---\ntype: task\ncategory: dossier-task\nstatus: x\nwork_date: \"2026-12-07\"\ncreated: 2026-12-02\nsource: mail\ncssclasses: [vault-navigation, vault-dashboard, vault-event, vault-event-v1-1, vault-event-compact]\nevent_date: 2026-12-02\nactivity_contract: \"provenance-v1\"\n---\n"
+            )
+        );
+        assert!(run("dossiers/house/20261202-call/20261202-call.md", &fixed).is_empty());
+    }
+
+    #[test]
+    fn a_mail_task_package_becomes_a_full_event_note() {
+        let path = "dossiers/house/20261202-access/20261202-access.md";
+        let mut note = "---\ntype: task\ncategory: dossier-task\nstatus: \"🔴 to-do\"\nname: \"Access\"\ncreated: 2026-12-02\nwork_date: \"2026-12-07\"\nsource: mail\nmessage_id: \"x@example.com\"\nsource_note: \"[[20261202-mail]]\"\ncssclasses: [folder-note]\n---\n\n# Access\n\n> [!navigation|shortcuts]\n> - [[dossiers/house/house|Back]]\n> - [Finder](file:///v/dossiers/house/20261202-access)\n\nTask from mail. Dossier: **[[house]]**\n\n- Mail: [[20261202-mail]]\n- Deadline: 2026-12-08\n".to_string();
+        let profile = Profile::default();
+        // Fix all, as the plugin does: apply one fix, check again.
+        for _ in 0..10 {
+            let found = crate::rules::findings_for(&profile, &[(path, &note)], Some("/v"));
+            let Some(Change::Replace { after, .. }) = found
+                .iter()
+                .filter(|f| f.path == path)
+                .find_map(|f| f.fix.as_ref())
+                .map(|w| &w.changes[0])
+            else {
+                break;
+            };
+            note = after.clone();
+        }
+        let left: Vec<_> = crate::rules::findings_for(&profile, &[(path, &note)], Some("/v"))
+            .into_iter()
+            .filter(|f| f.path == path)
+            .collect();
+        assert!(left.is_empty(), "{left:#?}\n{note}");
+        for kept in [
+            "status: \"🔴 to-do\"",
+            "work_date:",
+            "source_note:",
+            "message_id:",
+            "vault-event-compact]",
+            "event_date: 2026-12-02",
+            "## Activity",
+            "> Task from mail.",
+        ] {
+            assert!(note.contains(kept), "{kept}: {note}");
+        }
+        assert!(!note.contains("folder-note"), "{note}");
     }
 
     #[test]

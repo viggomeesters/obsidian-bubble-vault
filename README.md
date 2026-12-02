@@ -134,14 +134,14 @@ The settings tab writes into the same file and keeps your comments and other key
 | `link-style` | aliased or path-qualified wikilinks (navigation buttons keep their labels) | rewrite |
 | `shortcuts` | a folder note without the Back and Finder buttons, or with a wrong Back button | rewrite the button callout |
 | `wiki-blocks` | a wiki without the blocks in `layout.wiki_blocks` | insert them after the buttons |
-| `event-frontmatter` | an event without `type`, `category`, `created`, `event_date`, `activity_contract` or the event classes in `cssclasses` (`[templates]`) | add what is missing; other fields stay |
+| `event-frontmatter` | an event without `type`, `category`, `created`, `event_date`, `activity_contract` or the event classes in `cssclasses` (`[templates]`), or with a wiki class such as `folder-note` | add what is missing and drop the wiki classes; other fields stay |
 | `event-source` | an event without `source` | report only |
 | `wiki-frontmatter` | a wiki without `type` or the wiki classes in `cssclasses`, or with a `type` other than its category's template (`[[templates.wiki]]`) | add what is missing from the template; a wrong type is reported only |
 | `wiki-bases-missing` | a wiki without its own `<slug>-events.base` or `<slug>-taken.base`, their embeds or their buttons (template `blocks`) | create the Bases and add the embeds and buttons; an existing Base stays |
 | `wiki-locations-missing` | a wiki whose template has `locations` but no `[!navigation\|locations]` block | add the block |
 | `wiki-toc-missing` | a wiki whose template has `toc` but no `wiki-toc` block | add the block |
 | `internal-link-in-locations` | a wikilink inside a `[!navigation|locations]` block | move it into the note as a bare link under Relations |
-| `loose-activity-text` | text in the Activity section outside a bubble | wrap it into bubbles, as Note to Bubbles does |
+| `loose-activity-text` | text in the Activity section outside a bubble; in an event also text above it, or an event without Activity | wrap it into bubbles, as Note to Bubbles does |
 | `project-meta-format` | a `[!info|project-meta]` bar with bullets or more than one line | put the fields on one line, separated by ` · ` |
 | `index-missing-child` | a navigation page without a link to a direct subfolder or note (off by default) | add a row to its `[!navigation]` tile block |
 | `index-dead-link` | a navigation page linking to a note that does not exist (off by default) | remove the dead rows from the tile block |
