@@ -579,8 +579,8 @@ fn safe_name(name: &str, fallback: &str) -> String {
     ) || (stem.len() == 4
         && ["COM", "LPT"]
             .iter()
-            .any(|p| stem[..3].eq_ignore_ascii_case(p))
-        && matches!(stem.as_bytes()[3], b'1'..=b'9'));
+            .any(|p| stem.get(..3).is_some_and(|s| s.eq_ignore_ascii_case(p)))
+        && matches!(stem.as_bytes().get(3), Some(b'1'..=b'9')));
     let clean = if reserved { format!("_{clean}") } else { clean };
     inert_name(&clean)
 }
