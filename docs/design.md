@@ -246,7 +246,7 @@ plugin/                    TypeScript Obsidian plugin: sidebar view, commands, U
 
 ## 8. Styling
 
-`styles.css` ships with the plugin and styles everything the plugin creates: the navigation row on a wiki, event headers, Activity day headers and bubbles, the compact project-meta bar, and the checker view. Classes are prefixed `bv-`, and callout styles key on the callout types from the profile. Colours use Obsidian theme variables, with overrides exposed through Style Settings when that plugin is installed. A vault that used separate CSS snippets for this can drop them.
+`styles.css` ships with the plugin and styles everything the plugin creates: the navigation row on a wiki, event headers, Activity day headers and bubbles, the compact project-meta bar, the navigation tiles (each tile of a plain `[!navigation]` block gets the `layout.navigation_tile_icon` icon and one tile style), and the checker view. Classes are prefixed `bv-`, and callout styles key on the callout types from the profile. Colours use Obsidian theme variables, with overrides exposed through Style Settings when that plugin is installed. A vault that used separate CSS snippets for this can drop them.
 
 ## 9. Migration from predecessor tools
 

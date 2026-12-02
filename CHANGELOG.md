@@ -35,6 +35,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Task from selection** asks for the task name (the selection's first line is proposed; `--title` in the CLI) and makes a full task event: template frontmatter with `source_note`, Back and Finder buttons, the selection with its source in the first bubble and a status bubble after it. In the source the selection becomes a bare link `[[task]]` instead of getting a bubble.
 - Quick task adds a status bubble `Status: 🔴 to-do` (source `Task status`) right after the first bubble; Quick note has none. Quick note and Quick task made while a wiki (or an event in one) is open go in that wiki, with Back to it. `task_category` in a wiki template (default `dossier-task` for dossiers) sets the category of tasks there.
 - `navigation-tile-style` reports CSS that styles one navigation tile on its own (or points at no note) and removes it after a backup; `layout.navigation_tile_icon` (default `folder`) names the one tile icon.
+- The plugin renders every tile of a `[!navigation]` block the same way: the icon from `layout.navigation_tile_icon` in front of each tile and one tile style from `styles.css` (theme blue; shortcuts and locations blocks stay as they are).
 
 ### Changed
 

@@ -24,6 +24,8 @@ export interface ProfileInfo {
   taskSource: string;
   planField: string;
   deadlineField: string;
+  /** The one Lucide icon of every navigation tile. */
+  navigationTileIcon: string;
 }
 
 /** Task values of one note; missing values are null. */

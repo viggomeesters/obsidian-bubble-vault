@@ -74,6 +74,17 @@ export default class BubbleVaultPlugin extends Plugin {
 				new CheckerView(leaf, async () => (await this.profile())?.toml ?? null),
 		);
 
+		// Every tile of a `[!navigation]` block gets the one profile icon and
+		// the one tile style of styles.css; shortcuts and locations stay as they are.
+		this.registerMarkdownPostProcessor(async (el) => {
+			const blocks = Array.from(
+				el.querySelectorAll<HTMLElement>('.callout[data-callout="navigation"]'),
+			).filter((b) => !b.getAttribute("data-callout-metadata"));
+			if (blocks.length === 0) return;
+			const icon = await this.tileIcon();
+			for (const block of blocks) navigationTiles(block, icon);
+		});
+
 		this.addRibbonIcon(
 			"message-square-plus",
 			"Bubble Vault",
@@ -228,6 +239,17 @@ export default class BubbleVaultPlugin extends Plugin {
 		} catch (error) {
 			fail(error);
 			return null;
+		}
+	}
+
+	/** The navigation tile icon of the profile; `folder` when it cannot be read. */
+	async tileIcon(): Promise<string> {
+		const adapter = this.app.vault.adapter;
+		try {
+			const toml = (await adapter.exists(PROFILE_PATH)) ? await adapter.read(PROFILE_PATH) : "";
+			return core.loadProfile(toml).navigationTileIcon || "folder";
+		} catch {
+			return "folder";
 		}
 	}
 
@@ -790,6 +812,17 @@ export default class BubbleVaultPlugin extends Plugin {
 		return typeof value === "string" ? value : undefined;
 	}
 
+}
+
+/** Mark a `[!navigation]` tile block and put `icon` in front of each tile link. */
+function navigationTiles(block: HTMLElement, icon: string): void {
+	if (block.hasClass("bv-tiles")) return;
+	block.addClass("bv-tiles");
+	for (const link of Array.from(block.querySelectorAll<HTMLElement>(".callout-content li a"))) {
+		const span = createSpan({ cls: "bv-tile-icon" });
+		setIcon(span, icon);
+		link.prepend(span);
+	}
 }
 
 function fail(error: unknown, duration = 8000): void {

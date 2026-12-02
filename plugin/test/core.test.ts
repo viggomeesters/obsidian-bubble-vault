@@ -10,6 +10,7 @@ test("profile defaults and errors", () => {
   const info = JSON.parse(wasm.loadProfile(""));
   assert.equal(info.heading, "Activity");
   assert.equal(info.inbox, "inbox");
+  assert.equal(info.navigationTileIcon, "folder");
   assert.throws(() => wasm.loadProfile("nope = 1"), /profile\.toml/);
 });
 

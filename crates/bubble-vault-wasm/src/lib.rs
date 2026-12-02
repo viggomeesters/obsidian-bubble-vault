@@ -43,6 +43,7 @@ pub fn load_profile(toml: &str) -> Result<String, JsError> {
         "taskSource": p.capture.task_source,
         "planField": p.tasks.plan_field,
         "deadlineField": p.tasks.deadline_field,
+        "navigationTileIcon": p.layout.navigation_tile_icon,
     })
     .to_string())
 }

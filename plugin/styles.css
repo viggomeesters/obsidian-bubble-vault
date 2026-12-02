@@ -98,6 +98,46 @@
   display: none;
 }
 
+/* ---- Navigation tiles: one style and one icon per [!navigation] block - */
+
+.callout.bv-tiles .callout-content ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.callout.bv-tiles .callout-content li {
+  margin: 0;
+  padding: 0;
+}
+
+.callout.bv-tiles .list-bullet {
+  display: none;
+}
+
+.callout.bv-tiles .callout-content li a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-3);
+  border-radius: var(--radius-m);
+  background-color: rgba(var(--color-blue-rgb), 0.1);
+  color: var(--color-blue);
+  text-decoration: none;
+}
+
+.bv-tile-icon {
+  display: inline-flex;
+}
+
+.bv-tile-icon svg {
+  width: var(--icon-s);
+  height: var(--icon-s);
+}
+
 /* ---- Sidebar ---------------------------------------------------------- */
 
 .bv-sidebar {
