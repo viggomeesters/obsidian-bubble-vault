@@ -28,7 +28,7 @@ pub struct Bookmark<'a> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum BookmarkError {
-    /// Not an absolute URL (`scheme://…`) on one line without spaces.
+    /// Not an `http(s)://host…` URL on one line without spaces.
     BadUrl(String),
     Capture(CaptureError),
 }
@@ -38,7 +38,7 @@ impl std::fmt::Display for BookmarkError {
         match self {
             Self::BadUrl(url) => write!(
                 f,
-                "not a URL: {url:?} (expected scheme://…, without spaces)"
+                "not a URL: {url:?} (expected http(s)://…, without spaces)"
             ),
             Self::Capture(e) => e.fmt(f),
         }
@@ -55,13 +55,43 @@ pub enum Planned {
     Existing(String),
 }
 
+/// The schemes a bookmark may have; anything else (`file:`, `javascript:`,
+/// `data:`, …) is refused.
+const SCHEMES: [&str; 2] = ["http", "https"];
+
 /// The parts of a URL that matter here.
 struct Parts<'a> {
     scheme: &'a str,
-    /// User info, host and port.
-    authority: &'a str,
+    /// User info (`user:pass@`), if any; never stored.
+    userinfo: Option<&'a str>,
+    /// Host and port.
+    host_port: &'a str,
     /// Path, query and fragment.
     rest: &'a str,
+}
+
+impl Parts<'_> {
+    /// The host without port; an IPv6 literal keeps its brackets.
+    fn host(&self) -> &str {
+        let hp = self.host_port;
+        if hp.starts_with('[') {
+            hp.split_inclusive(']').next().unwrap_or(hp)
+        } else {
+            hp.split(':').next().unwrap_or(hp)
+        }
+    }
+
+    /// The port after the host, without `:`; empty when there is none.
+    fn port(&self) -> &str {
+        let after = &self.host_port[self.host().len()..];
+        after.strip_prefix(':').unwrap_or(after)
+    }
+
+    /// Path, without query and fragment.
+    fn path(&self) -> &str {
+        let end = self.rest.find(['?', '#']).unwrap_or(self.rest.len());
+        &self.rest[..end]
+    }
 }
 
 fn parts(url: &str) -> Option<Parts<'_>> {
@@ -72,47 +102,63 @@ fn parts(url: &str) -> Option<Parts<'_>> {
     if !scheme_ok {
         return None;
     }
-    let end = after.find(['/', '?', '#']).unwrap_or(after.len());
+    // As in browsers (WHATWG), `\` ends the authority like `/` does.
+    let end = after.find(['/', '\\', '?', '#']).unwrap_or(after.len());
+    let authority = &after[..end];
+    let (userinfo, host_port) = match authority.rsplit_once('@') {
+        Some((user, host)) => (Some(user), host),
+        None => (None, authority),
+    };
     Some(Parts {
         scheme,
-        authority: &after[..end],
+        userinfo,
+        host_port,
         rest: &after[end..],
     })
 }
 
-/// The URL trimmed, or an error when it is no absolute URL on one line.
-pub fn normalize(url: &str) -> Result<&str, BookmarkError> {
+/// The URL as it is kept: trimmed and without user info (credentials are
+/// never stored). An error when it is no `http(s)://host…` URL on one line.
+pub fn normalize(url: &str) -> Result<String, BookmarkError> {
     let url = url.trim();
     let bad = || BookmarkError::BadUrl(url.to_string());
     if url.is_empty() || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(bad());
     }
     let p = parts(url).ok_or_else(bad)?;
-    if p.authority.is_empty() && p.rest.trim_matches('/').is_empty() {
+    let scheme_ok = SCHEMES.iter().any(|s| p.scheme.eq_ignore_ascii_case(s));
+    if !scheme_ok || p.host().is_empty() {
         return Err(bad());
     }
-    Ok(url)
+    Ok(match p.userinfo {
+        Some(_) => format!("{}://{}{}", p.scheme, p.host_port, p.rest),
+        None => url.to_string(),
+    })
 }
 
-/// The form two URLs are compared in: scheme and host in lowercase, and an
-/// empty path the same as `/`. Query and fragment count.
+/// The form two URLs are compared in: scheme and host in lowercase, no user
+/// info, no default port (`:80`, `:443`), an empty path the same as `/` and
+/// a trailing `/` after a path dropped. Query and fragment count.
 fn key(url: &str) -> String {
     let url = url.trim();
-    match parts(url) {
-        Some(p) => {
-            let rest = if p.rest.is_empty() || p.rest.starts_with(['?', '#']) {
-                format!("/{}", p.rest)
-            } else {
-                p.rest.to_string()
-            };
-            format!(
-                "{}://{}{rest}",
-                p.scheme.to_ascii_lowercase(),
-                p.authority.to_lowercase()
-            )
-        }
-        None => url.to_string(),
-    }
+    let Some(p) = parts(url) else {
+        return url.to_string();
+    };
+    let scheme = p.scheme.to_ascii_lowercase();
+    let port = match (scheme.as_str(), p.port()) {
+        ("http", "80") | ("https", "443") | (_, "") => String::new(),
+        (_, port) => format!(":{port}"),
+    };
+    let path = p.path();
+    let path = match path.trim_end_matches('/') {
+        "" => "/",
+        trimmed => trimmed,
+    };
+    format!(
+        "{scheme}://{}{port}{path}{}",
+        p.host().to_lowercase(),
+        &p.rest[p.path().len()..]
+    )
 }
 
 /// True when two URLs point to the same thing (see [`key`]).
@@ -120,7 +166,8 @@ pub fn same_url(a: &str, b: &str) -> bool {
     key(a) == key(b)
 }
 
-/// Decode `%XX` escapes; invalid UTF-8 becomes U+FFFD.
+/// Decode `%XX` escapes; invalid UTF-8 becomes U+FFFD. Control characters
+/// are not decoded (`%0A` stays as it is).
 fn percent_decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -130,8 +177,10 @@ fn percent_decode(text: &str) -> String {
         if bytes[i] == b'%'
             && i + 2 < bytes.len()
             && let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+            && let byte = (hi * 16 + lo) as u8
+            && !byte.is_ascii_control()
         {
-            out.push((hi * 16 + lo) as u8);
+            out.push(byte);
             i += 3;
             continue;
         }
@@ -141,30 +190,84 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// True for characters that are invisible or steer the text: controls and
+/// the usual format characters (zero widths, bidi marks and overrides, BOM,
+/// soft hyphen).
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+        )
+}
+
+/// A title on one line: hidden characters (see [`hidden`]) dropped, line
+/// breaks and runs of white space as one space, trimmed.
+pub fn clean_title(title: &str) -> String {
+    let kept: String = title
+        .chars()
+        .map(|c| {
+            if c == '\n' || c == '\r' || c == '\t' {
+                ' '
+            } else {
+                c
+            }
+        })
+        .filter(|c| !hidden(*c))
+        .collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The title made from a URL: its host (without user info, port or a
 /// leading `www.`) and decoded path, without query or fragment.
 /// `https://www.example.com/blog/post-1/?a=1#top` gives
-/// `example.com/blog/post-1`.
+/// `example.com/blog/post-1`. Markdown and HTML markup (`[ ] < > | # ^` and
+/// backticks) becomes a space, so the title is plain text.
 pub fn title_from_url(url: &str) -> String {
     let Some(p) = parts(url.trim()) else {
         return String::new();
     };
-    let host = p.authority.rsplit('@').next().unwrap_or("");
-    let host = if host.starts_with('[') {
-        // An IPv6 literal keeps its brackets; only a port after them goes.
-        host.split_inclusive(']').next().unwrap_or(host)
-    } else {
-        host.split(':').next().unwrap_or(host)
-    };
+    let host = p.host();
     let host = host.strip_prefix("www.").unwrap_or(host).to_lowercase();
-    let path_end = p.rest.find(['?', '#']).unwrap_or(p.rest.len());
-    let path = percent_decode(&p.rest[..path_end]);
-    let path = path.trim_matches('/');
-    match (host.is_empty(), path.is_empty()) {
+    // An IPv6 literal keeps its brackets; any other markup goes.
+    let ipv6 = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .is_some_and(|h| {
+            h.chars()
+                .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'))
+        });
+    let host = if ipv6 { host } else { plain(&host) };
+    let path = plain(&percent_decode(p.path()));
+    let path = path.trim_matches(['/', '\\', ' ']);
+    let title = match (host.is_empty(), path.is_empty()) {
         (_, true) => host,
         (true, false) => path.to_string(),
         (false, false) => format!("{host}/{path}"),
-    }
+    };
+    clean_title(&title)
+}
+
+/// The text with Markdown and HTML markup (`[ ] < > | # ^` and backticks)
+/// as spaces.
+fn plain(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if matches!(c, '[' | ']' | '<' | '>' | '|' | '#' | '^' | '`') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 /// The note in `notes` (vault-relative path and text) whose frontmatter
@@ -195,18 +298,15 @@ pub fn plan(
     taken: impl Fn(&str) -> bool,
 ) -> Result<Planned, BookmarkError> {
     let url = normalize(bookmark.url)?;
+    let url = url.as_str();
     if let Some(path) = find_existing(url, notes) {
         return Ok(Planned::Existing(path.to_string()));
     }
-    let made;
-    let title = match bookmark.title.map(str::trim) {
+    let title = match bookmark.title.map(clean_title) {
         Some(given) if !given.is_empty() => given,
-        _ => {
-            made = title_from_url(url);
-            made.as_str()
-        }
+        _ => title_from_url(url),
     };
-    let title = if title.is_empty() { url } else { title };
+    let title = if title.is_empty() { url } else { &title };
     let frontmatter = [format!("{URL_FIELD}: {}", frontmatter::yaml_string(url))];
     let request = Capture {
         kind: Kind::Note,
@@ -377,6 +477,20 @@ mod tests {
         assert!(matches!(planned, Planned::New(_)));
         assert!(same_url("https://example.com", "https://EXAMPLE.com/"));
         assert!(same_url("https://example.com?q", "https://example.com/?q"));
+        assert!(same_url(
+            "https://example.com:443/a/",
+            "https://example.com/a"
+        ));
+        assert!(same_url("http://example.com:80", "HTTP://example.com/"));
+        assert!(same_url(
+            "https://example.com/a/?q=1",
+            "https://example.com/a?q=1"
+        ));
+        assert!(!same_url(
+            "https://example.com:80/a",
+            "https://example.com/a"
+        ));
+        assert!(!same_url("http://example.com/a", "https://example.com/a"));
         assert!(!same_url("https://example.com/A", "https://example.com/a"));
     }
 
@@ -407,6 +521,13 @@ mod tests {
             "1http://x",
             "https://",
             "mailto:someone",
+            "file:///tmp/a.pdf",
+            "javascript://example.com/%0Aalert(1)",
+            "JavaScript://x",
+            "data://text/html,x",
+            "vbscript://x",
+            "ftp://example.com/a",
+            "https://user@/x",
         ] {
             assert!(
                 matches!(
@@ -416,7 +537,97 @@ mod tests {
                 "{bad:?}"
             );
         }
-        assert!(normalize("file:///tmp/a.pdf").is_ok());
+        assert_eq!(normalize(" HTTP://x.example ").unwrap(), "HTTP://x.example");
+    }
+
+    #[test]
+    fn user_info_is_never_stored() {
+        let url = "https://alice:s3cret@example.com/a?b=1";
+        assert_eq!(normalize(url).unwrap(), "https://example.com/a?b=1");
+        let (path, content) = inbox(&bookmark(url));
+        assert!(path.ends_with("/20261202-example-com-a.md"), "{path}");
+        assert!(!content.contains("alice"), "{content}");
+        assert!(!content.contains("s3cret"), "{content}");
+        assert!(
+            content.contains("\nurl: \"https://example.com/a?b=1\"\n"),
+            "{content}"
+        );
+        assert!(
+            content.contains("> https://example.com/a?b=1\n"),
+            "{content}"
+        );
+        // The same page with or without user info is one bookmark.
+        let notes = [(
+            "inbox/x/x.md",
+            "---\nurl: \"https://example.com/a?b=1\"\n---\n",
+        )];
+        let planned = plan(&Profile::default(), &bookmark(url), "inbox", &notes, |_| {
+            false
+        });
+        assert_eq!(planned, Ok(Planned::Existing("inbox/x/x.md".into())));
+    }
+
+    #[test]
+    fn a_backslash_ends_the_host() {
+        let url = "https://good.example\\@evil.example/x";
+        assert!(title_from_url(url).starts_with("good.example/"));
+        assert!(normalize(url).unwrap().starts_with("https://good.example"));
+        assert!(!same_url(url, "https://evil.example/x"));
+    }
+
+    #[test]
+    fn derived_titles_are_plain_text_on_one_line() {
+        for (url, title) in [
+            (
+                "https://example.com/a%0D#%20Injected%0D---",
+                "example.com/a%0D",
+            ),
+            (
+                "https://example.com/a%0D%23%20Injected%0D---",
+                "example.com/a%0D Injected%0D---",
+            ),
+            ("https://example.com/x%0Ay", "example.com/x%0Ay"),
+            ("https://example.com/x%00y%1B%7F", "example.com/x%00y%1B%7F"),
+            (
+                "https://example.com/%3Cimg%20src=x%20onerror=alert(1)%3E",
+                "example.com/img src=x onerror=alert(1)",
+            ),
+            (
+                "https://example.com/%5B%5BSecret%5D%5D",
+                "example.com/Secret",
+            ),
+            (
+                "https://example.com/[[Secret]]|a^b`c`",
+                "example.com/Secret a b c",
+            ),
+            (
+                "https://example.com/a%E2%80%AEb%E2%80%8Bc",
+                "example.com/abc",
+            ),
+        ] {
+            let made = title_from_url(url);
+            assert_eq!(made, title, "{url}");
+            assert!(!made.contains(['\n', '\r', '\0', '<', '[']), "{url}");
+            let (_, content) = inbox(&bookmark(url));
+            assert!(
+                content.contains(&format!("\n# {title}\n")),
+                "{url}\n{content}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_given_title_stays_on_one_line() {
+        let mut b = bookmark("https://example.com/x");
+        b.title = Some("Line one\r\n# Injected\u{0}\u{1B}[31m\u{202E}evil\n---");
+        let (_, content) = inbox(&b);
+        assert!(
+            content.contains("\n# Line one # Injected[31mevil ---\n"),
+            "{content}"
+        );
+        assert!(!content.contains("\n# Injected"), "{content}");
+        b.title = Some("\n\u{0}\r");
+        assert!(inbox(&b).0.contains("example-com-x"));
     }
 
     #[test]

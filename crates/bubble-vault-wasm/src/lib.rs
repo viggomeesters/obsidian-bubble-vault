@@ -210,7 +210,7 @@ pub fn plan_bookmark(
         &Bookmark {
             url,
             title: Some(title),
-            at: at(at_text)?,
+            at: at(&p, at_text)?,
             author: &p.author,
             base: base.as_deref(),
         },
