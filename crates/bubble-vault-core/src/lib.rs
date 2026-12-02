@@ -7,6 +7,7 @@
 pub mod activity;
 pub mod add;
 pub mod capture;
+pub mod clean;
 pub mod date;
 pub mod event;
 pub mod frontmatter;
@@ -19,6 +20,7 @@ pub mod slug;
 pub mod task;
 pub mod to_bubbles;
 pub mod uri;
+pub mod version;
 pub mod writeset;
 
 pub use profile::Profile;

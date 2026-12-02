@@ -175,7 +175,9 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 
 ```text
 crates/bubble-vault-core   pure Rust: profile, rules, planners. Snapshot in, Findings/WriteSet out. No I/O.
-crates/bvault              CLI: file-system adapter, atomic apply, Route A and Route B dispatch.
+crates/bubble-vault-fs     library: read a vault into a Snapshot, check and apply a WriteSet on disk.
+                           Other Rust tools use the engine through this crate and the core.
+crates/bvault              CLI on top of bubble-vault-fs: Route A and Route B dispatch.
 crates/bubble-vault-wasm   wasm-bindgen wrapper around the core for the plugin.
 plugin/                    TypeScript Obsidian plugin: sidebar view, commands, URI handler,
                            editor adapter and styles.css (M2); checker view and settings follow.

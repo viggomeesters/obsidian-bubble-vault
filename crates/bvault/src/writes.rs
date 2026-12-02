@@ -1,0 +1,150 @@
+//! `bvault write-check` and `bvault apply`: check a write set from another
+//! tool against the vault's rules, then apply it as one transaction.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use bubble_vault_core::date::Date;
+use bubble_vault_core::rules::{Finding, check_all};
+use bubble_vault_core::writeset::{WRITE_SET_SCHEMA, apply_to_snapshot};
+use bubble_vault_core::{Change, Profile, WriteSet};
+use serde_json::{Value, json};
+
+use crate::checker::{snapshot, today};
+use crate::report::{APPLY_SCHEMA, WRITE_CHECK_SCHEMA, change_summary, counts, finding_json};
+use crate::{Exit, Flags, load};
+
+/// Parse a `bubble-vault.write-set.v1` document.
+pub(crate) fn parse_write_set(text: &str) -> Result<WriteSet, String> {
+    let mut doc: Value =
+        serde_json::from_str(text).map_err(|e| format!("write set is not JSON: {e}"))?;
+    match doc.get("schema").and_then(Value::as_str) {
+        Some(WRITE_SET_SCHEMA) => {}
+        Some(other) => {
+            return Err(format!(
+                "unknown write set schema {other:?}; expected {WRITE_SET_SCHEMA:?}"
+            ));
+        }
+        None => return Err(format!("write set needs \"schema\": {WRITE_SET_SCHEMA:?}")),
+    }
+    let changes = doc
+        .get_mut("changes")
+        .map(Value::take)
+        .ok_or("write set needs a \"changes\" list")?;
+    let changes: Vec<Change> =
+        serde_json::from_value(changes).map_err(|e| format!("write set: {e}"))?;
+    Ok(WriteSet { changes })
+}
+
+fn read_stdin() -> Result<String, String> {
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+        .map_err(|e| format!("could not read stdin: {e}"))?;
+    Ok(text)
+}
+
+/// The findings the write set would add. A finding counts as new when the
+/// vault holds more findings with its rule, path and message afterwards
+/// than before, so findings that only move to another line are not new.
+fn new_findings(
+    root: &Path,
+    profile: &Profile,
+    plan: &WriteSet,
+    today: Date,
+) -> Result<Vec<Finding>, String> {
+    bubble_vault_fs::validate(root, plan)?;
+    let before = snapshot(root, profile, today)?;
+    let after = apply_to_snapshot(profile, &before, plan)?;
+    let mut baseline: BTreeMap<(&str, String, String), usize> = BTreeMap::new();
+    let old = check_all(profile, &before);
+    for f in &old {
+        *baseline
+            .entry((f.rule, f.path.clone(), f.message.clone()))
+            .or_default() += 1;
+    }
+    Ok(check_all(profile, &after)
+        .into_iter()
+        .filter(
+            |f| match baseline.get_mut(&(f.rule, f.path.clone(), f.message.clone())) {
+                Some(n) if *n > 0 => {
+                    *n -= 1;
+                    false
+                }
+                _ => true,
+            },
+        )
+        .collect())
+}
+
+fn print_findings(findings: &[Finding]) {
+    for f in findings {
+        println!("{}  {}", f.id(), f.message);
+    }
+}
+
+pub(crate) fn write_check(flags: &Flags) -> Result<Exit, String> {
+    let (vault, profile, _) = load(flags)?;
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    let plan = parse_write_set(&read_stdin()?)?;
+    let new = new_findings(&root, &profile, &plan, today(flags)?)?;
+    if flags.has("json") {
+        let (errors, warnings) = counts(&profile, &new);
+        let out = json!({
+            "schema": WRITE_CHECK_SCHEMA,
+            "ok": new.is_empty(),
+            "changes": plan.changes.len(),
+            "errors": errors,
+            "warnings": warnings,
+            "findings": new.iter().map(|f| finding_json(&profile, f)).collect::<Vec<_>>(),
+        });
+        println!("{out}");
+    } else {
+        print_findings(&new);
+        println!(
+            "{} change(s), {} new finding(s)",
+            plan.changes.len(),
+            new.len()
+        );
+    }
+    Ok(if new.is_empty() {
+        Exit::Clean
+    } else {
+        Exit::Findings
+    })
+}
+
+pub(crate) fn apply(flags: &Flags) -> Result<Exit, String> {
+    let (vault, profile, _) = load(flags)?;
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    let plan = parse_write_set(&read_stdin()?)?;
+    let new = new_findings(&root, &profile, &plan, today(flags)?)?;
+    let dry = flags.has("dry-run");
+    let refused = !new.is_empty() && !flags.has("allow-findings");
+    let applied = !dry && !refused;
+    if applied {
+        bubble_vault_fs::apply(&root, &plan)?;
+    }
+    if flags.has("json") {
+        let out = json!({
+            "schema": APPLY_SCHEMA,
+            "applied": applied,
+            "dry_run": dry,
+            "changes": plan.changes.iter().map(change_summary).collect::<Vec<_>>(),
+            "findings": new.iter().map(|f| finding_json(&profile, f)).collect::<Vec<_>>(),
+        });
+        println!("{out}");
+    } else {
+        print_findings(&new);
+        if refused {
+            println!(
+                "{} new finding(s); nothing written (use --allow-findings to apply anyway)",
+                new.len()
+            );
+        }
+        let verb = if applied { "did" } else { "would" };
+        for change in &plan.changes {
+            println!("{verb} {}", bubble_vault_fs::describe(change));
+        }
+    }
+    Ok(if refused { Exit::Findings } else { Exit::Clean })
+}

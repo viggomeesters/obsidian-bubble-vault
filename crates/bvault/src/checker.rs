@@ -2,42 +2,154 @@
 //! planned fixes on disk.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use bubble_vault_core::clean::clean_note;
 use bubble_vault_core::date::Date;
 use bubble_vault_core::links::rename_updates;
-use bubble_vault_core::rules::empty_folder::SYSTEM_FILES;
-use bubble_vault_core::rules::{Entry, EntryKind, Finding, Snapshot, check_all, is_skipped};
+use bubble_vault_core::rules::{EntryKind, Finding, Snapshot, check_all};
 use bubble_vault_core::{Change, Profile, WriteSet};
 use serde_json::{Value, json};
 
-use crate::{Flags, apply_replace, check_relative, inside, load, now};
+use crate::report::{
+    CHECK_SCHEMA, FIX_SCHEMA, NOTE_FIX_SCHEMA, change_summary, counts, finding_json,
+};
+
+pub(crate) use bubble_vault_fs::{apply, describe};
+
+use crate::{Exit, Flags, load, now};
 
 /// `fix --all` stops after this many fixes, as a guard against a rule that
 /// keeps planning new work.
 const MAX_FIXES: usize = 1000;
 
-pub(crate) fn check(flags: &Flags) -> Result<(), String> {
+pub(crate) fn check(flags: &Flags) -> Result<Exit, String> {
     let (vault, profile, _) = load(flags)?;
+    let scope = scope(&vault, flags)?;
+    let in_scope = |path: &str| {
+        scope.is_empty()
+            || scope.iter().any(|s| {
+                path == s
+                    || path
+                        .strip_prefix(s.as_str())
+                        .is_some_and(|r| r.starts_with('/'))
+            })
+    };
     let snapshot = snapshot(&vault, &profile, today(flags)?)?;
-    let findings = check_all(&profile, &snapshot);
+    let findings: Vec<Finding> = check_all(&profile, &snapshot)
+        .into_iter()
+        .filter(|f| in_scope(&f.path))
+        .collect();
     if flags.has("json") {
-        let list: Vec<Value> = findings.iter().map(finding_json).collect();
-        println!("{}", Value::Array(list));
-        return Ok(());
+        let checked = snapshot
+            .entries
+            .iter()
+            .filter(|e| in_scope(&e.path))
+            .count();
+        let (errors, warnings) = counts(&profile, &findings);
+        let out = json!({
+            "schema": CHECK_SCHEMA,
+            "checked": checked,
+            "errors": errors,
+            "warnings": warnings,
+            "findings": findings.iter().map(|f| finding_json(&profile, f)).collect::<Vec<_>>(),
+        });
+        println!("{out}");
+    } else {
+        for f in &findings {
+            let marker = match (&f.fix, f.auto) {
+                (Some(_), true) => " [auto]",
+                (Some(_), false) => " [fix]",
+                (None, _) => "",
+            };
+            println!("{}  {}{marker}", f.id(), f.message);
+        }
+        let auto = findings.iter().filter(|f| f.auto).count();
+        println!("{} finding(s), {auto} fixed by `fix --all`", findings.len());
     }
-    for f in &findings {
-        let marker = match (&f.fix, f.auto) {
-            (Some(_), true) => " [auto]",
-            (Some(_), false) => " [fix]",
-            (None, _) => "",
+    Ok(if findings.is_empty() {
+        Exit::Clean
+    } else {
+        Exit::Findings
+    })
+}
+
+/// The vault-relative paths given with `--paths` or `--folder`; empty for
+/// the whole vault. Each one must exist.
+fn scope(vault: &Path, flags: &Flags) -> Result<Vec<String>, String> {
+    let mut given = flags.all("paths");
+    given.extend(flags.all("folder"));
+    given
+        .into_iter()
+        .map(|raw| {
+            let path = raw.trim_start_matches("./").trim_end_matches('/');
+            if path.is_empty() || path == "." {
+                return Err(format!(
+                    "{raw:?} is the whole vault; leave out --paths and --folder"
+                ));
+            }
+            bubble_vault_fs::check_relative(path)?;
+            if std::fs::symlink_metadata(vault.join(path)).is_err() {
+                return Err(format!("not in the vault: {raw}"));
+            }
+            Ok(path.to_string())
+        })
+        .collect()
+}
+
+/// `fix --stdin --path <p>`: clean one note's text read from stdin and
+/// print it; nothing is written. With `--vault` the rules see that vault
+/// (for links and folders), otherwise an empty one with default settings.
+pub(crate) fn fix_stdin(flags: &Flags) -> Result<Exit, String> {
+    if flags.has("all") {
+        return Err("use --stdin or --all, not both".into());
+    }
+    let path = flags.required("path")?;
+    bubble_vault_fs::check_relative(path)?;
+    if !path.ends_with(".md") {
+        return Err(format!("--path must name a note (.md): {path}"));
+    }
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+        .map_err(|e| format!("could not read stdin: {e}"))?;
+    let today = today(flags)?;
+    let (profile, base) = if flags.has("vault") {
+        let (vault, profile, _) = load(flags)?;
+        let snap = snapshot(&vault, &profile, today)?;
+        (profile, snap)
+    } else {
+        let empty = Snapshot {
+            entries: Vec::new(),
+            notes: BTreeMap::new(),
+            today,
+            base: None,
         };
-        println!("{}  {}{marker}", f.id(), f.message);
+        (Profile::default(), empty)
+    };
+    let cleaned = clean_note(&profile, &base, path, &text);
+    if flags.has("json") {
+        let list = |found: &[Finding]| -> Vec<Value> {
+            found.iter().map(|f| finding_json(&profile, f)).collect()
+        };
+        let out = json!({
+            "schema": NOTE_FIX_SCHEMA,
+            "path": path,
+            "after": cleaned.after,
+            "applied": list(&cleaned.applied),
+            "remaining": list(&cleaned.remaining),
+        });
+        println!("{out}");
+    } else {
+        print!("{}", cleaned.after);
+        for f in &cleaned.remaining {
+            eprintln!("bvault: left {}  {}", f.id(), f.message);
+        }
     }
-    let auto = findings.iter().filter(|f| f.auto).count();
-    println!("{} finding(s), {auto} fixed by `fix --all`", findings.len());
-    Ok(())
+    Ok(if cleaned.remaining.is_empty() {
+        Exit::Clean
+    } else {
+        Exit::Findings
+    })
 }
 
 pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
@@ -46,12 +158,48 @@ pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
     let today = today(flags)?;
     let dry = flags.has("dry-run");
     let with_links = flags.has("with-links");
+    let mut log = FixLog {
+        json: flags.has("json"),
+        dry,
+        fixed: Vec::new(),
+        skipped: Vec::new(),
+    };
+    let done = fix_with(
+        &root,
+        &profile,
+        today,
+        id,
+        flags.has("all"),
+        with_links,
+        &mut log,
+    );
+    if log.json && done.is_ok() {
+        let out = json!({
+            "schema": FIX_SCHEMA,
+            "dry_run": dry,
+            "fixed": log.fixed,
+            "skipped": log.skipped,
+        });
+        println!("{out}");
+    }
+    done
+}
 
-    match (id, flags.has("all")) {
+fn fix_with(
+    root: &Path,
+    profile: &Profile,
+    today: Date,
+    id: Option<&str>,
+    all: bool,
+    with_links: bool,
+    log: &mut FixLog,
+) -> Result<(), String> {
+    let dry = log.dry;
+    match (id, all) {
         (Some(_), true) | (None, false) => Err("give one finding id or --all".into()),
         (Some(id), false) => {
-            let snapshot = snapshot(&root, &profile, today)?;
-            let found = check_all(&profile, &snapshot)
+            let snapshot = snapshot(root, profile, today)?;
+            let found = check_all(profile, &snapshot)
                 .into_iter()
                 .find(|f| f.id() == id)
                 .ok_or_else(|| format!("no finding {id}; run `bvault check` for current ids"))?;
@@ -60,20 +208,20 @@ pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
                 .as_ref()
                 .ok_or_else(|| format!("{id} has no fix; resolve it by hand"))?;
             let plan = with_link_updates(&snapshot, fix, with_links)?;
-            report(&found, &plan, dry);
             if !dry {
-                apply(&root, &plan)?;
+                apply(root, &plan)?;
             }
+            log.fixed(&found, &plan);
             Ok(())
         }
         (None, true) => {
             if dry {
-                let snapshot = snapshot(&root, &profile, today)?;
-                for found in check_all(&profile, &snapshot).iter().filter(|f| f.auto) {
+                let snapshot = snapshot(root, profile, today)?;
+                for found in check_all(profile, &snapshot).iter().filter(|f| f.auto) {
                     if let Some(fix) = &found.fix {
                         match with_link_updates(&snapshot, fix, with_links) {
-                            Ok(plan) => report(found, &plan, true),
-                            Err(e) => println!("skip {}: {e}", found.id()),
+                            Ok(plan) => log.fixed(found, &plan),
+                            Err(e) => log.skipped(found, &e),
                         }
                     }
                 }
@@ -83,8 +231,8 @@ pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
             let (mut done, mut skipped) = (0, 0);
             while done + skipped < MAX_FIXES {
                 // Every fix changes the tree, so plan the next one afresh.
-                let snapshot = snapshot(&root, &profile, today)?;
-                let Some(found) = check_all(&profile, &snapshot)
+                let snapshot = snapshot(root, profile, today)?;
+                let Some(found) = check_all(profile, &snapshot)
                     .into_iter()
                     .find(|f| f.auto && !tried.contains(&f.id()))
                 else {
@@ -93,19 +241,21 @@ pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
                 tried.insert(found.id());
                 let Some(fix) = &found.fix else { continue };
                 let result = with_link_updates(&snapshot, fix, with_links)
-                    .and_then(|plan| apply(&root, &plan).map(|()| plan));
+                    .and_then(|plan| apply(root, &plan).map(|()| plan).map_err(String::from));
                 match result {
                     Ok(plan) => {
-                        report(&found, &plan, false);
+                        log.fixed(&found, &plan);
                         done += 1;
                     }
                     Err(e) => {
-                        println!("skip {}: {e}", found.id());
+                        log.skipped(&found, &e);
                         skipped += 1;
                     }
                 }
             }
-            println!("{done} fixed, {skipped} skipped");
+            if !log.json {
+                println!("{done} fixed, {skipped} skipped");
+            }
             Ok(())
         }
     }
@@ -120,76 +270,12 @@ pub(crate) fn today(flags: &Flags) -> Result<Date, String> {
 
 /// The tree below the vault and the text of every note the rules may read.
 pub(crate) fn snapshot(vault: &Path, profile: &Profile, today: Date) -> Result<Snapshot, String> {
-    let mut entries = Vec::new();
-    let mut links = BTreeSet::new();
-    walk(vault, vault, &mut entries, &mut links).map_err(|e| e.to_string())?;
-    let mut notes = BTreeMap::new();
-    for entry in &entries {
-        // A symlinked note is never read: we could not write it back.
-        if entry.kind == EntryKind::File
-            && entry.path.ends_with(".md")
-            && !links.contains(&entry.path)
-            && !is_skipped(&entry.path, &profile.folders.ignore)
-        {
-            match fs::read_to_string(vault.join(&entry.path)) {
-                Ok(text) => {
-                    notes.insert(entry.path.clone(), text);
-                }
-                Err(e) => eprintln!("bvault: skipping {}: {e}", entry.path),
-            }
-        }
-    }
-    Ok(Snapshot {
-        entries,
-        notes,
+    Ok(bubble_vault_fs::snapshot_with(
+        vault,
+        profile,
         today,
-        base: vault
-            .canonicalize()
-            .ok()
-            .and_then(|p| p.to_str().map(str::to_string)),
-    })
-}
-
-/// Collect every file and folder below `dir`, without entering hidden
-/// folders or following symbolic links. Symbolic links are listed as files
-/// and also collected in `links`.
-fn walk(
-    root: &Path,
-    dir: &Path,
-    out: &mut Vec<Entry>,
-    links: &mut BTreeSet<String>,
-) -> std::io::Result<()> {
-    for item in fs::read_dir(dir)? {
-        let item = item?;
-        let path = item.path();
-        let rel = path
-            .strip_prefix(root)
-            .map_err(std::io::Error::other)?
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
-        let kind = item.file_type()?;
-        if kind.is_dir() {
-            let hidden = item.file_name().to_string_lossy().starts_with('.');
-            out.push(Entry {
-                path: rel,
-                kind: EntryKind::Folder,
-            });
-            if !hidden {
-                walk(root, &path, out, links)?;
-            }
-        } else {
-            if kind.is_symlink() {
-                links.insert(rel.clone());
-            }
-            out.push(Entry {
-                path: rel,
-                kind: EntryKind::File,
-            });
-        }
-    }
-    Ok(())
+        |w| eprintln!("bvault: {w}"),
+    )?)
 }
 
 /// The fix plus the link updates its renames need. Renaming something other
@@ -254,234 +340,35 @@ pub(crate) fn with_link_updates(
     Ok(WriteSet { changes })
 }
 
-fn report(found: &Finding, plan: &WriteSet, dry: bool) {
-    println!("{} {}", if dry { "would fix" } else { "fixed" }, found.id());
-    for change in &plan.changes {
-        println!("  {}", describe(change));
-    }
+/// What `fix` did, printed as it goes or collected for `--json`.
+struct FixLog {
+    json: bool,
+    dry: bool,
+    fixed: Vec<Value>,
+    skipped: Vec<Value>,
 }
 
-pub(crate) fn describe(change: &Change) -> String {
-    match change {
-        Change::Create { path, .. } => format!("create {path}"),
-        Change::Replace { path, .. } => format!("edit {path}"),
-        Change::Rename { from, to } => format!("rename {from} -> {to}"),
-        Change::DeleteEmptyFolder { path } => format!("delete {path}/"),
-    }
-}
-
-fn finding_json(f: &Finding) -> Value {
-    json!({
-        "id": f.id(),
-        "rule": f.rule,
-        "path": f.path,
-        "line": f.line,
-        "message": f.message,
-        "auto": f.auto,
-        "fix": f.fix.as_ref().map(|w| w.changes.iter().map(change_json).collect::<Vec<_>>()),
-    })
-}
-
-fn change_json(change: &Change) -> Value {
-    match change {
-        Change::Create { path, content } => {
-            json!({"op": "create", "path": path, "content": content})
+impl FixLog {
+    fn fixed(&mut self, found: &Finding, plan: &WriteSet) {
+        if self.json {
+            self.fixed.push(json!({
+                "id": found.id(),
+                "changes": plan.changes.iter().map(change_summary).collect::<Vec<_>>(),
+            }));
+            return;
         }
-        Change::Replace {
-            path,
-            before,
-            after,
-        } => json!({"op": "replace", "path": path, "before": before, "after": after}),
-        Change::Rename { from, to } => json!({"op": "rename", "from": from, "to": to}),
-        Change::DeleteEmptyFolder { path } => json!({"op": "delete-empty-folder", "path": path}),
-    }
-}
-
-/// Apply changes in order. Every change is checked against the disk
-/// first, so a stale plan writes nothing; if a later step still fails, the
-/// error says which changes were already applied.
-pub(crate) fn apply(root: &Path, plan: &WriteSet) -> Result<(), String> {
-    validate(root, plan)?;
-    for (done, change) in plan.changes.iter().enumerate() {
-        let step = match change {
-            Change::Create { path, content } => create(root, path, content),
-            Change::Replace { path, .. } => {
-                inside(root, path).and_then(|file| apply_replace(&file, change))
-            }
-            Change::Rename { from, to } => rename(root, from, to),
-            Change::DeleteEmptyFolder { path } => delete_empty(root, path),
-        };
-        if let Err(e) = step {
-            if done == 0 {
-                return Err(e);
-            }
-            let applied: Vec<String> = plan.changes[..done].iter().map(describe).collect();
-            return Err(format!(
-                "{e}; already applied: {}. Check these by hand.",
-                applied.join(", ")
-            ));
+        let verb = if self.dry { "would fix" } else { "fixed" };
+        println!("{verb} {}", found.id());
+        for change in &plan.changes {
+            println!("  {}", describe(change));
         }
     }
-    Ok(())
-}
 
-/// Check the whole plan against the disk before writing anything: renamed
-/// sources exist and targets are free, created files are free, and every
-/// edited note still holds the text the plan was made from (an edit planned
-/// at a renamed path is checked at the path it has now).
-fn validate(root: &Path, plan: &WriteSet) -> Result<(), String> {
-    let renames: Vec<(&str, &str)> = plan
-        .changes
-        .iter()
-        .filter_map(|c| match c {
-            Change::Rename { from, to } => Some((from.as_str(), to.as_str())),
-            _ => None,
-        })
-        .collect();
-    let before_renames = |path: &str| -> String {
-        let mut path = path.to_string();
-        for (from, to) in renames.iter().rev() {
-            if path == *to {
-                path = from.to_string();
-            } else if let Some(rest) = path.strip_prefix(&format!("{to}/")) {
-                path = format!("{from}/{rest}");
-            }
-        }
-        path
-    };
-    let exists = |rel: &str| -> Result<bool, String> {
-        Ok(fs::symlink_metadata(inside(root, rel)?).is_ok())
-    };
-    for change in &plan.changes {
-        match change {
-            Change::Create { path, .. } if exists(path)? => {
-                return Err(format!("{path} already exists; nothing written"));
-            }
-            Change::Replace { path, before, .. } => {
-                let now = before_renames(path);
-                let text = fs::read_to_string(inside(root, &now)?)
-                    .map_err(|e| format!("{now}: {e}; nothing written"))?;
-                if &text != before {
-                    return Err(format!("{now} changed since planning; nothing written"));
-                }
-            }
-            Change::Rename { from, to } => {
-                if !exists(from)? {
-                    return Err(format!("{from} no longer exists; nothing written"));
-                }
-                let case_only = from.to_lowercase() == to.to_lowercase();
-                if exists(to)? && !case_only {
-                    return Err(format!("{to} already exists; nothing written"));
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-/// Create the folder `rel` (and its missing parents) inside the vault and
-/// return its real path. The nearest existing ancestor is checked first, so
-/// a symbolic link never makes us create folders outside the vault.
-fn ensure_dir(root: &Path, rel: &str) -> Result<PathBuf, String> {
-    check_relative(rel)?;
-    let dir = root.join(rel);
-    let escape = || format!("path must stay inside the vault: {rel}");
-    let mut existing = dir.as_path();
-    while fs::symlink_metadata(existing).is_err() {
-        existing = existing.parent().unwrap_or(root);
-    }
-    let real = existing
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", existing.display()))?;
-    if !real.starts_with(root) {
-        return Err(escape());
-    }
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let real = dir
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", dir.display()))?;
-    if !real.starts_with(root) {
-        return Err(escape());
-    }
-    Ok(real)
-}
-
-fn parent_and_name(rel: &str) -> (&str, &str) {
-    rel.rsplit_once('/').unwrap_or(("", rel))
-}
-
-fn create(root: &Path, rel: &str, content: &str) -> Result<(), String> {
-    let (parent, name) = parent_and_name(rel);
-    let file = ensure_dir(root, parent)?.join(name);
-    let mut out = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&file)
-        .map_err(|e| format!("{rel}: {e}"))?;
-    std::io::Write::write_all(&mut out, content.as_bytes()).map_err(|e| format!("{rel}: {e}"))
-}
-
-fn rename(root: &Path, from: &str, to: &str) -> Result<(), String> {
-    let source = inside(root, from)?;
-    if fs::symlink_metadata(&source).is_err() {
-        return Err(format!("{from} no longer exists; nothing renamed"));
-    }
-    let (parent, name) = parent_and_name(to);
-    let target = ensure_dir(root, parent)?.join(name);
-    if fs::symlink_metadata(&target).is_ok() {
-        // On a case-insensitive disk a case-only rename finds itself.
-        let same = source.canonicalize().ok() == target.canonicalize().ok()
-            && from.to_lowercase() == to.to_lowercase();
-        if !same {
-            return Err(format!("{to} already exists; nothing renamed"));
-        }
-    }
-    fs::rename(&source, &target).map_err(|e| format!("rename {from}: {e}"))
-}
-
-/// Delete a folder that still holds only empty folders and system files.
-fn delete_empty(root: &Path, rel: &str) -> Result<(), String> {
-    let dir = inside(root, rel)?;
-    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-        return Err(format!("{rel} is not a folder"));
-    }
-    verify_empty(&dir)
-        .map_err(|why| format!("{rel} is no longer empty ({why}); nothing deleted"))?;
-    remove_empty(&dir).map_err(|e| format!("{rel}: {e}"))
-}
-
-fn verify_empty(dir: &Path) -> Result<(), String> {
-    for item in fs::read_dir(dir).map_err(|e| e.to_string())? {
-        let item = item.map_err(|e| e.to_string())?;
-        let name = item.file_name().to_string_lossy().into_owned();
-        let kind = item.file_type().map_err(|e| e.to_string())?;
-        if kind.is_dir() && !name.starts_with('.') {
-            verify_empty(&item.path())?;
-        } else if !(kind.is_file() && SYSTEM_FILES.contains(&name.as_str())) {
-            return Err(name);
-        }
-    }
-    Ok(())
-}
-
-/// Remove a folder verified empty: only folders and system files go; any
-/// other file that appeared since is an error, not a deletion.
-fn remove_empty(dir: &Path) -> std::io::Result<()> {
-    for item in fs::read_dir(dir)? {
-        let item = item?;
-        let kind = item.file_type()?;
-        let name = item.file_name();
-        if kind.is_dir() {
-            remove_empty(&item.path())?;
-        } else if kind.is_file() && SYSTEM_FILES.iter().any(|s| name == *s) {
-            fs::remove_file(item.path())?;
+    fn skipped(&mut self, found: &Finding, error: &str) {
+        if self.json {
+            self.skipped.push(json!({"id": found.id(), "error": error}));
         } else {
-            return Err(std::io::Error::other(format!(
-                "{} appeared; nothing more deleted",
-                name.to_string_lossy()
-            )));
+            println!("skip {}: {error}", found.id());
         }
     }
-    fs::remove_dir(dir)
 }

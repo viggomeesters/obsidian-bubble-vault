@@ -2,7 +2,7 @@
 //! call it to act on a vault while Obsidian is closed or in the background.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use bubble_vault_core::activity::{Bubble, Speaker, add_bubble};
@@ -12,20 +12,35 @@ use bubble_vault_core::event::package_note_path;
 use bubble_vault_core::profile::PROFILE_PATH;
 use bubble_vault_core::uri;
 use bubble_vault_core::{Change, Profile};
+use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 
 mod checker;
+mod report;
 mod tasks;
+mod writes;
+
+/// How a command ended when it did not fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Exit {
+    /// Done, nothing to report.
+    Clean,
+    /// Done, with findings (exit code 1).
+    Findings,
+}
 
 const USAGE: &str = "\
 bvault — Bubble Vault command line
 
 USAGE:
-  bvault version
-  bvault profile check --vault <dir>
-  bvault check --vault <dir> [--json] [--today <YYYY-MM-DD>]
-  bvault fix <id> --vault <dir> [--with-links] [--dry-run] [--today <YYYY-MM-DD>]
-  bvault fix --all --vault <dir> [--with-links] [--dry-run] [--today <YYYY-MM-DD>]
-  bvault event path --date <YYYY-MM-DD> --title <text> [--parent <folder>]
+  bvault version [--require <range>] [--json]
+  bvault profile check --vault <dir> [--json]
+  bvault check --vault <dir> [--paths <path>... | --folder <dir>] [--json] [--today <YYYY-MM-DD>]
+  bvault fix <id> --vault <dir> [--with-links] [--dry-run] [--json] [--today <YYYY-MM-DD>]
+  bvault fix --all --vault <dir> [--with-links] [--dry-run] [--json] [--today <YYYY-MM-DD>]
+  bvault fix --stdin --path <note> [--vault <dir>] [--json] [--today <YYYY-MM-DD>]
+  bvault write-check --vault <dir> [--json] [--today <YYYY-MM-DD>]   (write set JSON on stdin)
+  bvault apply --vault <dir> [--dry-run] [--allow-findings] [--json] [--today <YYYY-MM-DD>]
+  bvault event path --date <YYYY-MM-DD> --title <text> [--parent <folder>] [--json]
   bvault bubble --vault <dir> --note <path> --text <text>
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--source <label>] [--dry-run]
   bvault capture note|task --vault <dir> (--text <text> | --stdin)
@@ -53,20 +68,36 @@ check lists findings as `<id>  <message>`; [fix] marks a fix you can apply
 with `bvault fix <id>`, [auto] a fix that `fix --all` applies (rule mode fix).
 A fix that renames a note other notes link to needs --with-links, which also
 rewrites those links.
+fix --stdin cleans the note text on stdin as if it were at --path and
+prints the result; it writes nothing. Without --vault it uses the default
+profile and an empty vault.
+write-check reads a bubble-vault.write-set.v1 document from stdin and lists
+the findings the write set would add; apply writes it as one transaction
+(all or nothing) and refuses new findings unless --allow-findings is given.
+--json prints one JSON object (see docs/cli-json.md) for check, fix,
+write-check, apply, version, profile check, event path, bubble, capture,
+task (with --note) and move.
+Exit codes: 0 done and clean, 1 findings (check, write-check, apply),
+2 error (bad arguments, profile, or a read or write that failed).
 Use --text=<value> for text that starts with --.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(Exit::Clean) => ExitCode::SUCCESS,
+        Ok(Exit::Findings) => ExitCode::from(1),
         Err(message) => {
             eprintln!("bvault: {message}");
-            ExitCode::FAILURE
+            if args.iter().any(|a| a == "--json") {
+                let out = serde_json::json!({"schema": report::ERROR_SCHEMA, "error": message});
+                println!("{out}");
+            }
+            ExitCode::from(2)
         }
     }
 }
 
-fn run(args: &[String]) -> Result<(), String> {
+fn run(args: &[String]) -> Result<Exit, String> {
     let words: Vec<&str> = args
         .iter()
         .take_while(|a| !a.starts_with("--"))
@@ -74,19 +105,57 @@ fn run(args: &[String]) -> Result<(), String> {
         .collect();
     let flags = Flags::parse(&args[words.len()..])?;
     match words.as_slice() {
+        ["write-check"] => return writes::write_check(&flags),
+        ["apply"] => return writes::apply(&flags),
+        ["check"] => return checker::check(&flags),
+        ["fix"] if flags.has("stdin") => return checker::fix_stdin(&flags),
+        ["fix", ..] if flags.has("stdin") => {
+            return Err("fix --stdin takes no finding id; it cleans the note from stdin".into());
+        }
+        _ => {}
+    }
+    let done = match words.as_slice() {
         ["version"] => {
-            println!("bvault {}", env!("CARGO_PKG_VERSION"));
+            if let Some(range) = flags.get("require") {
+                let wanted = bubble_vault_core::version::Range::parse(range)?;
+                let version = bubble_vault_core::version::Version::engine();
+                if !wanted.matches(version) {
+                    return Err(format!("bvault {version} does not match {range:?}"));
+                }
+            }
+            if flags.has("json") {
+                let out = serde_json::json!({
+                    "schema": report::VERSION_SCHEMA,
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "commit": env!("BVAULT_COMMIT"),
+                    "profile_version": bubble_vault_core::profile::PROFILE_VERSION,
+                    "schemas": report::SCHEMAS,
+                });
+                println!("{out}");
+            } else {
+                println!("bvault {}", env!("CARGO_PKG_VERSION"));
+            }
             Ok(())
         }
         ["profile", "check"] => {
             let (_, profile, source) = load(&flags)?;
-            println!(
-                "profile ok ({source}), version {}, locale {:?}",
-                profile.version, profile.locale
-            );
+            if flags.has("json") {
+                let out = serde_json::json!({
+                    "schema": report::PROFILE_SCHEMA,
+                    "ok": true,
+                    "source": source,
+                    "version": profile.version,
+                    "locale": format!("{:?}", profile.locale).to_lowercase(),
+                });
+                println!("{out}");
+            } else {
+                println!(
+                    "profile ok ({source}), version {}, locale {:?}",
+                    profile.version, profile.locale
+                );
+            }
             Ok(())
         }
-        ["check"] => checker::check(&flags),
         ["fix", id] => checker::fix(&flags, Some(id)),
         ["fix"] => checker::fix(&flags, None),
         ["event", "path"] => {
@@ -97,7 +166,12 @@ fn run(args: &[String]) -> Result<(), String> {
                 flags.required("title")?,
             )
             .map_err(|e| e.to_string())?;
-            println!("{path}");
+            if flags.has("json") {
+                let out = serde_json::json!({"schema": report::PATH_SCHEMA, "path": path});
+                println!("{out}");
+            } else {
+                println!("{path}");
+            }
             Ok(())
         }
         ["bubble"] => bubble(&flags),
@@ -113,13 +187,15 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         _ => Err(format!("unknown command '{}'\n\n{USAGE}", words.join(" "))),
-    }
+    };
+    done.map(|()| Exit::Clean)
 }
 
 pub(crate) struct Flags(Vec<(String, Option<String>)>);
 
 impl Flags {
-    const SWITCHES: [&'static str; 7] = [
+    const SWITCHES: [&'static str; 8] = [
+        "allow-findings",
         "dry-run",
         "print",
         "stdin",
@@ -129,9 +205,12 @@ impl Flags {
         "clear",
     ];
 
+    /// Flags that take every value up to the next flag.
+    const LISTS: [&'static str; 1] = ["paths"];
+
     fn parse(args: &[String]) -> Result<Self, String> {
         let mut out = Vec::new();
-        let mut iter = args.iter();
+        let mut iter = args.iter().peekable();
         while let Some(arg) = iter.next() {
             let flag = arg
                 .strip_prefix("--")
@@ -140,6 +219,14 @@ impl Flags {
                 out.push((name.to_string(), Some(value.to_string())));
             } else if Self::SWITCHES.contains(&flag) {
                 out.push((flag.to_string(), None));
+            } else if Self::LISTS.contains(&flag) {
+                let before = out.len();
+                while let Some(value) = iter.next_if(|v| !v.starts_with("--")) {
+                    out.push((flag.to_string(), Some(value.clone())));
+                }
+                if out.len() == before {
+                    return Err(format!("--{flag} needs at least one value"));
+                }
             } else {
                 let value = iter
                     .next()
@@ -159,6 +246,15 @@ impl Flags {
             .rev()
             .find(|(n, _)| n == name)
             .and_then(|(_, v)| v.as_deref())
+    }
+
+    /// Every value given to a flag, in order.
+    pub(crate) fn all(&self, name: &str) -> Vec<&str> {
+        self.0
+            .iter()
+            .filter(|(n, _)| n == name)
+            .filter_map(|(_, v)| v.as_deref())
+            .collect()
     }
 
     pub(crate) fn has(&self, name: &str) -> bool {
@@ -219,13 +315,18 @@ fn bubble(flags: &Flags) -> Result<(), String> {
         after,
     };
     if flags.has("dry-run") {
+        if report::result(flags, false, Some(note_rel), std::slice::from_ref(&change)) {
+            return Ok(());
+        }
         if let Change::Replace { after, .. } = &change {
             print!("{after}");
         }
         return Ok(());
     }
     apply_replace(&note_path, &change)?;
-    println!("added bubble to {note_rel}");
+    if !report::result(flags, true, Some(note_rel), std::slice::from_ref(&change)) {
+        println!("added bubble to {note_rel}");
+    }
     Ok(())
 }
 
@@ -264,144 +365,24 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
             return Err("internal: expected a Create change".into());
         };
         if flags.has("dry-run") {
-            println!("{path}");
-            print!("{content}");
+            if !report::result(flags, false, Some(path), std::slice::from_ref(&change)) {
+                println!("{path}");
+                print!("{content}");
+            }
             return Ok(());
         }
         match apply_create(&root, path, content) {
             Ok(()) => {
-                println!("{path}");
+                if !report::result(flags, true, Some(path), std::slice::from_ref(&change)) {
+                    println!("{path}");
+                }
                 return Ok(());
             }
             Err(CreateError::Taken) => continue,
-            Err(CreateError::Other(message)) => return Err(message),
+            Err(CreateError::Other(message)) => return Err(message.into()),
         }
     }
     Err("the package name kept being taken while planning; nothing written".into())
-}
-
-pub(crate) enum CreateError {
-    /// The package folder appeared between planning and creating.
-    Taken,
-    Other(String),
-}
-
-impl From<String> for CreateError {
-    fn from(message: String) -> Self {
-        Self::Other(message)
-    }
-}
-
-/// Create `<package>/<name>.md` atomically in a package folder that must not
-/// exist yet. Missing parent folders (the inbox) are created inside the vault.
-pub(crate) fn apply_create(root: &Path, rel: &str, content: &str) -> Result<(), CreateError> {
-    let (package_rel, _) = rel
-        .rsplit_once('/')
-        .ok_or_else(|| format!("internal: {rel} has no package folder"))?;
-    let parent_rel = package_rel.rsplit_once('/').map_or("", |(p, _)| p);
-    check_relative(rel)?;
-    let parent = root.join(parent_rel);
-    // Check the nearest existing ancestor before creating anything, so a
-    // symbolic link never makes us create folders outside the vault.
-    let mut existing = parent.as_path();
-    while fs::symlink_metadata(existing).is_err() {
-        existing = existing.parent().unwrap_or(root);
-    }
-    let real_existing = existing
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", existing.display()))?;
-    if !real_existing.starts_with(root) {
-        return Err(format!("path must stay inside the vault: {rel}").into());
-    }
-    fs::create_dir_all(&parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    let real_parent = parent
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", parent.display()))?;
-    if !real_parent.starts_with(root) {
-        return Err(format!("path must stay inside the vault: {rel}").into());
-    }
-    let package = real_parent.join(package_rel.rsplit('/').next().unwrap_or(package_rel));
-    fs::create_dir(&package).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::AlreadyExists {
-            CreateError::Taken
-        } else {
-            CreateError::Other(format!("{}: {e}", package.display()))
-        }
-    })?;
-    let file = package.join(rel.rsplit('/').next().unwrap_or(rel));
-    let name = file
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let tmp = package.join(format!(".{name}.bvault-tmp"));
-    let result = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, &file));
-    result.map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        let _ = fs::remove_dir(&package);
-        CreateError::Other(format!("{}: {e}", file.display()))
-    })
-}
-
-/// Refuse absolute paths and `..` in a vault-relative path.
-pub(crate) fn check_relative(rel: &str) -> Result<(), String> {
-    let path = Path::new(rel);
-    if path.is_absolute()
-        || path
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return Err(format!("path must stay inside the vault: {rel}"));
-    }
-    Ok(())
-}
-
-/// Resolve a vault-relative path and refuse anything that leaves the vault,
-/// including through symbolic links. A symlinked note itself is refused too,
-/// because an atomic rename would replace the link with a plain file.
-pub(crate) fn inside(vault: &Path, rel: &str) -> Result<PathBuf, String> {
-    let rel_path = Path::new(rel);
-    let escape = || format!("path must stay inside the vault: {rel}");
-    check_relative(rel)?;
-    let root = vault.canonicalize().map_err(|e| e.to_string())?;
-    let joined = root.join(rel_path);
-    if fs::symlink_metadata(&joined).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(format!("refusing to write through a symbolic link: {rel}"));
-    }
-    let parent = joined.parent().ok_or_else(escape)?;
-    let real_parent = parent
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", parent.display()))?;
-    if !real_parent.starts_with(&root) {
-        return Err(escape());
-    }
-    Ok(joined)
-}
-
-/// Write `after` atomically, but only when the file still holds `before`.
-pub(crate) fn apply_replace(path: &Path, change: &Change) -> Result<(), String> {
-    let Change::Replace { before, after, .. } = change else {
-        return Err("internal: expected a Replace change".into());
-    };
-    let current = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    if &current == after {
-        return Ok(()); // already applied
-    }
-    if &current != before {
-        return Err(format!(
-            "{} changed while planning; nothing written",
-            path.display()
-        ));
-    }
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let tmp = path.with_file_name(format!(".{name}.bvault-tmp"));
-    fs::write(&tmp, after).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        e.to_string()
-    })
 }
 
 /// Route B: hand an action to the plugin through an `obsidian://` link,

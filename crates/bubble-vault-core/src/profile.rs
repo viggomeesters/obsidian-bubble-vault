@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+use crate::version::{Range, Version};
+
 /// Highest profile version this engine understands.
 pub const PROFILE_VERSION: u32 = 1;
 
@@ -15,6 +17,8 @@ pub const PROFILE_PATH: &str = ".bubble-vault/profile.toml";
 #[serde(default, deny_unknown_fields)]
 pub struct Profile {
     pub version: u32,
+    /// The engine versions this vault expects, such as `>=1.1, <2`.
+    pub engine: Option<String>,
     pub locale: Locale,
     pub author: String,
     pub folders: Folders,
@@ -156,6 +160,11 @@ pub enum RuleMode {
 pub enum ProfileError {
     Parse(String),
     UnsupportedVersion(u32),
+    /// `engine` does not include this engine's version.
+    Engine {
+        range: String,
+        version: String,
+    },
 }
 
 impl std::fmt::Display for ProfileError {
@@ -165,6 +174,10 @@ impl std::fmt::Display for ProfileError {
             Self::UnsupportedVersion(version) => write!(
                 f,
                 "profile version {version} is newer than this engine supports ({PROFILE_VERSION}); update Bubble Vault"
+            ),
+            Self::Engine { range, version } => write!(
+                f,
+                "profile needs engine {range:?}, but this is Bubble Vault {version}"
             ),
         }
     }
@@ -178,6 +191,16 @@ impl Profile {
         let profile: Self = toml::from_str(text).map_err(|e| ProfileError::Parse(e.to_string()))?;
         if profile.version > PROFILE_VERSION {
             return Err(ProfileError::UnsupportedVersion(profile.version));
+        }
+        if let Some(range) = &profile.engine {
+            let wanted = Range::parse(range).map_err(ProfileError::Parse)?;
+            let version = Version::engine();
+            if !wanted.matches(version) {
+                return Err(ProfileError::Engine {
+                    range: range.clone(),
+                    version: version.to_string(),
+                });
+            }
         }
         Ok(profile)
     }
@@ -214,6 +237,7 @@ impl Default for Profile {
     fn default() -> Self {
         Self {
             version: PROFILE_VERSION,
+            engine: None,
             locale: Locale::En,
             author: "Me".into(),
             folders: Folders::default(),
@@ -295,6 +319,15 @@ impl Default for Capture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn engine_range_is_enforced() {
+        assert!(Profile::from_toml("engine = \">=1, <99\"").is_ok());
+        let old = Profile::from_toml("engine = \"<1\"").unwrap_err();
+        assert!(matches!(old, ProfileError::Engine { .. }), "{old}");
+        let bad = Profile::from_toml("engine = \"soon\"").unwrap_err();
+        assert!(matches!(bad, ProfileError::Parse(_)), "{bad}");
+    }
 
     #[test]
     fn example_profile_equals_the_defaults() {

@@ -80,8 +80,10 @@ fn json_lists_findings_with_fixes() {
     let v = vault("json");
     write(&v, "inbox/loose.md", "t\n");
     let out = bvault(&v, &["check", "--json"]);
-    let list: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let first = &list[0];
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["schema"], "bubble-vault.check.v1");
+    let first = &report["findings"][0];
+    assert_eq!(first["severity"], "warning");
     assert_eq!(first["rule"], "stray-file-in-area-root");
     assert_eq!(first["auto"], false);
     assert_eq!(first["fix"][0]["op"], "rename");
@@ -122,4 +124,124 @@ fn symlinked_notes_are_not_read_or_written() {
     assert!(!check.contains("link-style:dossiers/x/link.md"), "{check}");
     fs::remove_dir_all(&v).unwrap();
     fs::remove_dir_all(&outside).unwrap();
+}
+
+/// The JSON in `docs/fixtures/check.json` is exactly what `check --json`
+/// prints for this vault, so the documented schema cannot drift.
+#[test]
+fn json_matches_the_documented_fixture() {
+    let v = vault("fixture");
+    write(&v, "inbox/loose.md", "t\n");
+    fs::create_dir_all(v.join("dossiers/old")).unwrap();
+    let out = bvault(&v, &["check", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let got: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let fixture = include_str!("../../../docs/fixtures/check.json");
+    let want: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    assert_eq!(got, want, "{}", serde_json::to_string_pretty(&got).unwrap());
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn exit_codes_and_scope() {
+    let v = vault("scope");
+    write(&v, "inbox/loose.md", "t\n");
+    fs::create_dir_all(v.join("dossiers/old")).unwrap();
+    write(&v, "dossiers/house/house.md", "# House\n");
+    write(
+        &v,
+        "dossiers/house/house",
+        "an attachment without extension\n",
+    );
+
+    // Findings anywhere: exit 1.
+    assert_eq!(bvault(&v, &["check"]).status.code(), Some(1));
+    // Only the inbox: its finding counts, the empty folder does not.
+    let out = bvault(&v, &["check", "--json", "--folder", "inbox"]);
+    assert_eq!(out.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let rules: Vec<&str> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(rules, ["stray-file-in-area-root"]);
+    assert_eq!(report["checked"], 2);
+    // Several paths, one of them clean, the other with a finding.
+    let out = bvault(
+        &v,
+        &[
+            "check",
+            "--paths",
+            "dossiers/old",
+            "inbox/loose.md",
+            "--json",
+        ],
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["findings"].as_array().unwrap().len(), 2, "{report}");
+    // A clean path: exit 0. `dossiers/house/house.md` has a finding and
+    // starts with the same text, but is not inside the given path.
+    let out = bvault(&v, &["check", "--paths", "dossiers/house/house"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    // Errors: exit 2, also with --json (then as JSON on stdout).
+    let out = bvault(&v, &["check", "--paths", "nowhere", "--json"]);
+    assert_eq!(out.status.code(), Some(2));
+    let error: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(error["schema"], "bubble-vault.error.v1");
+    assert_eq!(
+        bvault(&v, &["check", "--paths", "../x"]).status.code(),
+        Some(2)
+    );
+    assert_eq!(bvault(&v, &["frobnicate"]).status.code(), Some(2));
+    for whole in [".", "./"] {
+        let out = bvault(&v, &["check", "--folder", whole]);
+        assert_eq!(out.status.code(), Some(2), "{whole}: {out:?}");
+    }
+    let out = bvault(&v, &["fix", "empty-folder:dossiers/old", "--stdin"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(v.join("dossiers/old").exists());
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn fix_and_version_print_json() {
+    let v = vault("fixjson");
+    fs::create_dir_all(v.join("empty")).unwrap();
+    let out = bvault(&v, &["fix", "--all", "--dry-run", "--json"]);
+    assert!(out.status.success(), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["schema"], "bubble-vault.fix.v1");
+    assert_eq!(report["fixed"][0]["id"], "empty-folder:empty");
+    assert_eq!(
+        report["fixed"][0]["changes"][0]["op"],
+        "delete-empty-folder"
+    );
+    assert!(v.join("empty").exists());
+    let out = bvault(&v, &["version", "--json"]);
+    let version: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(version["version"], env!("CARGO_PKG_VERSION"));
+    assert!(version["commit"].as_str().is_some_and(|c| !c.is_empty()));
+    assert_eq!(version["profile_version"], 1);
+    let schemas = version["schemas"].as_array().unwrap();
+    for schema in ["bubble-vault.check.v1", "bubble-vault.write-set.v1"] {
+        assert!(schemas.iter().any(|s| s == schema), "{schema}");
+    }
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn engine_ranges_are_enforced() {
+    let v = vault("engine");
+    let out = bvault(&v, &["version", "--require", ">=1, <99"]);
+    assert!(out.status.success(), "{out:?}");
+    let out = bvault(&v, &["version", "--require", "<1"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    fs::create_dir_all(v.join(".bubble-vault")).unwrap();
+    fs::write(v.join(".bubble-vault/profile.toml"), "engine = \"<1\"\n").unwrap();
+    let out = bvault(&v, &["check"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("needs engine"));
+    fs::remove_dir_all(&v).unwrap();
 }

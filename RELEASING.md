@@ -41,3 +41,25 @@ Obsidian downloads `main.js`, `manifest.json` and `styles.css` from the release 
 ## Community plugins
 
 The first release is submitted once at [community.obsidian.md](https://community.obsidian.md), signed in with the maintainer's Obsidian account linked to GitHub. Later releases need no submission: Obsidian picks up a new release when the root `manifest.json` changes.
+
+## The `bvault` binary
+
+For tools that call `bvault`, a release can also ship the CLI as one binary with its sha256. Build it on `main` at the release commit, on a Mac with Apple silicon:
+
+```bash
+scripts/release-bvault.sh                 # dist/bvault-<version>-aarch64-apple-darwin and .sha256
+```
+
+The script refuses a working tree with uncommitted changes, builds with `--locked`, and checks that the binary reports the version and commit it was built from. It does not tag or upload anything: attach both files to the release yourself, for example with `gh release upload "$VERSION" dist/bvault-*`.
+
+### Pinning a version
+
+A tool that depends on `bvault` pins one version and its checksum:
+
+```bash
+shasum -a 256 -c bvault-1.1.0-aarch64-apple-darwin.sha256   # must print "OK"
+./bvault-1.1.0-aarch64-apple-darwin version --require "=1.1.0"   # exits 2 for another version
+./bvault-1.1.0-aarch64-apple-darwin version --json
+```
+
+`version --json` prints the `version`, the `commit` it was built from, the `profile_version` it reads and the JSON `schemas` it speaks. A vault can pin the engine as well with `engine = ">=1.1, <2"` in its profile; another version then refuses the vault instead of checking it with different rules. There is no auto-update: a new version is a new download and a new checksum.

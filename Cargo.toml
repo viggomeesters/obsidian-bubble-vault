@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/bubble-vault-core", "crates/bubble-vault-wasm", "crates/bvault"]
+members = ["crates/bubble-vault-core", "crates/bubble-vault-fs", "crates/bubble-vault-wasm", "crates/bvault"]
 resolver = "3"
 
 [workspace.package]
