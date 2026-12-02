@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-02
+
+Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findings from `check`), the `check --json` shape (`bubble-vault.check.v1`) and `move --note` on an event or task (owner route, `apply.v1` output) changed. See `docs/cli-json.md`.
+
 ### Added
 
 - `crates/bubble-vault-fs`: the snapshot reader and the write-set applier as a public library (`snapshot`, `validate`, `apply`), so other Rust tools can use the engine without the CLI. `bvault` uses it itself.
@@ -105,6 +109,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.1.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.0.0...HEAD
+[2.0.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.1.0...2.0.0
 [1.1.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.0.0...1.1.0
 [1.0.0]: https://github.com/viggomeesters/obsidian-bubble-vault/releases/tag/1.0.0
