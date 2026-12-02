@@ -109,6 +109,9 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["apply"] => return writes::apply(&flags),
         ["check"] => return checker::check(&flags),
         ["fix"] if flags.has("stdin") => return checker::fix_stdin(&flags),
+        ["fix", ..] if flags.has("stdin") => {
+            return Err("fix --stdin takes no finding id; it cleans the note from stdin".into());
+        }
         _ => {}
     }
     let done = match words.as_slice() {

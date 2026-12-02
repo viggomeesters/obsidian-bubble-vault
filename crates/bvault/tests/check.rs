@@ -195,6 +195,13 @@ fn exit_codes_and_scope() {
         Some(2)
     );
     assert_eq!(bvault(&v, &["frobnicate"]).status.code(), Some(2));
+    for whole in [".", "./"] {
+        let out = bvault(&v, &["check", "--folder", whole]);
+        assert_eq!(out.status.code(), Some(2), "{whole}: {out:?}");
+    }
+    let out = bvault(&v, &["fix", "empty-folder:dossiers/old", "--stdin"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(v.join("dossiers/old").exists());
     fs::remove_dir_all(&v).unwrap();
 }
 

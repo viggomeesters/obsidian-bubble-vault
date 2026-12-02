@@ -83,6 +83,11 @@ fn scope(vault: &Path, flags: &Flags) -> Result<Vec<String>, String> {
         .into_iter()
         .map(|raw| {
             let path = raw.trim_start_matches("./").trim_end_matches('/');
+            if path.is_empty() || path == "." {
+                return Err(format!(
+                    "{raw:?} is the whole vault; leave out --paths and --folder"
+                ));
+            }
             bubble_vault_fs::check_relative(path)?;
             if std::fs::symlink_metadata(vault.join(path)).is_err() {
                 return Err(format!("not in the vault: {raw}"));

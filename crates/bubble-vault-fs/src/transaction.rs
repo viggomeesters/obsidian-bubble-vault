@@ -184,7 +184,7 @@ impl Transaction<'_> {
         let escape = || Error(format!("path must stay inside the vault: {rel}"));
         let mut missing = Vec::new();
         let mut existing = dir.as_path();
-        while fs::symlink_metadata(existing).is_err() {
+        while existing != self.root && fs::symlink_metadata(existing).is_err() {
             missing.push(existing.to_path_buf());
             existing = existing.parent().unwrap_or(self.root);
         }

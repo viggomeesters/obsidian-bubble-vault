@@ -113,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn ranges_match_like_cargo_comparators() {
+    fn ranges_match_their_comparators() {
         assert!(ok(">=1.1, <2", "1.1.0"));
         assert!(ok(">=1.1, <2", "1.9.3"));
         assert!(!ok(">=1.1, <2", "2.0.0"));

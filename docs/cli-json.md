@@ -102,6 +102,8 @@ bvault apply --vault ~/Notes --json < plan.json
 
 Runs the same check, then applies the write set as one transaction: every new content is first written to a staging folder in the vault, then moved into place. When a step fails, every earlier step is undone and the error ends with `nothing written`. When the write set would add findings, `apply` writes nothing unless you pass `--allow-findings`. `--dry-run` checks without writing.
 
+Two cases fall outside "nothing written". If a file appears in a folder that the write set deletes while `apply` runs, every change is in place but the error says so and keeps that file in the staging folder (`.bvault-staging-…`). And the transaction covers failing steps, not a crash or a killed process: then a staging folder may stay behind in the vault root with the earlier content; check `git status` or your sync history and remove it by hand.
+
 ```json
 {
   "schema": "bubble-vault.apply.v1",
@@ -150,7 +152,7 @@ With `--json` these print one object as well:
 
 `changes` in `fix` and `apply` list each change without its content (`op` and its paths). `task` and `move` without `--note`, and `open`, hand the action to Obsidian and print no JSON.
 
-`bvault version --require <range>` exits with 2 when this `bvault` is not in the range, so a script can pin the engine before it relies on the schemas. A range is a comma-separated list of comparators (`>=`, `>`, `<=`, `<`, `=`), each with a version of one to three numbers: `>=1.1, <2`. The profile key `engine` takes the same range; an engine outside it refuses the profile.
+`bvault version --require <range>` exits with 2 when this `bvault` is not in the range, so a script can pin the engine before it relies on the schemas. A range is a comma-separated list of comparators (`>=`, `>`, `<=`, `<`, `=`), each with a version of one to three numbers: `>=1.1, <2`. A version without a comparator means `=`, and a shorter version covers every version it starts: `1.1` (or `=1.1`) is 1.1.0 up to 1.1.x, `<2` is below 2.0.0. The profile key `engine` takes the same range; an engine outside it refuses the profile.
 
 When a command fails with `--json`, it prints `{"schema": "bubble-vault.error.v1", "error": "…"}` on stdout; the message is also on stderr.
 
@@ -160,4 +162,4 @@ When a command fails with `--json`, it prints `{"schema": "bubble-vault.error.v1
 | --- | --- |
 | 0 | Done, and nothing to report. |
 | 1 | Findings: `check` found some in scope, `fix --stdin` left some, `write-check` found new ones, or `apply` refused because of them. |
-| 2 | Error: bad arguments, an invalid profile, or a read or write that failed. Nothing was written. |
+| 2 | Error: bad arguments, an invalid profile, or a read or write that failed. Nothing was written (see `apply` for the exceptions). |

@@ -307,7 +307,9 @@ pub fn apply(root: &Path, plan: &WriteSet) -> Result<()> {
 /// Check a whole plan against the disk without writing: renamed sources
 /// exist and targets are free, created files are free, and every edited
 /// note still holds the text the plan was made from (an edit planned at a
-/// renamed path is checked at the path it has now).
+/// renamed path is checked at the path it has now). A change at a path an
+/// earlier change creates or frees is left to the in-order checks of
+/// [`apply`].
 pub fn validate(root: &Path, plan: &WriteSet) -> Result<()> {
     let renames: Vec<(&str, &str)> = plan
         .changes
@@ -337,12 +339,28 @@ pub fn validate(root: &Path, plan: &WriteSet) -> Result<()> {
         }
         Ok(fs::symlink_metadata(inside(root, rel)?).is_ok())
     };
+    // Paths that an earlier change in the plan creates or frees, and paths
+    // that an earlier rename fills. A later change at such a path cannot
+    // be checked against the disk as it is now; the transaction checks it
+    // in order instead.
+    let mut changed: Vec<&str> = Vec::new();
+    let mut filled: Vec<&str> = Vec::new();
+    let under = |list: &[&str], path: &str| {
+        list.iter()
+            .any(|p| path == *p || path.starts_with(&format!("{p}/")))
+    };
     for change in &plan.changes {
         match change {
-            Change::Create { path, .. } if exists(path)? => {
-                return Err(format!("{path} already exists; nothing written").into());
+            Change::Create { path, .. } => {
+                if !under(&changed, path) && exists(path)? {
+                    return Err(format!("{path} already exists; nothing written").into());
+                }
+                changed.push(path);
             }
             Change::Replace { path, before, .. } => {
+                if under(&changed, path) {
+                    continue;
+                }
                 let now = before_renames(path);
                 let text = fs::read_to_string(inside(root, &now)?)
                     .map_err(|e| format!("{now}: {e}; nothing written"))?;
@@ -351,15 +369,18 @@ pub fn validate(root: &Path, plan: &WriteSet) -> Result<()> {
                 }
             }
             Change::Rename { from, to } => {
-                if !exists(from)? {
+                let earlier = under(&changed, from) || under(&filled, from);
+                if !earlier && !exists(from)? {
                     return Err(format!("{from} no longer exists; nothing written").into());
                 }
                 let case_only = from.to_lowercase() == to.to_lowercase();
-                if exists(to)? && !case_only {
+                if !case_only && !under(&changed, to) && exists(to)? {
                     return Err(format!("{to} already exists; nothing written").into());
                 }
+                changed.push(from);
+                filled.push(to);
             }
-            _ => {}
+            Change::DeleteEmptyFolder { path } => changed.push(path),
         }
     }
     Ok(())

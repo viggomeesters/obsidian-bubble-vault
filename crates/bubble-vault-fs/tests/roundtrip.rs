@@ -171,3 +171,41 @@ fn a_failing_step_undoes_the_earlier_ones() {
     );
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn later_changes_see_the_earlier_ones() {
+    let v = vault("ordered");
+    fs::write(v.join("a.md"), "a\n").unwrap();
+    let plan = WriteSet {
+        changes: vec![
+            Change::Rename {
+                from: "a.md".into(),
+                to: "b.md".into(),
+            },
+            Change::Create {
+                path: "a.md".into(),
+                content: "new\n".into(),
+            },
+            Change::Create {
+                path: "x.md".into(),
+                content: "x\n".into(),
+            },
+            Change::Replace {
+                path: "x.md".into(),
+                before: "x\n".into(),
+                after: "y\n".into(),
+            },
+            Change::Rename {
+                from: "x.md".into(),
+                to: "y.md".into(),
+            },
+        ],
+    };
+    bubble_vault_fs::validate(&v, &plan).unwrap();
+    bubble_vault_fs::apply(&v, &plan).unwrap();
+    assert_eq!(fs::read_to_string(v.join("a.md")).unwrap(), "new\n");
+    assert_eq!(fs::read_to_string(v.join("b.md")).unwrap(), "a\n");
+    assert_eq!(fs::read_to_string(v.join("y.md")).unwrap(), "y\n");
+    assert!(!v.join("x.md").exists());
+    fs::remove_dir_all(&v).unwrap();
+}
