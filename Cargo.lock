@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "bubble-vault-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "toml",
@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "bubble-vault-wasm"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bubble-vault-core",
  "serde_json",
@@ -28,7 +28,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
 name = "bvault"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bubble-vault-core",
  "serde_json",
