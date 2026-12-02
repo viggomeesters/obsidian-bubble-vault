@@ -12,3 +12,4 @@ publish = false
 bubble-vault-core = { path = "../bubble-vault-core" }
 bubble-vault-fs = { path = "../bubble-vault-fs" }
 serde_json = "1"
+unicode-normalization = "0.1"
