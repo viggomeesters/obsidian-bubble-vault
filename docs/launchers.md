@@ -55,7 +55,7 @@ The title is the first non-blank line, at most 100 characters. A taken name gets
 bvault capture bookmark "https://example.com/guide?lang=en" --vault ~/Notes
 ```
 
-prints `inbox/20261202-example-com-guide/20261202-example-com-guide.md`: an event note with `url: "https://example.com/guide?lang=en"` in its frontmatter and the URL as its first bubble (source `Quick Bookmark`). `--title` names the note instead of the host and path, and `--into <folder>` puts it in a dossier or other folder of the vault. Capturing a URL that a note in that folder already has prints that note and writes nothing; with `--json` the result says `"existing": true`. No page is fetched.
+prints `inbox/20261202-example-com-guide/20261202-example-com-guide.md`: an event note with `url: "https://example.com/guide?lang=en"` in its frontmatter and the URL as its first bubble (source `Quick Bookmark`). `--title` names the note instead of the host and path, and `--into <folder>` puts it in a dossier or other folder of the vault. Capturing a URL that a note in that folder already has prints that note and writes nothing; with `--json` the result says `"existing": true`. Only that folder is searched, not the rest of the vault. Only `http://` and `https://` URLs are taken, and user info such as `user:password@` is dropped before the URL is stored. No page is fetched.
 
 ## Raycast
 
