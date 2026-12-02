@@ -101,6 +101,7 @@ pub fn snapshot_with(
         entries,
         notes,
         today,
+        time: None,
         base: vault
             .canonicalize()
             .ok()

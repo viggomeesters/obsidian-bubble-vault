@@ -56,6 +56,7 @@ export const RULES: Record<string, [string, string]> = {
 	"event-frontmatter": ["Event frontmatter", "Events have type, created and event_date (filled in from the name)."],
 	"event-source": ["Event source", "Events say where they came from in source."],
 	"internal-link-in-locations": ["Internal links in locations", "The locations block holds Finder, GitHub and website links only."],
+	"loose-activity-text": ["Loose text in Activity", "Text in the Activity section outside a bubble; the fix wraps it into bubbles."],
 };
 
 export class BubbleVaultSettingTab extends PluginSettingTab {

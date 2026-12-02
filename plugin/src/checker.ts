@@ -79,7 +79,8 @@ async function snapshot(app: App, scope: Scope): Promise<Snapshot> {
 	const adapter = app.vault.adapter;
 	const base =
 		adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined;
-	return { entries, notes, today: stamp(new Date()).slice(0, 10), base };
+	const now = stamp(new Date());
+	return { entries, notes, today: now.slice(0, 10), now, base };
 }
 
 /** Run the rules and keep the findings in scope. */

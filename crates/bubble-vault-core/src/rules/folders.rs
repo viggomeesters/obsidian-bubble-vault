@@ -396,6 +396,7 @@ mod tests {
                 .collect(),
             notes: BTreeMap::new(),
             today: test_day(),
+            time: None,
             base: None,
         }
     }

@@ -383,6 +383,10 @@ pub fn check(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
             entries,
             notes,
             today,
+            time: input["now"]
+                .as_str()
+                .and_then(|t| DateTime::parse(t).ok())
+                .map(|at| at.time),
             base: input["base"].as_str().map(str::to_string),
         },
     )

@@ -9,7 +9,7 @@ pub mod notes;
 
 use std::collections::BTreeMap;
 
-use crate::date::Date;
+use crate::date::{Date, Time};
 use crate::profile::{Profile, RuleMode};
 use crate::writeset::WriteSet;
 
@@ -34,6 +34,8 @@ pub struct Snapshot {
     pub entries: Vec<Entry>,
     pub notes: BTreeMap<String, String>,
     pub today: Date,
+    /// The local time, to stamp bubbles a fix writes; `None` when unknown.
+    pub time: Option<Time>,
     /// The vault's folder on disk, for Finder links; `None` when unknown.
     pub base: Option<String>,
 }

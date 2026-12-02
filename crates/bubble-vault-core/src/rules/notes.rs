@@ -4,6 +4,8 @@
 //! - `bubble-malformed`: callouts glued to the quote above them (Obsidian
 //!   merges them), bubbles without a footer or before the first day header,
 //!   and day headers out of order.
+//! - `loose-activity-text`: text in the Activity section outside a bubble;
+//!   the fix wraps it into bubbles, as Note to Bubbles does.
 //! - `link-style`: wikilinks with an alias, or with a folder path where the
 //!   name alone is unique.
 
@@ -11,14 +13,16 @@ use std::collections::BTreeMap;
 
 use super::layout::{LOCATIONS, NoteKind, note_kind};
 use super::{EntryKind, Finding, Snapshot, callout_lines, finding, is_skipped};
-use crate::date::Date;
+use crate::date::{Date, DateTime, Time};
 use crate::links::{Fences, LinkIndex, rewrite_links};
 use crate::profile::{Profile, RuleMode};
+use crate::to_bubbles::{Request, note_to_bubbles};
 use crate::writeset::{Change, WriteSet};
 
 pub const ACTIVITY: &str = "activity-not-last";
 pub const BUBBLE: &str = "bubble-malformed";
 pub const LINKS: &str = "link-style";
+pub const LOOSE: &str = "loose-activity-text";
 
 pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     let index = LinkIndex::new(
@@ -37,7 +41,11 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         {
             continue;
         }
-        activity(profile, path, text, &mut out);
+        let at = snapshot.time.map(|time| DateTime {
+            date: snapshot.today,
+            time,
+        });
+        activity(profile, path, text, at, &mut out);
         links(profile, path, text, &index, &mut out);
     }
     out
@@ -79,7 +87,13 @@ fn is_footer(line: &str) -> bool {
         .is_some_and(|inner| inner.split(" · ").count() == 3)
 }
 
-fn activity(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
+fn activity(
+    profile: &Profile,
+    path: &str,
+    text: &str,
+    at: Option<DateTime>,
+    out: &mut Vec<Finding>,
+) {
     let heading = format!("## {}", profile.activity.heading);
     let lines = prose_lines(text);
     let Some(start) = lines.iter().position(|(_, l)| l.trim_end() == heading) else {
@@ -103,6 +117,7 @@ fn activity(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
         ));
     }
     let section = &rest[..end];
+    loose(profile, path, text, section, at, out);
 
     let day_prefix = format!("> [!{}|", profile.activity.day_callout);
     let message_prefix = format!("> [!{}|", profile.activity.message_callout);
@@ -198,6 +213,74 @@ fn activity(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
     }
 }
 
+/// Text in the Activity section outside a bubble. Detection and fix share
+/// Note to Bubbles, so only what it would move counts.
+fn loose(
+    profile: &Profile,
+    path: &str,
+    text: &str,
+    section: &[(usize, &str)],
+    at: Option<DateTime>,
+    out: &mut Vec<Finding>,
+) {
+    let Some(first) = section.iter().find(|(_, l)| {
+        let t = l.trim_start();
+        !t.is_empty()
+            && !t.starts_with('>')
+            && !t.starts_with('|')
+            && !t.starts_with("<!--")
+            && !t.starts_with("![[")
+            && !t.starts_with("%%")
+            && !t.starts_with('#')
+    }) else {
+        return;
+    };
+    let from = first.0 - 1;
+    let to = section.last().map_or(from, |(n, _)| n - 1);
+    let request = |at| Request {
+        at,
+        author: &profile.author,
+        source: "Note to Bubbles",
+        lines: Some((from, to)),
+    };
+    // The clock only stamps the bubbles; without it the finding has no fix.
+    let probe = DateTime {
+        date: Date {
+            year: 2000,
+            month: 1,
+            day: 1,
+        },
+        time: Time { hour: 0, minute: 0 },
+    };
+    let Ok(moved) = note_to_bubbles(profile, text, &request(at.unwrap_or(probe))) else {
+        return;
+    };
+    let fix = at.map(|_| {
+        WriteSet::single(Change::Replace {
+            path: path.to_string(),
+            before: text.to_string(),
+            after: moved.note.clone(),
+        })
+    });
+    let count = moved.count;
+    out.extend(finding(
+        profile,
+        LOOSE,
+        path,
+        Some(first.0),
+        format!(
+            "{count} {} in {} outside a bubble.",
+            if count == 1 {
+                "paragraph"
+            } else {
+                "paragraphs"
+            },
+            profile.activity.heading
+        ),
+        fix,
+    ));
+}
+
 fn links(profile: &Profile, path: &str, text: &str, index: &LinkIndex<'_>, out: &mut Vec<Finding>) {
     // The fixed buttons keep their labels: the shortcuts on every folder
     // note and the tiles on a navigation page. Links in the locations block
@@ -278,6 +361,10 @@ mod tests {
                 .map(|(p, t)| (p.to_string(), t.to_string()))
                 .collect(),
             today: test_day(),
+            time: Some(Time {
+                hour: 9,
+                minute: 30,
+            }),
             base: None,
         }
     }
@@ -389,5 +476,33 @@ mod tests {
     fn system_and_ignored_notes_are_skipped() {
         let note = "[[a|b]]";
         assert!(run(&[("system/t.md", note), ("archive/o.md", note)], &[]).is_empty());
+    }
+
+    #[test]
+    fn loose_activity_text_becomes_a_bubble() {
+        let note = format!("# N\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\nTyped here.\n");
+        let found = run(&[("n.md", &note)], &[]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].rule, LOOSE);
+        assert_eq!(found[0].line, Some(12));
+        let Change::Replace { after, .. } = &found[0].fix.as_ref().unwrap().changes[0] else {
+            panic!()
+        };
+        assert!(!after.contains("\nTyped here.\n\n"), "{after}");
+        assert!(
+            after.contains("> Typed here.\n>\n> *09:30 · Me · Note to Bubbles*"),
+            "{after}"
+        );
+    }
+
+    #[test]
+    fn loose_activity_text_without_clock_has_no_fix() {
+        let note = "# N\n\n## Activity\n\nTyped here.\n";
+        let mut s = snap(&[("n.md", note)], &[]);
+        s.time = None;
+        let found = check(&Profile::default(), &s);
+        let loose: Vec<_> = found.iter().filter(|f| f.rule == LOOSE).collect();
+        assert_eq!(loose.len(), 1);
+        assert!(loose[0].fix.is_none());
     }
 }

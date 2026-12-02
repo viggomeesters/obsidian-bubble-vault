@@ -823,6 +823,8 @@ class ActionsView extends ItemView {
 					...checks,
 				];
 			}
+			// The loose-text row already covers the Activity section.
+			if (loose > 0) checks = checks.filter((f) => f.rule !== "loose-activity-text");
 		}
 		if (generation !== this.generation) return;
 

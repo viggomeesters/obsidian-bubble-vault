@@ -106,6 +106,7 @@ mod tests {
             entries: Vec::new(),
             notes: Default::default(),
             today: Date::parse("2026-12-02").unwrap(),
+            time: None,
             base: None,
         }
     }
