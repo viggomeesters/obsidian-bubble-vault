@@ -70,6 +70,7 @@ export interface Snapshot {
   base?: string;
 }
 
+export type AddTarget = "wiki" | "event" | "bubble";
 export type NoteKind = "navigation" | "wiki" | "event";
 
 export type SettingValue = string | boolean | string[];
@@ -88,6 +89,22 @@ export const core = {
   /** The kind of a folder note, or null for other notes. */
   noteKind(toml: string, path: string): NoteKind | null {
     return (init().noteKind(toml, path) || null) as NoteKind | null;
+  },
+  /** What Add makes for the note: "wiki", "event", "bubble", or null. */
+  addTarget(toml: string, path: string): AddTarget | null {
+    return (init().addTarget(toml, path) || null) as AddTarget | null;
+  },
+  planAdd(
+    toml: string,
+    path: string,
+    text: string,
+    at: string,
+    id: string,
+    taken: string[],
+  ): { bubble: true } | { path: string; content: string } {
+    return JSON.parse(init().planAdd(toml, path, text, at, id, taken)) as
+      | { bubble: true }
+      | { path: string; content: string };
   },
   loadProfile(toml: string): ProfileInfo {
     return JSON.parse(init().loadProfile(toml)) as ProfileInfo;

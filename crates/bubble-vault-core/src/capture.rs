@@ -197,7 +197,7 @@ fn task_status(profile: &Profile) -> Result<(&str, &str), CaptureError> {
 }
 
 /// Cut a slug to `SLUG_MAX`, at a hyphen when there is one.
-fn shorten(slug: &str) -> String {
+pub(crate) fn shorten(slug: &str) -> String {
     if slug.len() <= SLUG_MAX {
         return slug.to_string();
     }

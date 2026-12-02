@@ -5,6 +5,7 @@
 //! or the Obsidian plugin.
 
 pub mod activity;
+pub mod add;
 pub mod capture;
 pub mod date;
 pub mod event;
