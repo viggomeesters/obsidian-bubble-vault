@@ -13,6 +13,7 @@ pub mod date;
 pub mod event;
 pub mod frontmatter;
 pub mod links;
+pub mod markdown_links;
 pub mod move_note;
 pub mod profile;
 pub mod prompt;

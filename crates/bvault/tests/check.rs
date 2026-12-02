@@ -245,3 +245,40 @@ fn engine_ranges_are_enforced() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("needs engine"));
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn package_and_move_update_markdown_links() {
+    let v = vault("mdlinks");
+    write(
+        &v,
+        "dossiers/house/house.md",
+        "# House\n\n[p](plan.md) [w](https://e.org/plan.md)\n",
+    );
+    write(
+        &v,
+        "dossiers/house/plan.md",
+        "# Plan\n\n![m](<map one.png>) [h](house.md#Top)\n",
+    );
+    write(&v, "dossiers/house/map one.png", "png");
+    let out = bvault(
+        &v,
+        &["package", "dossiers/house/plan.md", "--allow-findings"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let plan = fs::read_to_string(v.join("dossiers/house/plan/plan.md")).unwrap();
+    assert_eq!(
+        plan,
+        "# Plan\n\n![m](<../map one.png>) [h](../house.md#Top)\n"
+    );
+    let house = fs::read_to_string(v.join("dossiers/house/house.md")).unwrap();
+    assert_eq!(
+        house,
+        "# House\n\n[p](plan/plan.md) [w](https://e.org/plan.md)\n"
+    );
+
+    // A broken Markdown link shows in check under link-style.
+    write(&v, "dossiers/house/house.md", "# House\n\n[p](gone.md)\n");
+    let check = stdout(&bvault(&v, &["check"]));
+    assert!(check.contains("Markdown link points to nothing"), "{check}");
+    fs::remove_dir_all(&v).unwrap();
+}

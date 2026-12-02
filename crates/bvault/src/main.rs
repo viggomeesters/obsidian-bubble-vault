@@ -87,7 +87,8 @@ and writes like package; a --to that is no such wiki is refused, unless
 --plain moves the package into that folder as it is.
 move <folder> <target> moves a whole folder into <target> when that is a
 folder, else renames it to <target>; its folder note is renamed along.
-package turns a loose note into <slug>/<slug>.md. Both update every link in the notes,
+package turns a loose note into <slug>/<slug>.md. Both update every link in the notes
+(wikilinks and relative Markdown links, angle brackets kept),
 .base and .canvas files (paths and inFolder filters too) and write like apply:
 one transaction, refused on new findings. Links in ignored folders are only
 listed, unless --include-ignored is given; .obsidian is never touched.

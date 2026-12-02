@@ -8,7 +8,8 @@
 //!   and in an event also text above it (or in an event without one); the
 //!   fix wraps it into bubbles, as Note to Bubbles does.
 //! - `link-style`: wikilinks with an alias, or with a folder path where the
-//!   name alone is unique.
+//!   name alone is unique; and Markdown links (`[x](a.md)`) that point to
+//!   no file or folder.
 
 use std::collections::BTreeMap;
 
@@ -16,6 +17,7 @@ use super::layout::{LOCATIONS, NoteKind, note_kind};
 use super::{EntryKind, Finding, Snapshot, callout_lines, finding, is_skipped};
 use crate::date::{Date, DateTime, Time};
 use crate::links::{Fences, LinkIndex, rewrite_links};
+use crate::markdown_links::{PathIndex, markdown_links, resolve};
 use crate::profile::{Profile, RuleMode};
 use crate::to_bubbles::{Request, note_to_bubbles};
 use crate::writeset::{Change, WriteSet};
@@ -26,13 +28,16 @@ pub const LINKS: &str = "link-style";
 pub const LOOSE: &str = "loose-activity-text";
 
 pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
-    let index = LinkIndex::new(
+    let files = || {
         snapshot
             .entries
             .iter()
             .filter(|e| e.kind == EntryKind::File)
-            .map(|e| e.path.as_str()),
-    );
+            .map(|e| e.path.as_str())
+    };
+    let index = LinkIndex::new(files());
+    // Markdown links may name a folder too.
+    let paths = PathIndex::new(snapshot.entries.iter().map(|e| e.path.as_str()));
     let system = profile.folders.system.trim_matches('/');
     let mut out = Vec::new();
     for (path, text) in &snapshot.notes {
@@ -52,8 +57,54 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             event_loose(profile, path, text, at, &mut out);
         }
         links(profile, path, text, &index, &mut out);
+        broken_markdown_links(profile, path, text, &paths, &index, &mut out);
     }
     out
+}
+
+/// Markdown links to a file or folder that is not there. A path into a
+/// hidden folder is not listed, so it is never reported.
+fn broken_markdown_links(
+    profile: &Profile,
+    path: &str,
+    text: &str,
+    paths: &PathIndex<'_>,
+    index: &LinkIndex<'_>,
+    out: &mut Vec<Finding>,
+) {
+    let broken: Vec<String> = markdown_links(text)
+        .iter()
+        .filter_map(|link| {
+            let (target, _) = link.target()?;
+            let hidden = target
+                .split('/')
+                .any(|p| p.starts_with('.') && p != "." && p != "..");
+            (!hidden && resolve(paths, index, path, &target).is_none())
+                .then(|| format!("line {}: {}", link.line, link.dest))
+        })
+        .collect();
+    if broken.is_empty() {
+        return;
+    }
+    // One finding per note, without a line, so its id differs from the
+    // style finding's.
+    out.extend(finding(
+        profile,
+        LINKS,
+        path,
+        None,
+        format!(
+            "{} Markdown {} to nothing: {}.",
+            broken.len(),
+            if broken.len() == 1 {
+                "link points"
+            } else {
+                "links point"
+            },
+            broken.join(", ")
+        ),
+        None,
+    ));
 }
 
 /// Lines outside front matter and code fences, as (line number, text).
@@ -521,6 +572,59 @@ mod tests {
             after,
             "[[garden]] [[plan]] [[x/dup]] [[gone/plan2]] ![[img/p.png|200]] | [[garden]] |\n[[ok]]\n"
         );
+    }
+
+    #[test]
+    fn broken_markdown_links_are_reported() {
+        let note = "[ok](a/garden.md) [dir](a) ![i](<img/p q.png>) [web](https://e.org/x)\n[gone](a/nope.md) ![x](<gone pic.png>) [h](.hidden/x.png) `[c](code.md)`\n";
+        let files = ["a/garden.md", "img/p q.png"];
+        let mut s = snap(&[("n.md", note)], &files);
+        s.entries.push(Entry {
+            path: "a".into(),
+            kind: EntryKind::Folder,
+        });
+        let found = check(&Profile::default(), &s);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!((found[0].rule, found[0].line), (LINKS, None));
+        assert_eq!(
+            found[0].message,
+            "2 Markdown links point to nothing: line 2: a/nope.md, line 2: gone pic.png."
+        );
+        assert!(found[0].fix.is_none());
+        let mut off = Profile::default();
+        off.rules.insert(LINKS.into(), RuleMode::Off);
+        assert!(check(&off, &s).is_empty());
+    }
+
+    #[test]
+    fn angle_bracket_link_before_activity_hides_nothing() {
+        // `<a b.png>` inside a link is a destination, not an HTML tag: the
+        // Activity section after it and the heading after that are still
+        // read.
+        let note = format!(
+            "# N\n\nSee ![map](<a b.png>) and [x](<sub/a b.md>).\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n## Later\n"
+        );
+        let files = ["a b.png", "sub/a b.md"];
+        let found = run(&[("n.md", &note)], &files);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!((found[0].rule, found[0].line), (ACTIVITY, Some(14)));
+        let links = markdown_links(&note);
+        assert_eq!(links.len(), 2);
+        assert!(links.iter().all(|l| l.angle && l.line == 3));
+        // Moving the note keeps the brackets, so no bare `<a …>` appears.
+        let n = BTreeMap::from([("n.md".to_string(), note.clone())]);
+        let moves = BTreeMap::from([("n.md".to_string(), "d/n.md".to_string())]);
+        let mut all: Vec<&str> = files.to_vec();
+        all.push("n.md");
+        let changes = crate::links::rename_updates(&all, &n, &moves);
+        let Change::Replace { after, .. } = &changes[0] else {
+            panic!()
+        };
+        assert!(
+            after.contains("![map](<../a b.png>) and [x](<../sub/a b.md>)"),
+            "{after}"
+        );
+        assert!(after.ends_with("\n\n## Later\n"), "{after}");
     }
 
     #[test]

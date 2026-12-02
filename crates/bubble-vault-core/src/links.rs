@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::markdown_links::{self, PathIndex, Style};
 use crate::rules::{EntryKind, Snapshot};
 use crate::writeset::{Change, WriteSet};
 
@@ -92,24 +93,7 @@ fn scan_line<'a>(line: &'a str, base: usize, number: usize, out: &mut Vec<Link<'
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'`' {
-            // Skip an inline code span: a run of n backticks up to the next
-            // run of exactly n.
-            let run = bytes[i..].iter().take_while(|b| **b == b'`').count();
-            let mut j = i + run;
-            let mut closed = None;
-            while j < bytes.len() {
-                if bytes[j] == b'`' {
-                    let r = bytes[j..].iter().take_while(|b| **b == b'`').count();
-                    if r == run {
-                        closed = Some(j + r);
-                        break;
-                    }
-                    j += r;
-                } else {
-                    j += 1;
-                }
-            }
-            i = closed.unwrap_or(i + run);
+            i = code_span_end(bytes, i);
             continue;
         }
         if bytes[i] == b'[' && bytes.get(i + 1) == Some(&b'[') {
@@ -149,6 +133,26 @@ fn scan_line<'a>(line: &'a str, base: usize, number: usize, out: &mut Vec<Link<'
         }
         i += 1;
     }
+}
+
+/// Where scanning goes on after the backtick run at `i`: past the inline
+/// code span it opens (a run of n backticks up to the next run of exactly
+/// n), or past the run when nothing closes it.
+pub(crate) fn code_span_end(bytes: &[u8], i: usize) -> usize {
+    let run = bytes[i..].iter().take_while(|b| **b == b'`').count();
+    let mut j = i + run;
+    while j < bytes.len() {
+        if bytes[j] == b'`' {
+            let r = bytes[j..].iter().take_while(|b| **b == b'`').count();
+            if r == run {
+                return j + r;
+            }
+            j += r;
+        } else {
+            j += 1;
+        }
+    }
+    i + run
 }
 
 fn fence_marker(line: &str) -> Option<(u8, usize)> {
@@ -256,8 +260,10 @@ pub fn link_to(files: &[&str], dest: &str) -> String {
 /// ones; a folder rename moves every file below it). Returns `Replace`
 /// changes at each note's path after the moves.
 ///
-/// A link is updated when it resolved to a file that moved, or to a file
-/// that stays but is now ambiguous. The new link
+/// A wikilink is updated when it resolved to a file that moved, or to a file
+/// that stays but is now ambiguous. Markdown links (`[x](a/b.md)`,
+/// `[x](<a b.png>)`) are updated too, keeping their form: relative to the
+/// note, from the vault root or by name, angle brackets or `%20`. The new link
 /// keeps the old form where it can: as many path parts, `.md` or not; it
 /// falls back to the full path when the short form would be ambiguous. Links
 /// that never resolved are left alone. `files` lists every file in the vault
@@ -271,9 +277,10 @@ pub fn rename_updates(
     let after_moves: Vec<String> = files.iter().map(|f| moved(f)).collect();
     let old = LinkIndex::new(files.iter().copied());
     let new = LinkIndex::new(after_moves.iter().map(String::as_str));
+    let paths = PathIndex::new(files.iter().copied());
     let mut out = Vec::new();
     for (path, text) in notes {
-        let after = rewrite_moved_links(text, &old, &new, &moved);
+        let after = rewrite_moved_links(text, path, &old, &new, &paths, &moved);
         if &after != text {
             out.push(Change::Replace {
                 path: moved(path),
@@ -285,15 +292,19 @@ pub fn rename_updates(
     out
 }
 
-/// `text` with every wikilink to a moved file written anew (see
-/// [`rename_updates`]).
+/// `text`, the file at `path` before the moves, with every wikilink to a
+/// moved file written anew (see [`rename_updates`]). In a note, Markdown
+/// links are written anew too: those to a moved file, and relative ones in
+/// a note that moves itself.
 fn rewrite_moved_links(
     text: &str,
+    path: &str,
     old: &LinkIndex<'_>,
     new: &LinkIndex<'_>,
+    paths: &PathIndex<'_>,
     moved: &dyn Fn(&str) -> String,
 ) -> String {
-    rewrite_links(text, |link| {
+    let text = rewrite_links(text, |link| {
         let source = old.resolve(link.target)?;
         let dest = moved(source);
         // A link to a file that stays put only changes when it no
@@ -303,6 +314,27 @@ fn rewrite_moved_links(
             return None;
         }
         Some(link.render(&new_target(new, link.target, &dest), link.alias))
+    });
+    if !path.to_lowercase().ends_with(".md") {
+        return text;
+    }
+    let source_after = moved(path);
+    markdown_links::rewrite_destinations(&text, |link| {
+        let (target, fragment) = link.target()?;
+        let (file, style) = markdown_links::resolve(paths, old, path, &target)?;
+        let dest = moved(file);
+        if dest == file {
+            let stays = match style {
+                Style::Short => new.resolve(&target) == Some(file),
+                Style::Relative => source_after == path,
+                Style::Root { .. } => true,
+            };
+            if stays {
+                return None;
+            }
+        }
+        let rendered = markdown_links::render_path(new, style, &target, &source_after, &dest);
+        (rendered != target).then(|| markdown_links::render_dest(link, &rendered, fragment))
     })
 }
 
@@ -414,7 +446,7 @@ pub struct ScopeUpdates {
 /// `Replace` changes to add after the plan (the snapshot's notes are
 /// [`plan_link_updates`]'s job).
 ///
-/// - Notes: wikilinks, as in [`rename_updates`].
+/// - Notes: wikilinks and Markdown links, as in [`rename_updates`].
 /// - `.base`: wikilinks, and quoted strings that name a moved file or
 ///   folder, such as `file.inFolder("a/b")`, `file.path == "a/b/c.md"` or
 ///   `"a/b/" + file.name`.
@@ -435,6 +467,7 @@ pub fn plan_scope_updates(
     let after_moves: Vec<String> = files.iter().map(|f| moved(f)).collect();
     let old = LinkIndex::new(files.iter().copied());
     let new = LinkIndex::new(after_moves.iter().map(String::as_str));
+    let paths = PathIndex::new(files.iter().copied());
     let known: BTreeMap<&str, EntryKind> = snapshot
         .entries
         .iter()
@@ -483,7 +516,7 @@ pub fn plan_scope_updates(
         scope.others.iter().map(|(p, t)| (p, t, false)).collect();
     texts.extend(scope.ignored.iter().map(|(p, t)| (p, t, true)));
     for (path, text, ignored) in texts {
-        let links = rewrite_moved_links(text, &old, &new, &moved);
+        let links = rewrite_moved_links(text, path, &old, &new, &paths, &moved);
         let after = if path.ends_with(".base") {
             rewrite_quoted(&links, &['"', '\''], &path_string)
         } else if path.ends_with(".canvas") {
@@ -543,7 +576,7 @@ fn rewrite_quoted(
 }
 
 /// The shortest form of `dest` that keeps the shape of `old_target`.
-fn new_target(index: &LinkIndex<'_>, old_target: &str, dest: &str) -> String {
+pub(crate) fn new_target(index: &LinkIndex<'_>, old_target: &str, dest: &str) -> String {
     let base = if old_target.to_lowercase().ends_with(".md") {
         dest
     } else {
@@ -699,6 +732,71 @@ mod tests {
                 "![[g/img.png]] [[g/sub/a]] [[a]] ![[img.png]]".into()
             )]
         );
+    }
+
+    #[test]
+    fn markdown_links_follow_moves_in_their_form() {
+        let n = notes(&[
+            (
+                "d/plan.md",
+                "[img](map.png) ![s](<sub/a b.png>) [web](https://e.org/x.md) [top](/top.md) [h](#H)\n",
+            ),
+            (
+                "other.md",
+                "[p](d/plan.md#Goal) [p2](<d/plan.md>) [p3](plan.md) [s](d/sub/a%20b.png) `[c](d/plan.md)`\n",
+            ),
+        ]);
+        let files = [
+            "d/plan.md",
+            "d/map.png",
+            "d/sub/a b.png",
+            "top.md",
+            "other.md",
+        ];
+        // Package the note: it moves into its own folder, the files stay.
+        let changes = rename_updates(&files, &n, &moves(&[("d/plan.md", "d/plan/plan.md")]));
+        assert_eq!(
+            afters(&changes),
+            [
+                (
+                    "d/plan/plan.md".into(),
+                    "[img](../map.png) ![s](<../sub/a b.png>) [web](https://e.org/x.md) [top](/top.md) [h](#H)\n".into()
+                ),
+                (
+                    "other.md".into(),
+                    "[p](d/plan/plan.md#Goal) [p2](<d/plan/plan.md>) [p3](plan.md) [s](d/sub/a%20b.png) `[c](d/plan.md)`\n".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn markdown_links_get_encoded_when_a_space_appears() {
+        let n = notes(&[("n.md", "[a](x/a.md) [b](<x/a.md>)\n")]);
+        let changes = rename_updates(
+            &["x/a.md", "n.md"],
+            &n,
+            &moves(&[("x/a.md", "new place/a.md")]),
+        );
+        assert_eq!(
+            afters(&changes),
+            [(
+                "n.md".into(),
+                "[a](new%20place/a.md) [b](<new place/a.md>)\n".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn markdown_links_in_a_folder_that_moves_whole_stay() {
+        let n = notes(&[("f/n.md", "[a](sub/a.md) [b](../b.md)\n")]);
+        let files = ["f/n.md", "f/sub/a.md", "b.md"];
+        let changes = rename_updates(
+            &files,
+            &n,
+            &moves(&[("f/n.md", "g/n.md"), ("f/sub/a.md", "g/sub/a.md")]),
+        );
+        assert!(changes.is_empty(), "{changes:?}");
     }
 
     fn scope_snapshot(paths: &[&str]) -> Snapshot {
