@@ -113,3 +113,31 @@ pub(crate) fn join(folder: &str, name: &str) -> String {
         format!("{folder}/{name}")
     }
 }
+
+/// The type and metadata of a callout header line (`> [!type|meta]`, also
+/// folded or titled), both lowercase; the metadata is `""` when absent.
+pub(crate) fn callout_head(line: &str) -> Option<(String, String)> {
+    let inner = line.strip_prefix('>')?.trim_start().strip_prefix("[!")?;
+    let (head, _) = inner.split_once(']')?;
+    let head = head.trim().to_ascii_lowercase();
+    Some(match head.split_once('|') {
+        Some((kind, meta)) => (kind.trim().to_string(), meta.trim().to_string()),
+        None => (head, String::new()),
+    })
+}
+
+/// For every line of `text` (split on `\n`), the head of the callout it
+/// belongs to: the header line and the `>` lines after it.
+pub(crate) fn callout_lines(text: &str) -> Vec<Option<(String, String)>> {
+    let mut current: Option<(String, String)> = None;
+    text.split('\n')
+        .map(|line| {
+            if let Some(head) = callout_head(line) {
+                current = Some(head);
+            } else if !line.starts_with('>') {
+                current = None;
+            }
+            current.clone()
+        })
+        .collect()
+}

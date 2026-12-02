@@ -55,6 +55,7 @@ export const RULES: Record<string, [string, string]> = {
 	"wiki-blocks": ["Wiki blocks", "Blocks from layout.wiki_blocks in every wiki."],
 	"event-frontmatter": ["Event frontmatter", "Events have type, created and event_date (filled in from the name)."],
 	"event-source": ["Event source", "Events say where they came from in source."],
+	"internal-link-in-locations": ["Internal links in locations", "The locations block holds Finder, GitHub and website links only."],
 };
 
 export class BubbleVaultSettingTab extends PluginSettingTab {

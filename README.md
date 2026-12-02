@@ -129,6 +129,7 @@ The settings tab writes into the same file and keeps your comments and other key
 | `link-style` | aliased or path-qualified wikilinks (navigation buttons keep their labels) | rewrite |
 | `shortcuts` | a folder note without the Back and Finder buttons, or with a wrong Back button | rewrite the button callout |
 | `wiki-blocks` | a wiki without the blocks in `layout.wiki_blocks` | insert them after the buttons |
+| `internal-link-in-locations` | a wikilink inside a `[!navigation|locations]` block | move it into the note as a bare link under Relations |
 
 Each rule can be set to `off`, `report` or `fix` in the profile.
 

@@ -9,10 +9,11 @@
 
 use std::collections::BTreeMap;
 
-use super::{EntryKind, Finding, Snapshot, finding, is_skipped};
+use super::layout::{LOCATIONS, NoteKind, note_kind};
+use super::{EntryKind, Finding, Snapshot, callout_lines, finding, is_skipped};
 use crate::date::Date;
 use crate::links::{Fences, LinkIndex, rewrite_links};
-use crate::profile::Profile;
+use crate::profile::{Profile, RuleMode};
 use crate::writeset::{Change, WriteSet};
 
 pub const ACTIVITY: &str = "activity-not-last";
@@ -198,23 +199,26 @@ fn activity(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
 }
 
 fn links(profile: &Profile, path: &str, text: &str, index: &LinkIndex<'_>, out: &mut Vec<Finding>) {
-    // Navigation callouts keep their aliases: they are button labels.
-    let mut in_nav = false;
-    let nav_lines: Vec<bool> = text
-        .split('\n')
-        .map(|line| {
-            if line.starts_with("> [!navigation") {
-                in_nav = true;
-            } else if !line.starts_with('>') {
-                in_nav = false;
+    // The fixed buttons keep their labels: the shortcuts on every folder
+    // note and the tiles on a navigation page. Links in the locations block
+    // belong to `internal-link-in-locations`, unless that rule is off.
+    let navigation = note_kind(profile, path) == Some(NoteKind::Navigation);
+    let locations_rule = profile.rule_mode(LOCATIONS) != RuleMode::Off;
+    let kept: Vec<bool> = callout_lines(text)
+        .into_iter()
+        .map(|head| match head {
+            Some((kind, meta)) if kind == "navigation" => {
+                meta == "shortcuts"
+                    || (navigation && meta.is_empty())
+                    || (locations_rule && meta == "locations")
             }
-            in_nav
+            _ => false,
         })
         .collect();
     let mut first: Option<usize> = None;
     let mut count = 0;
     let after = rewrite_links(text, |link| {
-        if link.embed || nav_lines.get(link.line - 1) == Some(&true) {
+        if link.embed || kept.get(link.line - 1) == Some(&true) {
             return None;
         }
         let mut target = link.target;
