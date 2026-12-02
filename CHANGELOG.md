@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-02
+
 ### Added
 
 - `bvault find "<question>" [--scope <folder>] [--limit <n>] [--json]`: the notes whose words answer a question, best first, each with its path, line, heading and a quote as source (`bubble-vault.find.v1`). Local word search with common words of the profile's `locale` dropped and simple word forms and compounds joined (`gerepareerd` finds `reparatie`); no network, no embeddings, no index. An empty result is `no_evidence`, which does not mean the fact is absent. Questions about passwords, tokens or keys are refused, and a line that looks like a secret is never quoted. Core: `find::find`, `find::terms`.
@@ -126,7 +128,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.0.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.1.0...HEAD
+[2.1.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.0.0...2.1.0
 [2.0.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.1.0...2.0.0
 [1.1.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.0.0...1.1.0
 [1.0.0]: https://github.com/viggomeesters/obsidian-bubble-vault/releases/tag/1.0.0
