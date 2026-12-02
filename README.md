@@ -172,7 +172,7 @@ Then enable **Bubble Vault** under Settings → Community plugins. The sidebar o
 | Action | What it does |
 | --- | --- |
 | **Add bubble** | Appends a bubble to the Activity of the open note, with a day header when the day is new. |
-| **Note to bubbles** | Moves the loose paragraphs below the title, or the selected ones, into bubbles. A list stays one bubble. Headings, callouts, code, tables, comments and embeds stay where they are. |
+| **Note to bubbles** | Moves the loose paragraphs below the title and those typed inside the Activity section, or the selected ones, into bubbles. A list stays one bubble. Headings, callouts, code, tables, comments and embeds stay where they are. |
 | **Quick note / Quick task** | Creates a new event package in the inbox and opens it. |
 | **Task status** | Changes the status of a task and logs it as a bubble, with an optional reason. |
 | **Plan / Today / Deadline** | Sets or clears the plan date (`work_date`) or deadline (`due`) of a task. |
