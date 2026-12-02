@@ -2,6 +2,42 @@
 
 `bvault` is meant to be called by other tools, for example an agent that writes notes. This page describes what such a tool can rely on. Every JSON object that `bvault` prints has a versioned `schema`; a new field may be added within a version, but a field is never renamed or removed without a new schema version.
 
+## `bvault check`
+
+```bash
+bvault check --vault ~/Notes --json
+bvault check --vault ~/Notes --folder dossiers/house --json
+bvault check --vault ~/Notes --paths inbox dossiers/house/house.md --json
+```
+
+`--paths` takes one or more vault-relative paths (until the next flag), `--folder` one folder. Only findings whose path is one of them, or lies inside one, are reported and counted; a path that does not exist is an error. Without them the whole vault is checked.
+
+```json
+{
+  "schema": "bubble-vault.check.v1",
+  "checked": 4,
+  "errors": 1,
+  "warnings": 1,
+  "findings": [
+    {
+      "id": "stray-file-in-area-root:inbox/loose.md",
+      "severity": "warning",
+      "rule": "stray-file-in-area-root",
+      "path": "inbox/loose.md",
+      "line": null,
+      "message": "File sits directly in inbox/; give it its own package or folder.",
+      "auto": false,
+      "fix": [{ "op": "rename", "from": "inbox/loose.md", "to": "inbox/20261202-loose/20261202-loose.md" }],
+      "target": "inbox/20261202-loose/20261202-loose.md"
+    }
+  ]
+}
+```
+
+`checked` is the number of files and folders in scope. A finding's `id` is what `bvault fix <id>` takes. Its `severity` is `error` when the profile sets the rule to `fix`, and `warning` when it is set to `report`. `fix` is the write set that resolves it (`null` when it has to be resolved by hand); `auto` tells whether `fix --all` applies it. `target` is the path the fix writes, when it differs from `path`. [`fixtures/check.json`](fixtures/check.json) is the full output for a small vault; a test keeps it identical to what `bvault` prints.
+
+Up to version 1.1.0, `check --json` printed a bare list of findings.
+
 ## Write sets
 
 A write set is a list of planned changes, the same model the plugin and `bvault fix` use:
@@ -56,7 +92,7 @@ Applies the write set to the vault in memory, runs every rule, and prints only t
 }
 ```
 
-A finding's `severity` is `error` when the profile sets its rule to `fix`, and `warning` when it is set to `report`. `fix` is the write set that resolves it (empty when there is none), and `target` is the path that fix writes, when it differs from `path`.
+The findings have the same shape as in `check`.
 
 ### `bvault apply`
 
@@ -78,9 +114,26 @@ Runs the same check, then applies the write set as one transaction: every new co
 
 `changes` summarises each change without its content.
 
+## Other commands
+
+With `--json` these print one object as well:
+
+| Command | `schema` | Fields |
+| --- | --- | --- |
+| `fix <id>`, `fix --all` | `bubble-vault.fix.v1` | `dry_run`, `fixed` (`id`, `changes`), `skipped` (`id`, `error`) |
+| `bubble`, `capture`, `task …` with `--note`, `move` with `--note` | `bubble-vault.result.v1` | `applied`, `dry_run`, `path` (the note), `changes` (full write set) |
+| `event path` | `bubble-vault.path.v1` | `path` |
+| `profile check` | `bubble-vault.profile.v1` | `ok`, `source`, `version`, `locale` |
+| `version` | `bubble-vault.version.v1` | `version` |
+
+`changes` in `fix` and `apply` list each change without its content (`op` and its paths). `task` and `move` without `--note`, and `open`, hand the action to Obsidian and print no JSON.
+
+When a command fails with `--json`, it prints `{"schema": "bubble-vault.error.v1", "error": "…"}` on stdout; the message is also on stderr.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Done, and nothing new to report. |
-| 1 | Findings: `write-check` found new ones, or `apply` refused because of them. |
+| 0 | Done, and nothing to report. |
+| 1 | Findings: `check` found some in scope, `write-check` found new ones, or `apply` refused because of them. |
+| 2 | Error: bad arguments, an invalid profile, or a read or write that failed. Nothing was written. |

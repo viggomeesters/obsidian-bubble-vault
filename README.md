@@ -146,7 +146,7 @@ cargo build --release
 echo "Renew passport" | ./target/release/bvault capture task --vault ~/Notes --stdin
 ```
 
-`check` lists every finding with its id; `[auto]` marks the fixes that `fix --all` applies, `[fix]` the ones you apply one at a time with `bvault fix <id>`. A rename that changes links in other notes needs `--with-links`.
+`check` lists every finding with its id and exits with 1 when there are any (0 when clean, 2 on an error); `--paths <path>…` or `--folder <dir>` limit it to part of the vault, and `--json` prints a versioned JSON report for scripts; `[auto]` marks the fixes that `fix --all` applies, `[fix]` the ones you apply one at a time with `bvault fix <id>`. A rename that changes links in other notes needs `--with-links`.
 
 `capture` makes a new event package in the inbox, with the first line as title and the full text as the first bubble, and prints the new note's path. It never overwrites: a taken name gets `-2`, `-3` and so on. Ready-made launcher scripts for Raycast, Alfred, Shortcuts and plain shells are in [`docs/launchers.md`](docs/launchers.md).
 

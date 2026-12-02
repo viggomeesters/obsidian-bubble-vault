@@ -10,34 +10,83 @@ use bubble_vault_core::rules::{EntryKind, Finding, Snapshot, check_all};
 use bubble_vault_core::{Change, Profile, WriteSet};
 use serde_json::{Value, json};
 
+use crate::report::{CHECK_SCHEMA, FIX_SCHEMA, change_summary, counts, finding_json};
+
 pub(crate) use bubble_vault_fs::{apply, describe};
 
-use crate::{Flags, load, now};
+use crate::{Exit, Flags, load, now};
 
 /// `fix --all` stops after this many fixes, as a guard against a rule that
 /// keeps planning new work.
 const MAX_FIXES: usize = 1000;
 
-pub(crate) fn check(flags: &Flags) -> Result<(), String> {
+pub(crate) fn check(flags: &Flags) -> Result<Exit, String> {
     let (vault, profile, _) = load(flags)?;
+    let scope = scope(&vault, flags)?;
+    let in_scope = |path: &str| {
+        scope.is_empty()
+            || scope.iter().any(|s| {
+                path == s
+                    || path
+                        .strip_prefix(s.as_str())
+                        .is_some_and(|r| r.starts_with('/'))
+            })
+    };
     let snapshot = snapshot(&vault, &profile, today(flags)?)?;
-    let findings = check_all(&profile, &snapshot);
+    let findings: Vec<Finding> = check_all(&profile, &snapshot)
+        .into_iter()
+        .filter(|f| in_scope(&f.path))
+        .collect();
     if flags.has("json") {
-        let list: Vec<Value> = findings.iter().map(finding_json).collect();
-        println!("{}", Value::Array(list));
-        return Ok(());
+        let checked = snapshot
+            .entries
+            .iter()
+            .filter(|e| in_scope(&e.path))
+            .count();
+        let (errors, warnings) = counts(&profile, &findings);
+        let out = json!({
+            "schema": CHECK_SCHEMA,
+            "checked": checked,
+            "errors": errors,
+            "warnings": warnings,
+            "findings": findings.iter().map(|f| finding_json(&profile, f)).collect::<Vec<_>>(),
+        });
+        println!("{out}");
+    } else {
+        for f in &findings {
+            let marker = match (&f.fix, f.auto) {
+                (Some(_), true) => " [auto]",
+                (Some(_), false) => " [fix]",
+                (None, _) => "",
+            };
+            println!("{}  {}{marker}", f.id(), f.message);
+        }
+        let auto = findings.iter().filter(|f| f.auto).count();
+        println!("{} finding(s), {auto} fixed by `fix --all`", findings.len());
     }
-    for f in &findings {
-        let marker = match (&f.fix, f.auto) {
-            (Some(_), true) => " [auto]",
-            (Some(_), false) => " [fix]",
-            (None, _) => "",
-        };
-        println!("{}  {}{marker}", f.id(), f.message);
-    }
-    let auto = findings.iter().filter(|f| f.auto).count();
-    println!("{} finding(s), {auto} fixed by `fix --all`", findings.len());
-    Ok(())
+    Ok(if findings.is_empty() {
+        Exit::Clean
+    } else {
+        Exit::Findings
+    })
+}
+
+/// The vault-relative paths given with `--paths` or `--folder`; empty for
+/// the whole vault. Each one must exist.
+fn scope(vault: &Path, flags: &Flags) -> Result<Vec<String>, String> {
+    let mut given = flags.all("paths");
+    given.extend(flags.all("folder"));
+    given
+        .into_iter()
+        .map(|raw| {
+            let path = raw.trim_start_matches("./").trim_end_matches('/');
+            bubble_vault_fs::check_relative(path)?;
+            if std::fs::symlink_metadata(vault.join(path)).is_err() {
+                return Err(format!("not in the vault: {raw}"));
+            }
+            Ok(path.to_string())
+        })
+        .collect()
 }
 
 pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
@@ -46,12 +95,48 @@ pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
     let today = today(flags)?;
     let dry = flags.has("dry-run");
     let with_links = flags.has("with-links");
+    let mut log = FixLog {
+        json: flags.has("json"),
+        dry,
+        fixed: Vec::new(),
+        skipped: Vec::new(),
+    };
+    let done = fix_with(
+        &root,
+        &profile,
+        today,
+        id,
+        flags.has("all"),
+        with_links,
+        &mut log,
+    );
+    if log.json && done.is_ok() {
+        let out = json!({
+            "schema": FIX_SCHEMA,
+            "dry_run": dry,
+            "fixed": log.fixed,
+            "skipped": log.skipped,
+        });
+        println!("{out}");
+    }
+    done
+}
 
-    match (id, flags.has("all")) {
+fn fix_with(
+    root: &Path,
+    profile: &Profile,
+    today: Date,
+    id: Option<&str>,
+    all: bool,
+    with_links: bool,
+    log: &mut FixLog,
+) -> Result<(), String> {
+    let dry = log.dry;
+    match (id, all) {
         (Some(_), true) | (None, false) => Err("give one finding id or --all".into()),
         (Some(id), false) => {
-            let snapshot = snapshot(&root, &profile, today)?;
-            let found = check_all(&profile, &snapshot)
+            let snapshot = snapshot(root, profile, today)?;
+            let found = check_all(profile, &snapshot)
                 .into_iter()
                 .find(|f| f.id() == id)
                 .ok_or_else(|| format!("no finding {id}; run `bvault check` for current ids"))?;
@@ -60,20 +145,20 @@ pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
                 .as_ref()
                 .ok_or_else(|| format!("{id} has no fix; resolve it by hand"))?;
             let plan = with_link_updates(&snapshot, fix, with_links)?;
-            report(&found, &plan, dry);
             if !dry {
-                apply(&root, &plan)?;
+                apply(root, &plan)?;
             }
+            log.fixed(&found, &plan);
             Ok(())
         }
         (None, true) => {
             if dry {
-                let snapshot = snapshot(&root, &profile, today)?;
-                for found in check_all(&profile, &snapshot).iter().filter(|f| f.auto) {
+                let snapshot = snapshot(root, profile, today)?;
+                for found in check_all(profile, &snapshot).iter().filter(|f| f.auto) {
                     if let Some(fix) = &found.fix {
                         match with_link_updates(&snapshot, fix, with_links) {
-                            Ok(plan) => report(found, &plan, true),
-                            Err(e) => println!("skip {}: {e}", found.id()),
+                            Ok(plan) => log.fixed(found, &plan),
+                            Err(e) => log.skipped(found, &e),
                         }
                     }
                 }
@@ -83,8 +168,8 @@ pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
             let (mut done, mut skipped) = (0, 0);
             while done + skipped < MAX_FIXES {
                 // Every fix changes the tree, so plan the next one afresh.
-                let snapshot = snapshot(&root, &profile, today)?;
-                let Some(found) = check_all(&profile, &snapshot)
+                let snapshot = snapshot(root, profile, today)?;
+                let Some(found) = check_all(profile, &snapshot)
                     .into_iter()
                     .find(|f| f.auto && !tried.contains(&f.id()))
                 else {
@@ -93,19 +178,21 @@ pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
                 tried.insert(found.id());
                 let Some(fix) = &found.fix else { continue };
                 let result = with_link_updates(&snapshot, fix, with_links)
-                    .and_then(|plan| apply(&root, &plan).map(|()| plan).map_err(String::from));
+                    .and_then(|plan| apply(root, &plan).map(|()| plan).map_err(String::from));
                 match result {
                     Ok(plan) => {
-                        report(&found, &plan, false);
+                        log.fixed(&found, &plan);
                         done += 1;
                     }
                     Err(e) => {
-                        println!("skip {}: {e}", found.id());
+                        log.skipped(&found, &e);
                         skipped += 1;
                     }
                 }
             }
-            println!("{done} fixed, {skipped} skipped");
+            if !log.json {
+                println!("{done} fixed, {skipped} skipped");
+            }
             Ok(())
         }
     }
@@ -190,36 +277,35 @@ pub(crate) fn with_link_updates(
     Ok(WriteSet { changes })
 }
 
-fn report(found: &Finding, plan: &WriteSet, dry: bool) {
-    println!("{} {}", if dry { "would fix" } else { "fixed" }, found.id());
-    for change in &plan.changes {
-        println!("  {}", describe(change));
-    }
+/// What `fix` did, printed as it goes or collected for `--json`.
+struct FixLog {
+    json: bool,
+    dry: bool,
+    fixed: Vec<Value>,
+    skipped: Vec<Value>,
 }
 
-fn finding_json(f: &Finding) -> Value {
-    json!({
-        "id": f.id(),
-        "rule": f.rule,
-        "path": f.path,
-        "line": f.line,
-        "message": f.message,
-        "auto": f.auto,
-        "fix": f.fix.as_ref().map(|w| w.changes.iter().map(change_json).collect::<Vec<_>>()),
-    })
-}
-
-fn change_json(change: &Change) -> Value {
-    match change {
-        Change::Create { path, content } => {
-            json!({"op": "create", "path": path, "content": content})
+impl FixLog {
+    fn fixed(&mut self, found: &Finding, plan: &WriteSet) {
+        if self.json {
+            self.fixed.push(json!({
+                "id": found.id(),
+                "changes": plan.changes.iter().map(change_summary).collect::<Vec<_>>(),
+            }));
+            return;
         }
-        Change::Replace {
-            path,
-            before,
-            after,
-        } => json!({"op": "replace", "path": path, "before": before, "after": after}),
-        Change::Rename { from, to } => json!({"op": "rename", "from": from, "to": to}),
-        Change::DeleteEmptyFolder { path } => json!({"op": "delete-empty-folder", "path": path}),
+        let verb = if self.dry { "would fix" } else { "fixed" };
+        println!("{verb} {}", found.id());
+        for change in &plan.changes {
+            println!("  {}", describe(change));
+        }
+    }
+
+    fn skipped(&mut self, found: &Finding, error: &str) {
+        if self.json {
+            self.skipped.push(json!({"id": found.id(), "error": error}));
+        } else {
+            println!("skip {}: {error}", found.id());
+        }
     }
 }

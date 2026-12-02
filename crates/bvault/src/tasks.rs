@@ -13,7 +13,7 @@ use bubble_vault_core::task::{self, DateField, FromNote};
 use crate::checker::{apply, describe, snapshot, today, with_link_updates};
 use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 
-use crate::{Flags, handoff, load, now};
+use crate::{Flags, handoff, load, now, report};
 
 fn at(flags: &Flags) -> Result<DateTime, String> {
     match flags.get("at") {
@@ -36,23 +36,35 @@ fn edit(
     }
     let before = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let after = change(&before)?;
+    let unchanged = after == before;
+    let change = Change::Replace {
+        path: rel.to_string(),
+        before,
+        after,
+    };
+    let changes = if unchanged {
+        &[][..]
+    } else {
+        std::slice::from_ref(&change)
+    };
     if flags.has("dry-run") {
-        print!("{after}");
+        if !report::result(flags, false, Some(rel), changes)
+            && let Change::Replace { after, .. } = &change
+        {
+            print!("{after}");
+        }
         return Ok(());
     }
-    if after == before {
-        println!("{rel} unchanged");
+    if unchanged {
+        if !report::result(flags, false, Some(rel), changes) {
+            println!("{rel} unchanged");
+        }
         return Ok(());
     }
-    apply_replace(
-        &path,
-        &Change::Replace {
-            path: rel.to_string(),
-            before,
-            after,
-        },
-    )?;
-    println!("{done} {rel}");
+    apply_replace(&path, &change)?;
+    if !report::result(flags, true, Some(rel), changes) {
+        println!("{done} {rel}");
+    }
     Ok(())
 }
 
@@ -166,6 +178,9 @@ pub(crate) fn from_note(flags: &Flags) -> Result<(), String> {
         return Err("internal: Task from Note planned an unexpected change".into());
     };
     if flags.has("dry-run") {
+        if report::result(flags, false, Some(path), &plan.changes) {
+            return Ok(());
+        }
         println!("{path}");
         print!("{content}");
         if let Change::Replace { after, .. } = replace {
@@ -188,7 +203,9 @@ pub(crate) fn from_note(flags: &Flags) -> Result<(), String> {
     }
     apply_replace(&source_file, replace)
         .map_err(|e| format!("created {path}, but could not add the bubble to {rel}: {e}"))?;
-    println!("{path}");
+    if !report::result(flags, true, Some(path), &plan.changes) {
+        println!("{path}");
+    }
     Ok(())
 }
 
@@ -207,6 +224,9 @@ pub(crate) fn move_note(flags: &Flags) -> Result<(), String> {
     let dry = flags.has("dry-run");
     if !dry {
         apply(&root, &plan)?;
+    }
+    if report::result(flags, !dry, Some(rel), &plan.changes) {
+        return Ok(());
     }
     for change in &plan.changes {
         println!("{} {}", if dry { "would" } else { "did" }, describe(change));

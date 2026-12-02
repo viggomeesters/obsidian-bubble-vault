@@ -1,0 +1,40 @@
+{
+  "checked": 4,
+  "errors": 1,
+  "findings": [
+    {
+      "auto": true,
+      "fix": [
+        {
+          "op": "delete-empty-folder",
+          "path": "dossiers"
+        }
+      ],
+      "id": "empty-folder:dossiers",
+      "line": null,
+      "message": "Folder holds no notes or attachments.",
+      "path": "dossiers",
+      "rule": "empty-folder",
+      "severity": "error"
+    },
+    {
+      "auto": false,
+      "fix": [
+        {
+          "from": "inbox/loose.md",
+          "op": "rename",
+          "to": "inbox/20261202-loose/20261202-loose.md"
+        }
+      ],
+      "id": "stray-file-in-area-root:inbox/loose.md",
+      "line": null,
+      "message": "File sits directly in inbox/; give it its own package or folder.",
+      "path": "inbox/loose.md",
+      "rule": "stray-file-in-area-root",
+      "severity": "warning",
+      "target": "inbox/20261202-loose/20261202-loose.md"
+    }
+  ],
+  "schema": "bubble-vault.check.v1",
+  "warnings": 1
+}

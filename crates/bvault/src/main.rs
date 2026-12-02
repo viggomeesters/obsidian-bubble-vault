@@ -32,14 +32,14 @@ const USAGE: &str = "\
 bvault — Bubble Vault command line
 
 USAGE:
-  bvault version
-  bvault profile check --vault <dir>
-  bvault check --vault <dir> [--json] [--today <YYYY-MM-DD>]
-  bvault fix <id> --vault <dir> [--with-links] [--dry-run] [--today <YYYY-MM-DD>]
-  bvault fix --all --vault <dir> [--with-links] [--dry-run] [--today <YYYY-MM-DD>]
+  bvault version [--json]
+  bvault profile check --vault <dir> [--json]
+  bvault check --vault <dir> [--paths <path>... | --folder <dir>] [--json] [--today <YYYY-MM-DD>]
+  bvault fix <id> --vault <dir> [--with-links] [--dry-run] [--json] [--today <YYYY-MM-DD>]
+  bvault fix --all --vault <dir> [--with-links] [--dry-run] [--json] [--today <YYYY-MM-DD>]
   bvault write-check --vault <dir> [--json] [--today <YYYY-MM-DD>]   (write set JSON on stdin)
   bvault apply --vault <dir> [--dry-run] [--allow-findings] [--json] [--today <YYYY-MM-DD>]
-  bvault event path --date <YYYY-MM-DD> --title <text> [--parent <folder>]
+  bvault event path --date <YYYY-MM-DD> --title <text> [--parent <folder>] [--json]
   bvault bubble --vault <dir> --note <path> --text <text>
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--source <label>] [--dry-run]
   bvault capture note|task --vault <dir> (--text <text> | --stdin)
@@ -70,6 +70,11 @@ rewrites those links.
 write-check reads a bubble-vault.write-set.v1 document from stdin and lists
 the findings the write set would add; apply writes it as one transaction
 (all or nothing) and refuses new findings unless --allow-findings is given.
+--json prints one JSON object (see docs/cli-json.md) for check, fix,
+write-check, apply, version, profile check, event path, bubble, capture,
+task (with --note) and move.
+Exit codes: 0 done and clean, 1 findings (check, write-check, apply),
+2 error (bad arguments, profile, or a read or write that failed).
 Use --text=<value> for text that starts with --.";
 
 fn main() -> ExitCode {
@@ -79,7 +84,11 @@ fn main() -> ExitCode {
         Ok(Exit::Findings) => ExitCode::from(1),
         Err(message) => {
             eprintln!("bvault: {message}");
-            ExitCode::FAILURE
+            if args.iter().any(|a| a == "--json") {
+                let out = serde_json::json!({"schema": report::ERROR_SCHEMA, "error": message});
+                println!("{out}");
+            }
+            ExitCode::from(2)
         }
     }
 }
@@ -94,22 +103,41 @@ fn run(args: &[String]) -> Result<Exit, String> {
     match words.as_slice() {
         ["write-check"] => return writes::write_check(&flags),
         ["apply"] => return writes::apply(&flags),
+        ["check"] => return checker::check(&flags),
         _ => {}
     }
     let done = match words.as_slice() {
         ["version"] => {
-            println!("bvault {}", env!("CARGO_PKG_VERSION"));
+            if flags.has("json") {
+                let out = serde_json::json!({
+                    "schema": "bubble-vault.version.v1",
+                    "version": env!("CARGO_PKG_VERSION"),
+                });
+                println!("{out}");
+            } else {
+                println!("bvault {}", env!("CARGO_PKG_VERSION"));
+            }
             Ok(())
         }
         ["profile", "check"] => {
             let (_, profile, source) = load(&flags)?;
-            println!(
-                "profile ok ({source}), version {}, locale {:?}",
-                profile.version, profile.locale
-            );
+            if flags.has("json") {
+                let out = serde_json::json!({
+                    "schema": "bubble-vault.profile.v1",
+                    "ok": true,
+                    "source": source,
+                    "version": profile.version,
+                    "locale": format!("{:?}", profile.locale).to_lowercase(),
+                });
+                println!("{out}");
+            } else {
+                println!(
+                    "profile ok ({source}), version {}, locale {:?}",
+                    profile.version, profile.locale
+                );
+            }
             Ok(())
         }
-        ["check"] => checker::check(&flags),
         ["fix", id] => checker::fix(&flags, Some(id)),
         ["fix"] => checker::fix(&flags, None),
         ["event", "path"] => {
@@ -120,7 +148,12 @@ fn run(args: &[String]) -> Result<Exit, String> {
                 flags.required("title")?,
             )
             .map_err(|e| e.to_string())?;
-            println!("{path}");
+            if flags.has("json") {
+                let out = serde_json::json!({"schema": "bubble-vault.path.v1", "path": path});
+                println!("{out}");
+            } else {
+                println!("{path}");
+            }
             Ok(())
         }
         ["bubble"] => bubble(&flags),
@@ -154,9 +187,12 @@ impl Flags {
         "clear",
     ];
 
+    /// Flags that take every value up to the next flag.
+    const LISTS: [&'static str; 1] = ["paths"];
+
     fn parse(args: &[String]) -> Result<Self, String> {
         let mut out = Vec::new();
-        let mut iter = args.iter();
+        let mut iter = args.iter().peekable();
         while let Some(arg) = iter.next() {
             let flag = arg
                 .strip_prefix("--")
@@ -165,6 +201,14 @@ impl Flags {
                 out.push((name.to_string(), Some(value.to_string())));
             } else if Self::SWITCHES.contains(&flag) {
                 out.push((flag.to_string(), None));
+            } else if Self::LISTS.contains(&flag) {
+                let before = out.len();
+                while let Some(value) = iter.next_if(|v| !v.starts_with("--")) {
+                    out.push((flag.to_string(), Some(value.clone())));
+                }
+                if out.len() == before {
+                    return Err(format!("--{flag} needs at least one value"));
+                }
             } else {
                 let value = iter
                     .next()
@@ -184,6 +228,15 @@ impl Flags {
             .rev()
             .find(|(n, _)| n == name)
             .and_then(|(_, v)| v.as_deref())
+    }
+
+    /// Every value given to a flag, in order.
+    pub(crate) fn all(&self, name: &str) -> Vec<&str> {
+        self.0
+            .iter()
+            .filter(|(n, _)| n == name)
+            .filter_map(|(_, v)| v.as_deref())
+            .collect()
     }
 
     pub(crate) fn has(&self, name: &str) -> bool {
@@ -244,13 +297,18 @@ fn bubble(flags: &Flags) -> Result<(), String> {
         after,
     };
     if flags.has("dry-run") {
+        if report::result(flags, false, Some(note_rel), std::slice::from_ref(&change)) {
+            return Ok(());
+        }
         if let Change::Replace { after, .. } = &change {
             print!("{after}");
         }
         return Ok(());
     }
     apply_replace(&note_path, &change)?;
-    println!("added bubble to {note_rel}");
+    if !report::result(flags, true, Some(note_rel), std::slice::from_ref(&change)) {
+        println!("added bubble to {note_rel}");
+    }
     Ok(())
 }
 
@@ -289,13 +347,17 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
             return Err("internal: expected a Create change".into());
         };
         if flags.has("dry-run") {
-            println!("{path}");
-            print!("{content}");
+            if !report::result(flags, false, Some(path), std::slice::from_ref(&change)) {
+                println!("{path}");
+                print!("{content}");
+            }
             return Ok(());
         }
         match apply_create(&root, path, content) {
             Ok(()) => {
-                println!("{path}");
+                if !report::result(flags, true, Some(path), std::slice::from_ref(&change)) {
+                    println!("{path}");
+                }
                 return Ok(());
             }
             Err(CreateError::Taken) => continue,

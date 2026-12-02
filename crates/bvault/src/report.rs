@@ -7,8 +7,14 @@ use bubble_vault_core::profile::RuleMode;
 use bubble_vault_core::rules::Finding;
 use serde_json::{Value, json};
 
+use crate::Flags;
+
+pub(crate) const CHECK_SCHEMA: &str = "bubble-vault.check.v1";
 pub(crate) const WRITE_CHECK_SCHEMA: &str = "bubble-vault.write-check.v1";
 pub(crate) const APPLY_SCHEMA: &str = "bubble-vault.apply.v1";
+pub(crate) const FIX_SCHEMA: &str = "bubble-vault.fix.v1";
+pub(crate) const RESULT_SCHEMA: &str = "bubble-vault.result.v1";
+pub(crate) const ERROR_SCHEMA: &str = "bubble-vault.error.v1";
 
 /// `error` for a rule the profile enforces (`fix` mode), `warning` for one
 /// it only reports.
@@ -65,4 +71,21 @@ pub(crate) fn change_summary(change: &Change) -> Value {
             json!({"op": op, "path": other.target()})
         }
     }
+}
+
+/// With `--json`, print what a writing command did (`applied`) or would do,
+/// and return true so the caller skips its text output.
+pub(crate) fn result(flags: &Flags, applied: bool, path: Option<&str>, changes: &[Change]) -> bool {
+    if !flags.has("json") {
+        return false;
+    }
+    let out = json!({
+        "schema": RESULT_SCHEMA,
+        "applied": applied,
+        "dry_run": flags.has("dry-run"),
+        "path": path,
+        "changes": changes.iter().map(change_json).collect::<Vec<_>>(),
+    });
+    println!("{out}");
+    true
 }
