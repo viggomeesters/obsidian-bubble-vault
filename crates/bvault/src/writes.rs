@@ -43,9 +43,25 @@ fn read_stdin() -> Result<String, String> {
     Ok(text)
 }
 
+/// Where `path` ends up after the renames in `plan`.
+fn renamed(plan: &WriteSet, path: &str) -> String {
+    let mut path = path.to_string();
+    for change in &plan.changes {
+        if let Change::Rename { from, to } = change {
+            if path == *from {
+                path = to.clone();
+            } else if let Some(rest) = path.strip_prefix(&format!("{from}/")) {
+                path = format!("{to}/{rest}");
+            }
+        }
+    }
+    path
+}
+
 /// The findings the write set would add. A finding counts as new when the
 /// vault holds more findings with its rule, path and message afterwards
-/// than before, so findings that only move to another line are not new.
+/// than before, so findings that only move to another line, or move along
+/// with a renamed file or folder, are not new.
 fn new_findings(
     root: &Path,
     profile: &Profile,
@@ -59,7 +75,7 @@ fn new_findings(
     let old = check_all(profile, &before);
     for f in &old {
         *baseline
-            .entry((f.rule, f.path.clone(), f.message.clone()))
+            .entry((f.rule, renamed(plan, &f.path), f.message.clone()))
             .or_default() += 1;
     }
     Ok(check_all(profile, &after)
@@ -117,12 +133,24 @@ pub(crate) fn apply(flags: &Flags) -> Result<Exit, String> {
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let plan = parse_write_set(&read_stdin()?)?;
-    let new = new_findings(&root, &profile, &plan, today(flags)?)?;
+    apply_plan(flags, &root, &profile, &plan)
+}
+
+/// Check `plan` like `write-check`, then apply it as one transaction unless
+/// it adds findings (without `--allow-findings`) or `--dry-run` is given.
+/// Prints the `bubble-vault.apply.v1` report.
+pub(crate) fn apply_plan(
+    flags: &Flags,
+    root: &Path,
+    profile: &Profile,
+    plan: &WriteSet,
+) -> Result<Exit, String> {
+    let new = new_findings(root, profile, plan, today(flags)?)?;
     let dry = flags.has("dry-run");
     let refused = !new.is_empty() && !flags.has("allow-findings");
     let applied = !dry && !refused;
     if applied {
-        bubble_vault_fs::apply(&root, &plan)?;
+        bubble_vault_fs::apply(root, plan)?;
     }
     if flags.has("json") {
         let out = json!({
@@ -130,7 +158,7 @@ pub(crate) fn apply(flags: &Flags) -> Result<Exit, String> {
             "applied": applied,
             "dry_run": dry,
             "changes": plan.changes.iter().map(change_summary).collect::<Vec<_>>(),
-            "findings": new.iter().map(|f| finding_json(&profile, f)).collect::<Vec<_>>(),
+            "findings": new.iter().map(|f| finding_json(profile, f)).collect::<Vec<_>>(),
         });
         println!("{out}");
     } else {

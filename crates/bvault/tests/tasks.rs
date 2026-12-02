@@ -213,3 +213,94 @@ fn without_note_the_plugin_gets_a_link() {
     assert!(out.contains("do=task.deadline&clear=1"), "{out}");
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn move_folder_renames_it_and_updates_links() {
+    let v = vault(
+        "move-folder",
+        &[
+            ("dossiers/house/house.md", "---\nid: 01H\n---\n# House\n"),
+            (
+                "dossiers/house/20261201-call/20261201-call.md",
+                "[[house]]\n",
+            ),
+            ("dossiers/garden/garden.md", "[[dossiers/house/house]]\n"),
+            ("inbox/inbox.md", "# Inbox\n"),
+        ],
+    );
+    let dry = ok(&bvault(
+        &v,
+        &[
+            "move",
+            "dossiers/house",
+            "dossiers/home",
+            "--dry-run",
+            "--json",
+        ],
+    ));
+    let json: serde_json::Value = serde_json::from_str(&dry).unwrap();
+    assert_eq!(json["schema"], "bubble-vault.apply.v1");
+    assert_eq!(json["applied"], false);
+    // Findings that move along with the folder are not new.
+    assert_eq!(json["findings"], serde_json::json!([]), "{json}");
+    assert!(v.join("dossiers/house/house.md").exists());
+
+    ok(&bvault(&v, &["move", "dossiers/house", "dossiers/home"]));
+    assert_eq!(
+        read(&v, "dossiers/home/home.md"),
+        "---\nid: 01H\n---\n# House\n"
+    );
+    assert_eq!(
+        read(&v, "dossiers/garden/garden.md"),
+        "[[dossiers/home/home]]\n"
+    );
+    assert_eq!(
+        read(&v, "dossiers/home/20261201-call/20261201-call.md"),
+        "[[home]]\n"
+    );
+
+    // Into an existing folder, like mv; a profile folder cannot move.
+    ok(&bvault(&v, &["move", "dossiers/home", "dossiers/garden"]));
+    assert!(v.join("dossiers/garden/home/home.md").exists());
+    let out = bvault(&v, &["move", "inbox", "x"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn package_turns_a_loose_note_into_a_folder() {
+    let v = vault(
+        "package",
+        &[
+            ("dossiers/house/house.md", "[[Roof Repair]]\n"),
+            ("dossiers/house/Roof Repair.md", "---\nid: 7\n---\nroof\n"),
+        ],
+    );
+    // As a folder note it now needs navigation buttons: a new finding, so
+    // it is refused like `apply` unless findings are allowed.
+    let refused = bvault(&v, &["package", "dossiers/house/Roof Repair.md"]);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(v.join("dossiers/house/Roof Repair.md").exists());
+    let out = ok(&bvault(
+        &v,
+        &[
+            "package",
+            "dossiers/house/Roof Repair.md",
+            "--allow-findings",
+            "--json",
+        ],
+    ));
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(json["applied"], true);
+    assert_eq!(
+        read(&v, "dossiers/house/roof-repair/roof-repair.md"),
+        "---\nid: 7\n---\nroof\n"
+    );
+    assert_eq!(read(&v, "dossiers/house/house.md"), "[[roof-repair]]\n");
+    let again = bvault(
+        &v,
+        &["package", "dossiers/house/roof-repair/roof-repair.md"],
+    );
+    assert_eq!(again.status.code(), Some(2), "{again:?}");
+    fs::remove_dir_all(&v).unwrap();
+}

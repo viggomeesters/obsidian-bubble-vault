@@ -12,6 +12,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `bvault fix --stdin --path <note>`: clean a note's text from stdin with every fix that only changes that note, and print it (or `bubble-vault.note-fix.v1` JSON); nothing is written.
 - Profile key `engine` (for example `">=1.1, <2"`): the engine versions a vault expects. Another version refuses the profile (exit 2) instead of checking with different rules. `bvault version --require <range>` does the same check for scripts.
 - `scripts/release-bvault.sh`: builds the `bvault` binary for macOS arm64 as `dist/bvault-<version>-<target>` with a `.sha256` file to pin; `bvault version --json` now also prints the `commit`, `profile_version` and `schemas`. See `RELEASING.md`.
+- `bvault move <folder> <target>`: move or rename a whole folder, with its folder note, and rewrite every link to it in the vault's notes (ignored folders, `.base`, `.canvas` and `.obsidian` settings are not updated); `bvault package <note>` turns a loose note into `<slug>/<slug>.md` the same way. Both run through the `apply` check and transaction (`--dry-run`, `--json`, `--allow-findings`). The planning lives in the core (`move_note::plan_folder_move`, `plan_package`, `links::plan_link_updates`) for the plugin to reuse.
+- `bvault adopt plan|apply <plan>|recover`: rename an existing vault's folders to the profile's folders (`00-inbox` → `inbox`, `10 Dossiers` → `dossiers`) with links in the vault's notes rewritten; nested profile folders (`contacts/people`) adopt in one plan. `plan` prints the renames, link updates and conflicts as `bubble-vault.adopt-plan.v1` JSON and writes nothing; `apply` refuses when the vault changed since the plan and writes the renames together with `.bubble-vault/adopt-recovery.json` in one transaction; `recover` undoes it with that file. Planning lives in the core (`adopt::plan`, `fingerprint`, `inverse`).
 - `--json` for `fix`, `version`, `profile check`, `event path`, `bubble`, `capture`, `task` and `move`; with `--json` an error is printed as JSON too.
 - Rule `internal-link-in-locations`: a wikilink in a `[!navigation|locations]` block is reported; the fix moves it into the note as a bare link under the relations heading. With this rule off, `link-style` checks the links in that block.
 - Rule `loose-activity-text`: text in the Activity section outside a bubble is reported; the fix wraps it into bubbles stamped with the current time, as Note to Bubbles does.
@@ -21,6 +23,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `bvault write-check` and `apply`: a finding that moves along with a renamed file or folder no longer counts as new.
 - `bvault` exit codes: 0 clean, 1 findings (`check` now exits with 1 when it finds something), 2 error (was 1).
 - `bvault check --json` prints a versioned object (`bubble-vault.check.v1`) with `checked`, `errors`, `warnings` and `findings` (now with `severity` and `target`) instead of a bare list. See `docs/cli-json.md`.
 - Input dialogs: Enter saves and Shift+Enter starts a new line (Cmd/Ctrl+Enter still saves; Enter during IME composition does not). Enter confirms "Fix all".

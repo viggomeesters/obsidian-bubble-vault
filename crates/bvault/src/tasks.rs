@@ -6,14 +6,14 @@ use std::fs;
 
 use bubble_vault_core::Change;
 use bubble_vault_core::date::{Date, DateTime};
-use bubble_vault_core::move_note::plan_move;
+use bubble_vault_core::move_note::{plan_folder_move, plan_move, plan_package};
 use bubble_vault_core::rules::EntryKind;
 use bubble_vault_core::task::{self, DateField, FromNote};
 
 use crate::checker::{apply, describe, snapshot, today, with_link_updates};
 use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 
-use crate::{Flags, handoff, load, now, report};
+use crate::{Exit, Flags, handoff, load, now, report, writes};
 
 fn at(flags: &Flags) -> Result<DateTime, String> {
     match flags.get("at") {
@@ -232,4 +232,28 @@ pub(crate) fn move_note(flags: &Flags) -> Result<(), String> {
         println!("{} {}", if dry { "would" } else { "did" }, describe(change));
     }
     Ok(())
+}
+
+/// `bvault move <folder> <target>`: move or rename a whole folder and
+/// update every link, through the same check and transaction as `apply`.
+pub(crate) fn move_folder(flags: &Flags, from: &str, to: &str) -> Result<Exit, String> {
+    if flags.has("note") || flags.has("to") {
+        return Err("move <folder> <target> takes no --note or --to".into());
+    }
+    let (vault, profile, _) = load(flags)?;
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    let snap = snapshot(&root, &profile, today(flags)?)?;
+    let plan = plan_folder_move(&profile, &snap, from, to).map_err(|e| e.to_string())?;
+    writes::apply_plan(flags, &root, &profile, &plan)
+}
+
+/// `bvault package <note>`: turn a loose note into `<slug>/<slug>.md` and
+/// update every link, through the same check and transaction as `apply`.
+pub(crate) fn package(flags: &Flags, note: &str) -> Result<Exit, String> {
+    let (vault, profile, _) = load(flags)?;
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    inside(&root, note)?;
+    let snap = snapshot(&root, &profile, today(flags)?)?;
+    let plan = plan_package(&profile, &snap, note).map_err(|e| e.to_string())?;
+    writes::apply_plan(flags, &root, &profile, &plan)
 }

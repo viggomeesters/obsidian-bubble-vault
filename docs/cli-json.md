@@ -67,7 +67,7 @@ Paths are relative to the vault and use `/`. Unknown fields and unknown `op` val
 bvault write-check --vault ~/Notes --json < plan.json
 ```
 
-Applies the write set to the vault in memory, runs every rule, and prints only the findings the write set would add. A finding that already exists, or only moves to another line, is not new. Nothing is written.
+Applies the write set to the vault in memory, runs every rule, and prints only the findings the write set would add. A finding that already exists, only moves to another line, or moves along with a file or folder the write set renames, is not new. Nothing is written.
 
 ```json
 {
@@ -116,6 +116,47 @@ Two cases fall outside "nothing written". If a file appears in a folder that the
 
 `changes` summarises each change without its content.
 
+## `bvault move <folder> <target>` and `bvault package <note>`
+
+```bash
+bvault move dossiers/house dossiers/home --vault ~/Notes --dry-run --json
+bvault package inbox/idea.md --vault ~/Notes --json
+```
+
+Both plan a write set (the renames plus the link updates they need) and then behave exactly like `bvault apply` on it: same check, same transaction, same `bubble-vault.apply.v1` output, same `--dry-run` and `--allow-findings`. `move` moves the folder into `<target>` when that is an existing folder, and otherwise renames it to `<target>`; when the folder's name changes, its folder note `<name>/<name>.md` is renamed along. `package` renames `<note>` to `<slug>/<slug>.md` in the same folder (with `naming.case = "any"` the name is kept as it is). Links are rewritten in every note the snapshot reads, so not in ignored folders (`folders.ignore`, such as `archive`) and not in `.base`, `.canvas` or `.obsidian` settings; check those by hand. A profile folder, a folder holding a hidden folder, or a note that already has its own folder is refused (exit 2).
+
+## `bvault adopt plan|apply|recover`
+
+```bash
+bvault adopt plan --vault ~/Notes > plan.json
+bvault adopt apply plan.json --vault ~/Notes --dry-run --json
+bvault adopt recover --vault ~/Notes --json
+```
+
+`adopt plan` compares the vault's folders with the profile's folders and always prints one object; it writes nothing:
+
+```json
+{
+  "schema": "bubble-vault.adopt-plan.v1",
+  "fingerprint": "5f0c…",
+  "renames": [
+    {"from": "00-inbox", "to": "inbox"},
+    {"from": "inbox/00-inbox.md", "to": "inbox/inbox.md"}
+  ],
+  "links": ["HOME.md"],
+  "conflicts": [
+    {"path": "20-daily", "target": "daily", "reason": "daily exists too; merge them by hand"}
+  ],
+  "write_set": {"schema": "bubble-vault.write-set.v1", "changes": ["…the renames, then the link updates…"]}
+}
+```
+
+A folder matches a profile folder, or a folder a profile folder sits in (`contacts` for `contacts/people`), when it has the same parent after that parent's own rename and the same name apart from a leading number of one to three digits (`00-`, `10 `, `01. `; a year such as `2024-` is part of the name) and letter case. Folder notes are found in any letter case. It is renamed when it is the only match and the profile folder does not exist yet; its folder note is renamed along. Every other match is listed under `conflicts` and left as it is, as is a folder that holds a hidden folder. `links` lists the notes whose links are rewritten (ignored folders, `.base`, `.canvas` and `.obsidian` settings are not updated); `write_set` holds every change (renames first, then the link updates). `fingerprint` identifies the vault's paths and note texts; hidden files and folders do not count.
+
+`adopt apply <plan>` refuses (exit 2, nothing written) when the vault's fingerprint differs from the plan's, when the plan no longer matches the profile, or when `.bubble-vault/adopt-recovery.json` is left from an earlier adopt. Otherwise it behaves like `bvault apply` on the plan's write set plus the creation of `.bubble-vault/adopt-recovery.json`, which holds the undo as a `bubble-vault.write-set.v1` document: same check (rules that now apply to the profile folders give new findings; pass `--allow-findings`), one transaction, the `bubble-vault.apply.v1` output.
+
+`adopt recover` applies that undo in one transaction and renames the recovery file to `.bubble-vault/adopt-recovered-<n>.json`; nothing is deleted. It does not check findings, since it restores the old layout, but it refuses when a note it would restore was edited since. With `--json` it prints `bubble-vault.apply.v1` with an empty `findings`.
+
 ## `bvault fix --stdin`
 
 ```bash
@@ -161,5 +202,5 @@ When a command fails with `--json`, it prints `{"schema": "bubble-vault.error.v1
 | Code | Meaning |
 | --- | --- |
 | 0 | Done, and nothing to report. |
-| 1 | Findings: `check` found some in scope, `fix --stdin` left some, `write-check` found new ones, or `apply` refused because of them. |
+| 1 | Findings: `check` found some in scope, `fix --stdin` left some, `write-check` found new ones, or `apply` (or `move`, `package`, `adopt apply`) refused because of them. |
 | 2 | Error: bad arguments, an invalid profile, or a read or write that failed. Nothing was written (see `apply` for the exceptions). |
