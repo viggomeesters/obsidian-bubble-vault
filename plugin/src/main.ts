@@ -455,34 +455,46 @@ export default class BubbleVaultPlugin extends Plugin {
 
 	/**
 	 * Set or clear the plan date or deadline. `date` "" clears; undefined asks.
-	 * `today` plans the task for today.
+	 * `today` plans the task for today. Choosing the date the task already has
+	 * reconfirms it, with an optional reason.
 	 */
-	async taskDate(which: DateAction, date?: string, path?: string): Promise<void> {
+	async taskDate(
+		which: DateAction,
+		date?: string,
+		path?: string,
+		reason?: string,
+	): Promise<void> {
 		const target = this.target(path);
 		if (!target) return;
 		const profile = await this.profile();
 		if (!profile) return;
 		const field = which === "deadline" ? "deadline" : "plan";
+		const note = target.editor
+			? target.editor.getValue()
+			: await this.app.vault.read(target.file);
+		let current: string | null = null;
+		try {
+			const info = core.taskInfo(profile.toml, note);
+			current = field === "plan" ? info.plan : info.deadline;
+		} catch (error) {
+			fail(error);
+			return;
+		}
 		let value = which === "today" ? stamp(new Date()).slice(0, 10) : date;
 		if (value === undefined) {
-			const note = target.editor
-				? target.editor.getValue()
-				: await this.app.vault.read(target.file);
-			let current: string | null = null;
-			try {
-				const info = core.taskInfo(profile.toml, note);
-				current = field === "plan" ? info.plan : info.deadline;
-			} catch (error) {
-				fail(error);
-				return;
-			}
 			const asked = await askDate(this.app, DATE_LABEL[which], current);
 			if (asked === null) return;
 			value = asked;
 		}
+		let why = reason ?? "";
+		if (value !== "" && value === current && reason === undefined) {
+			const asked = await askText(this.app, "Reason", "Why? (optional)", true);
+			if (asked === null) return;
+			why = asked;
+		}
 		const chosen = value;
-		await this.rewrite(target, (note) =>
-			core.taskDate(profile.toml, note, field, chosen),
+		await this.rewrite(target, (text) =>
+			core.taskDate(profile.toml, text, field, chosen, why.trim(), stamp(new Date())),
 		);
 	}
 
@@ -587,9 +599,10 @@ export default class BubbleVaultPlugin extends Plugin {
 					params.do === "task.plan" ? "plan" : "deadline",
 					params.clear === "1" ? "" : params.date || undefined,
 					file,
+					params.reason,
 				);
 			case "task.today":
-				return this.taskDate("today", undefined, file);
+				return this.taskDate("today", undefined, file, params.reason);
 			case "task.from-selection":
 				return this.taskFromSelection(file);
 			case "note.move":

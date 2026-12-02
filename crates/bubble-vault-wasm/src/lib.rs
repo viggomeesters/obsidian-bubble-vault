@@ -166,9 +166,17 @@ pub fn task_status(
 }
 
 /// The note with its plan (`which` = "plan") or deadline date set; an empty
-/// `date` clears it.
+/// `date` clears it. Setting the date the task already has reconfirms it
+/// with a bubble, with `reason` below it when one is given.
 #[wasm_bindgen(js_name = taskDate)]
-pub fn task_date(toml: &str, note: &str, which: &str, date: &str) -> Result<String, JsError> {
+pub fn task_date(
+    toml: &str,
+    note: &str,
+    which: &str,
+    date: &str,
+    reason: &str,
+    at_text: &str,
+) -> Result<String, JsError> {
     let p = profile(toml)?;
     let field = match which {
         "plan" => DateField::Plan,
@@ -179,7 +187,8 @@ pub fn task_date(toml: &str, note: &str, which: &str, date: &str) -> Result<Stri
         "" => None,
         d => Some(Date::parse(d).map_err(js)?),
     };
-    task::set_date(&p, note, field, date).map_err(js)
+    let reason = Some(reason).filter(|r| !r.trim().is_empty());
+    task::set_or_confirm_date(&p, note, field, date, reason, at(at_text)?, &p.author).map_err(js)
 }
 
 /// `{ path, content, before, after }`: the new task and the source note's

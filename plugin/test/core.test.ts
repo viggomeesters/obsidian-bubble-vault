@@ -66,10 +66,15 @@ test("task status, dates, from note and move", () => {
   assert.match(done, /status: "🟢 done"\n/);
   assert.match(done, /> Status: 🔴 to-do → 🟢 done\n/);
   assert.throws(() => wasm.taskStatus("", task, "nope", "", "2026-12-02T10:00"), /nope/);
-  const planned = wasm.taskDate("", task, "plan", "2026-12-03");
+  const again = wasm.taskStatus("", done, "done", "Checked", "2026-12-02T11:00");
+  assert.match(again, /> Status stays 🟢 done\n>\n> Checked\n/);
+  const at = "2026-12-02T10:00";
+  const planned = wasm.taskDate("", task, "plan", "2026-12-03", "", at);
   assert.match(planned, /work_date: 2026-12-03\n---/);
-  assert.equal(wasm.taskDate("", planned, "plan", ""), task);
-  assert.throws(() => wasm.taskDate("", "# N\n", "deadline", "2026-12-03"));
+  assert.equal(wasm.taskDate("", planned, "plan", "", "", at), task);
+  const kept = wasm.taskDate("", planned, "plan", "2026-12-03", "Still on", at);
+  assert.match(kept, /> Plan stays 2026-12-03\n>\n> Still on\n/);
+  assert.throws(() => wasm.taskDate("", "# N\n", "deadline", "2026-12-03", "", at));
 
   const source = "# Call\n\n- [ ] Send the quote\n";
   const made = JSON.parse(
