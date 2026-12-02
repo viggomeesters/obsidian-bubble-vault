@@ -196,13 +196,41 @@ fn shortcuts(
     text: &str,
     out: &mut Vec<Finding>,
 ) {
+    let Some((message, line, after)) =
+        fixed_shortcuts(profile, snapshot.base.as_deref(), folder, text, None)
+    else {
+        return;
+    };
+    out.extend(finding(
+        profile,
+        SHORTCUTS,
+        path,
+        Some(line),
+        message,
+        Some(WriteSet::single(Change::Replace {
+            path: path.to_string(),
+            before: text.to_string(),
+            after,
+        })),
+    ));
+}
+
+/// The text of a note in `folder` with its navigation buttons set right:
+/// (message, one-based line, new text), or `None` when they already are.
+/// `base` is the vault's folder on disk. `moved_from` is the folder the note
+/// was in before a move: without `base`, a Finder button to that folder is
+/// pointed at `folder`.
+pub(crate) fn fixed_shortcuts(
+    profile: &Profile,
+    base: Option<&str>,
+    folder: &str,
+    text: &str,
+    moved_from: Option<&str>,
+) -> Option<(String, usize, String)> {
     let target = back_target(profile, folder);
     let label = &profile.layout.back;
     let back = format!("> - [[{target}|{label}]]");
-    let finder = snapshot
-        .base
-        .as_deref()
-        .map(|base| format!("> - [Finder]({})", finder_url(base, folder)));
+    let finder = base.map(|base| format!("> - [Finder]({})", finder_url(base, folder)));
 
     let lines: Vec<&str> = text.split('\n').collect();
     let (message, line, after) = match shortcuts_span(&lines) {
@@ -235,12 +263,15 @@ fn shortcuts(
             let mut wanted = vec![back.clone()];
             match (&finder, old_finder) {
                 (Some(f), _) => wanted.push(f.clone()),
-                (None, Some(f)) => wanted.push(f.to_string()),
+                (None, Some(f)) => wanted.push(match moved_from {
+                    Some(from) => moved_finder(f, from, folder),
+                    None => f.to_string(),
+                }),
                 (None, None) => {}
             }
             wanted.extend(rest.map(|l| l.to_string()));
             if wanted.iter().map(String::as_str).eq(items.iter().copied()) {
-                return;
+                return None;
             }
             let message = if items.first().map(|l| l.trim_end()) == Some(back.as_str()) {
                 "Finder button is missing or out of date.".to_string()
@@ -258,18 +289,18 @@ fn shortcuts(
             (message, start + 1, new.join("\n"))
         }
     };
-    out.extend(finding(
-        profile,
-        SHORTCUTS,
-        path,
-        Some(line),
-        message,
-        Some(WriteSet::single(Change::Replace {
-            path: path.to_string(),
-            before: text.to_string(),
-            after,
-        })),
-    ));
+    Some((message, line, after))
+}
+
+/// A Finder button line to the folder `from`, pointed at `to` instead.
+fn moved_finder(line: &str, from: &str, to: &str) -> String {
+    // `finder_url` of an empty base gives the encoded `/<folder>` tail.
+    let tail = |folder: &str| finder_url("", folder)["file://".len()..].to_string();
+    let (old, new) = (format!("{})", tail(from)), format!("{})", tail(to)));
+    match line.rfind(&old) {
+        Some(i) if line[i..].trim_end() == old => format!("{}{new}", &line[..i]),
+        _ => line.to_string(),
+    }
 }
 
 pub(crate) fn fill(template: &str, folder: &str) -> String {

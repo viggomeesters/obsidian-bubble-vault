@@ -15,6 +15,7 @@ use bubble_vault_core::{Change, Profile};
 use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 
 mod adopt;
+mod assign;
 mod checker;
 mod raw;
 mod report;
@@ -52,10 +53,12 @@ USAGE:
   bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD> | --clear) [--dry-run]
   bvault task today --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--dry-run]
   bvault task from-note --vault <dir> [--note <path> --lines <first>-<last>] [--title <title>] [--dry-run]
-  bvault move --vault <dir> --to <folder> [--note <path>] [--dry-run]
-  bvault move <folder> <target> --vault <dir> [--dry-run] [--allow-findings] [--json]
-  bvault package <note> --vault <dir> [--dry-run] [--allow-findings] [--json]
-  bvault adopt plan --vault <dir>
+  bvault move --vault <dir> --to <folder> [--note <path>] [--include-ignored] [--dry-run]
+  bvault move <folder> <target> --vault <dir> [--include-ignored] [--dry-run] [--allow-findings] [--json]
+  bvault package <note> --vault <dir> [--include-ignored] [--dry-run] [--allow-findings] [--json]
+  bvault assign <note> <owner> --vault <dir> [--new] [--at <YYYY-MM-DDTHH:MM>]
+                [--include-ignored] [--dry-run] [--allow-findings] [--json]
+  bvault adopt plan --vault <dir> [--include-ignored]
   bvault adopt apply <plan.json> --vault <dir> [--dry-run] [--allow-findings] [--json]
   bvault adopt recover --vault <dir> [--dry-run] [--json]
   bvault task stage <file> --vault <dir> --project <folder> [--source <uri>]
@@ -67,7 +70,7 @@ USAGE:
   bvault open <action> --vault <dir> [--note <path>] [--text <text>] [--print]
                 actions: bubble.add, note.to-bubbles, capture.note, capture.task, open,
                 task.status, task.plan, task.today, task.deadline,
-                task.from-selection, note.move
+                task.from-selection, note.move, note.assign
 
 Paths given to --note and --parent are relative to the vault root.
 capture prints the vault-relative path of the new note.
@@ -79,8 +82,14 @@ the same for the note open in Obsidian (from-note uses its selection).
 move takes a package or folder note's whole folder and updates links.
 move <folder> <target> moves a whole folder into <target> when that is a
 folder, else renames it to <target>; its folder note is renamed along.
-package turns a loose note into <slug>/<slug>.md. Both update every link in the notes
-and write like apply: one transaction, refused on new findings.
+package turns a loose note into <slug>/<slug>.md. Both update every link in the notes,
+.base and .canvas files (paths and inFolder filters too) and write like apply:
+one transaction, refused on new findings. Links in ignored folders are only
+listed, unless --include-ignored is given; .obsidian is never touched.
+assign moves an event or task package into the dossier or contact wiki
+<owner> (a folder), with Back, Finder, owner links, an automatic task
+category and an Assigned to bubble; --new makes <owner> as a new dossier
+first. It updates links and writes like package.
 adopt plan prints, as JSON, how the vault's folders would be renamed to the
 profile's folders (00-inbox -> inbox), the links that change and the
 folders left alone (conflicts); it writes nothing. adopt apply applies a
@@ -106,7 +115,7 @@ the findings the write set would add; apply writes it as one transaction
 (all or nothing) and refuses new findings unless --allow-findings is given.
 --json prints one JSON object (see docs/cli-json.md) for check, fix,
 write-check, apply, version, profile check, event path, bubble, capture,
-task (with --note), task stage, raw adopt, move, package, resolve, prompt
+task (with --note), task stage, raw adopt, move, package, assign, resolve, prompt
 and adopt apply|recover (adopt plan always prints JSON).
 Exit codes: 0 done and clean, 1 findings (check, write-check, apply),
 2 error (bad arguments, profile, or a read or write that failed).
@@ -141,6 +150,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["check"] => return checker::check(&flags),
         ["move", from, to] => return tasks::move_folder(&flags, from, to),
         ["package", note] => return tasks::package(&flags, note),
+        ["assign", note, owner] => return assign::assign(&flags, note, owner),
         ["adopt", "plan"] => return adopt::plan_cmd(&flags),
         ["adopt", "apply", file] => return adopt::apply_cmd(&flags, file),
         ["adopt", "recover"] => return adopt::recover_cmd(&flags),
@@ -249,8 +259,10 @@ fn run(args: &[String]) -> Result<Exit, String> {
 pub(crate) struct Flags(Vec<(String, Option<String>)>);
 
 impl Flags {
-    const SWITCHES: [&'static str; 8] = [
+    const SWITCHES: [&'static str; 10] = [
         "allow-findings",
+        "new",
+        "include-ignored",
         "dry-run",
         "print",
         "stdin",

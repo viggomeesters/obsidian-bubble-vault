@@ -47,6 +47,9 @@ export interface TaskFromNote {
 /** The navigation page that should list a new wiki, and the tile's title. */
 export type AddTile = { page: string; title: string };
 
+/** The files Add makes: `path` is the new note to open. */
+export type AddPlan = { path: string; changes: Change[]; tile: AddTile | null };
+
 /** One planned change of a fix, as the core describes it. */
 export type Change =
   | { op: "create"; path: string; content: string }
@@ -81,6 +84,13 @@ export interface Snapshot {
   snippets?: Record<string, string>;
 }
 
+/** Who owns an event, and where it can go. */
+export interface NoteOwners {
+  owner: string | null;
+  owners: string[];
+  dossiers: string;
+}
+
 export type AddTarget = "wiki" | "event" | "bubble";
 export type NoteKind = "navigation" | "wiki" | "event";
 
@@ -113,10 +123,10 @@ export const core = {
     id: string,
     taken: string[],
     base?: string,
-  ): { bubble: true } | { path: string; changes: Change[]; tile: AddTile | null } {
+  ): { bubble: true } | AddPlan {
     return JSON.parse(init().planAdd(toml, path, text, at, id, taken, base)) as
       | { bubble: true }
-      | { path: string; changes: Change[]; tile: AddTile | null };
+      | AddPlan;
   },
   /** The change that lists `note` on the navigation page, or null when it already does. */
   addTile(page: string, text: string, note: string, title: string): Change | null {
@@ -204,6 +214,30 @@ export const core = {
   },
   planMove(toml: string, note: string, to: string, paths: string[]): { from: string; to: string } {
     return JSON.parse(init().planMove(toml, note, to, paths)) as { from: string; to: string };
+  },
+  /**
+   * The wiki folder that owns an event or task now (null for the inbox), the
+   * dossier and contact wikis it can move to, and the dossiers navigation page.
+   */
+  noteOwners(toml: string, note: string, paths: string[]): NoteOwners {
+    return JSON.parse(init().noteOwners(toml, note, paths)) as NoteOwners;
+  },
+  /** The changes that move an event or task package into the wiki folder `owner`. */
+  planOwnerMove(
+    toml: string,
+    note: string,
+    text: string,
+    owner: string,
+    assign: boolean,
+    at: string,
+    paths: string[],
+    base?: string,
+    oldWiki?: string,
+    newWiki?: string,
+  ): Change[] {
+    return JSON.parse(
+      init().planOwnerMove(toml, note, text, owner, assign, at, paths, base, oldWiki, newWiki),
+    ) as Change[];
   },
   /** The AI prompt for a wiki or an event; throws when nothing is unprocessed. */
   prompt(toml: string, snapshot: Snapshot, path: string): { text: string; wiki: string; events: string[] } {

@@ -112,11 +112,12 @@ Two cases fall outside "nothing written". If a file appears in a folder that the
   "applied": true,
   "dry_run": false,
   "changes": [{ "op": "create", "path": "dossiers/garden/garden.md" }],
-  "findings": []
+  "findings": [],
+  "skipped_links": []
 }
 ```
 
-`changes` summarises each change without its content.
+`changes` summarises each change without its content. `skipped_links` lists files in ignored folders whose links to a moved file were left as they are (see `move` below).
 
 ## `bvault move <folder> <target>` and `bvault package <note>`
 
@@ -125,7 +126,16 @@ bvault move dossiers/house dossiers/home --vault ~/Notes --dry-run --json
 bvault package inbox/idea.md --vault ~/Notes --json
 ```
 
-Both plan a write set (the renames plus the link updates they need) and then behave exactly like `bvault apply` on it: same check, same transaction, same `bubble-vault.apply.v1` output, same `--dry-run` and `--allow-findings`. `move` moves the folder into `<target>` when that is an existing folder, and otherwise renames it to `<target>`; when the folder's name changes, its folder note `<name>/<name>.md` is renamed along. `package` renames `<note>` to `<slug>/<slug>.md` in the same folder (with `naming.case = "any"` the name is kept as it is). Links are rewritten in every note the snapshot reads, so not in ignored folders (`folders.ignore`, such as `archive`) and not in `.base`, `.canvas` or `.obsidian` settings; check those by hand. A profile folder, a folder holding a hidden folder, or a note that already has its own folder is refused (exit 2).
+Both plan a write set (the renames plus the link updates they need) and then behave exactly like `bvault apply` on it: same check, same transaction, same `bubble-vault.apply.v1` output, same `--dry-run` and `--allow-findings`. `move` moves the folder into `<target>` when that is an existing folder, and otherwise renames it to `<target>`; when the folder's name changes, its folder note `<name>/<name>.md` is renamed along. `package` renames `<note>` to `<slug>/<slug>.md` in the same folder (with `naming.case = "any"` the name is kept as it is). Links are rewritten in every note the snapshot reads, in `.base` files (wikilinks, and quoted paths of moved files and folders, such as `file.inFolder("dossiers/house")` or `"dossiers/house/" + file.name`) and in `.canvas` files (wikilinks and the `file` of each card). A name at the vault root (no `/`) could be any value, so it is only rewritten inside `file.inFolder(…)` and as a canvas `file`. Strings with escapes (`\`) are left as they are. Files in ignored folders (`folders.ignore`, such as `archive`) are left as they are and listed under `skipped_links` (a field of `bubble-vault.apply.v1`, empty for other commands) and as `links left in …` lines; `--include-ignored` rewrites them too. `.obsidian` and other hidden folders are never touched. A profile folder, a folder holding a hidden folder, or a note that already has its own folder is refused (exit 2).
+
+## `bvault assign <note> <owner>`
+
+```bash
+bvault assign inbox/20261201-roof/20261201-roof.md dossiers/house --vault ~/Notes --json
+bvault assign inbox/20261201-roof/20261201-roof.md "Garden" --new --vault ~/Notes --dry-run --json
+```
+
+Moves an event or task package into the dossier or contact wiki folder `<owner>` and behaves like `package` on the result: same check, transaction and `bubble-vault.apply.v1` output. The note's own edit (Back, Finder, frontmatter links to the old wiki, the task category of the new wiki unless it was set by hand, and the bubble "Assigned to [[owner]]") is one `replace` at its old path, followed by the renames; a taken name gets `-2`, `-3` …. With `--new`, `<owner>` is the name of a new dossier: its files and its tile on the dossiers page come first in the write set. A note that is not an event or task, a folder that is not a wiki, or the wiki it is already in is refused (exit 2).
 
 ## `bvault adopt plan|apply|recover`
 
@@ -149,11 +159,13 @@ bvault adopt recover --vault ~/Notes --json
   "conflicts": [
     {"path": "20-daily", "target": "daily", "reason": "daily exists too; merge them by hand"}
   ],
+  "include_ignored": false,
+  "skipped_links": ["archive/old-plan.md"],
   "write_set": {"schema": "bubble-vault.write-set.v1", "changes": ["…the renames, then the link updates…"]}
 }
 ```
 
-A folder matches a profile folder, or a folder a profile folder sits in (`contacts` for `contacts/people`), when it has the same parent after that parent's own rename and the same name apart from a leading number of one to three digits (`00-`, `10 `, `01. `; a year such as `2024-` is part of the name) and letter case. Folder notes are found in any letter case. It is renamed when it is the only match and the profile folder does not exist yet; its folder note is renamed along. Every other match is listed under `conflicts` and left as it is, as is a folder that holds a hidden folder. `links` lists the notes whose links are rewritten (ignored folders, `.base`, `.canvas` and `.obsidian` settings are not updated); `write_set` holds every change (renames first, then the link updates). `fingerprint` identifies the vault's paths and note texts; hidden files and folders do not count.
+A folder matches a profile folder, or a folder a profile folder sits in (`contacts` for `contacts/people`), when it has the same parent after that parent's own rename and the same name apart from a leading number of one to three digits (`00-`, `10 `, `01. `; a year such as `2024-` is part of the name) and letter case. Folder notes are found in any letter case. It is renamed when it is the only match and the profile folder does not exist yet; its folder note is renamed along. Every other match is listed under `conflicts` and left as it is, as is a folder that holds a hidden folder. `links` lists the notes, `.base` and `.canvas` files whose links are rewritten, as for `move`; files in ignored folders are listed under `skipped_links` unless `adopt plan --include-ignored` is given, which `include_ignored` records so `adopt apply` rebuilds the same plan; `write_set` holds every change (renames first, then the link updates). `fingerprint` identifies the vault's paths and note texts; hidden files and folders do not count.
 
 `adopt apply <plan>` refuses (exit 2, nothing written) when the vault's fingerprint differs from the plan's, when the plan no longer matches the profile, or when `.bubble-vault/adopt-recovery.json` is left from an earlier adopt. Otherwise it behaves like `bvault apply` on the plan's write set plus the creation of `.bubble-vault/adopt-recovery.json`, which holds the undo as a `bubble-vault.write-set.v1` document: same check (rules that now apply to the profile folders give new findings; pass `--allow-findings`), one transaction, the `bubble-vault.apply.v1` output.
 

@@ -273,17 +273,7 @@ pub fn rename_updates(
     let new = LinkIndex::new(after_moves.iter().map(String::as_str));
     let mut out = Vec::new();
     for (path, text) in notes {
-        let after = rewrite_links(text, |link| {
-            let source = old.resolve(link.target)?;
-            let dest = moved(source);
-            // A link to a file that stays put only changes when it no
-            // longer resolves; a link to a moved file is written anew, so a
-            // case-only rename shows in the link too.
-            if dest == source && new.resolve(link.target) == Some(source) {
-                return None;
-            }
-            Some(link.render(&new_target(&new, link.target, &dest), link.alias))
-        });
+        let after = rewrite_moved_links(text, &old, &new, &moved);
         if &after != text {
             out.push(Change::Replace {
                 path: moved(path),
@@ -293,6 +283,27 @@ pub fn rename_updates(
         }
     }
     out
+}
+
+/// `text` with every wikilink to a moved file written anew (see
+/// [`rename_updates`]).
+fn rewrite_moved_links(
+    text: &str,
+    old: &LinkIndex<'_>,
+    new: &LinkIndex<'_>,
+    moved: &dyn Fn(&str) -> String,
+) -> String {
+    rewrite_links(text, |link| {
+        let source = old.resolve(link.target)?;
+        let dest = moved(source);
+        // A link to a file that stays put only changes when it no
+        // longer resolves; a link to a moved file is written anew, so a
+        // case-only rename shows in the link too.
+        if dest == source && new.resolve(link.target) == Some(source) {
+            return None;
+        }
+        Some(link.render(&new_target(new, link.target, &dest), link.alias))
+    })
 }
 
 /// A hidden folder inside `folder`, whose files the snapshot does not list,
@@ -311,18 +322,13 @@ pub fn hidden_folder_inside<'a>(snapshot: &'a Snapshot, folder: &str) -> Option<
         .map(|e| e.path.as_str())
 }
 
-/// The link updates the renames in `plan` need, as `Replace` changes to add
-/// after them. The renames run in order, so a later rename may use a path an
-/// earlier one made. Refuses a folder that holds a hidden folder.
-pub fn plan_link_updates(snapshot: &Snapshot, plan: &WriteSet) -> Result<Vec<Change>, String> {
-    let files: Vec<&str> = snapshot
-        .entries
-        .iter()
-        .filter(|e| e.kind == EntryKind::File)
-        .map(|e| e.path.as_str())
-        .collect();
-    // Every file's path before the plan → its path after the plan's renames.
-    let mut current: Vec<(&str, String)> = files.iter().map(|f| (*f, f.to_string())).collect();
+/// The renames in `plan`, checked: a folder that holds a hidden folder is
+/// refused, since its files are not listed.
+fn plan_renames<'a>(
+    snapshot: &Snapshot,
+    plan: &'a WriteSet,
+) -> Result<Vec<(&'a str, &'a str)>, String> {
+    let mut renames = Vec::new();
     for change in &plan.changes {
         let Change::Rename { from, to } = change else {
             continue;
@@ -332,24 +338,208 @@ pub fn plan_link_updates(snapshot: &Snapshot, plan: &WriteSet) -> Result<Vec<Cha
                 "{from} holds the hidden folder {hidden}; move it by hand"
             ));
         }
-        let prefix = format!("{from}/");
-        for (_, path) in &mut current {
-            if path == from {
-                *path = to.clone();
-            } else if let Some(rest) = path.strip_prefix(&prefix) {
-                *path = format!("{to}/{rest}");
-            }
+        renames.push((from.as_str(), to.as_str()));
+    }
+    Ok(renames)
+}
+
+/// Where `path` ends up after `renames`, run in order: a later rename may
+/// use a path an earlier one made.
+fn relocate(renames: &[(&str, &str)], path: &str) -> String {
+    let mut path = path.to_string();
+    for (from, to) in renames {
+        if path == *from {
+            path = to.to_string();
+        } else if let Some(rest) = path.strip_prefix(&format!("{from}/")) {
+            path = format!("{to}/{rest}");
         }
     }
-    let moves: BTreeMap<String, String> = current
-        .into_iter()
-        .filter(|(old, new)| old != new)
-        .map(|(old, new)| (old.to_string(), new))
+    path
+}
+
+/// Every file in the snapshot, and its path before → after `renames` for
+/// the files that move.
+fn file_moves<'a>(
+    snapshot: &'a Snapshot,
+    renames: &[(&str, &str)],
+) -> (Vec<&'a str>, BTreeMap<String, String>) {
+    let files: Vec<&str> = snapshot
+        .entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::File)
+        .map(|e| e.path.as_str())
         .collect();
+    let moves = files
+        .iter()
+        .map(|f| (f.to_string(), relocate(renames, f)))
+        .filter(|(old, new)| old != new)
+        .collect();
+    (files, moves)
+}
+
+/// The link updates the renames in `plan` need, as `Replace` changes to add
+/// after them. The renames run in order, so a later rename may use a path an
+/// earlier one made. Refuses a folder that holds a hidden folder.
+pub fn plan_link_updates(snapshot: &Snapshot, plan: &WriteSet) -> Result<Vec<Change>, String> {
+    let renames = plan_renames(snapshot, plan)?;
+    let (files, moves) = file_moves(snapshot, &renames);
     if moves.is_empty() {
         return Ok(Vec::new());
     }
     Ok(rename_updates(&files, &snapshot.notes, &moves))
+}
+
+/// Files besides the snapshot's notes whose links a move may update. The
+/// caller reads them; `.obsidian` and other hidden folders never belong here.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LinkScope {
+    /// `.base` and `.canvas` files outside ignored folders, by path.
+    pub others: BTreeMap<String, String>,
+    /// Notes, `.base` and `.canvas` files inside ignored folders, by path.
+    pub ignored: BTreeMap<String, String>,
+    /// Update the links in `ignored` too; else they are only reported.
+    pub include_ignored: bool,
+}
+
+/// The extra link updates of [`plan_scope_updates`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScopeUpdates {
+    pub changes: Vec<Change>,
+    /// Files in ignored folders with links to a moved file that were left
+    /// as they are (without `include_ignored`).
+    pub skipped: Vec<String>,
+}
+
+/// The link updates the renames in `plan` need in the files of `scope`, as
+/// `Replace` changes to add after the plan (the snapshot's notes are
+/// [`plan_link_updates`]'s job).
+///
+/// - Notes: wikilinks, as in [`rename_updates`].
+/// - `.base`: wikilinks, and quoted strings that name a moved file or
+///   folder, such as `file.inFolder("a/b")`, `file.path == "a/b/c.md"` or
+///   `"a/b/" + file.name`.
+/// - `.canvas`: wikilinks, and JSON strings that name a moved file or
+///   folder (the `file` fields of file nodes).
+pub fn plan_scope_updates(
+    snapshot: &Snapshot,
+    plan: &WriteSet,
+    scope: &LinkScope,
+) -> Result<ScopeUpdates, String> {
+    let renames = plan_renames(snapshot, plan)?;
+    let (files, moves) = file_moves(snapshot, &renames);
+    let mut out = ScopeUpdates::default();
+    if moves.is_empty() {
+        return Ok(out);
+    }
+    let moved = |p: &str| -> String { moves.get(p).cloned().unwrap_or_else(|| p.to_string()) };
+    let after_moves: Vec<String> = files.iter().map(|f| moved(f)).collect();
+    let old = LinkIndex::new(files.iter().copied());
+    let new = LinkIndex::new(after_moves.iter().map(String::as_str));
+    let known: BTreeMap<&str, EntryKind> = snapshot
+        .entries
+        .iter()
+        .map(|e| (e.path.as_str(), e.kind))
+        .collect();
+    // A quoted vault path, `.md` optional and a trailing `/` kept, where
+    // the renames take it; `None` when it does not move. A name without a
+    // `/` (a root file or folder) could be any value, such as a status, so
+    // it counts only right after `inFolder(` or as a canvas `"file":`.
+    let path_string = |before: &str, inner: &str, quote: char| -> Option<String> {
+        if inner.contains(['\\', '\n']) {
+            return None;
+        }
+        let (core, slash) = match inner.strip_suffix('/') {
+            Some(core) => (core, "/"),
+            None => (inner, ""),
+        };
+        if core.is_empty() {
+            return None;
+        }
+        let before = before.trim_end();
+        if !inner.contains('/')
+            && !before.ends_with("inFolder(")
+            && !before
+                .strip_suffix(':')
+                .is_some_and(|b| b.trim_end().ends_with("\"file\""))
+        {
+            return None;
+        }
+        let as_note = format!("{core}.md");
+        let (path, bare) = if known.contains_key(core) {
+            (core, false)
+        } else if known.get(as_note.as_str()) == Some(&EntryKind::File) {
+            (as_note.as_str(), true)
+        } else {
+            return None;
+        };
+        let dest = relocate(&renames, path);
+        if dest == path || dest.contains(['\\', quote]) {
+            return None;
+        }
+        let dest = if bare { without_md(&dest) } else { &dest };
+        Some(format!("{dest}{slash}"))
+    };
+    let mut texts: Vec<(&String, &String, bool)> =
+        scope.others.iter().map(|(p, t)| (p, t, false)).collect();
+    texts.extend(scope.ignored.iter().map(|(p, t)| (p, t, true)));
+    for (path, text, ignored) in texts {
+        let links = rewrite_moved_links(text, &old, &new, &moved);
+        let after = if path.ends_with(".base") {
+            rewrite_quoted(&links, &['"', '\''], &path_string)
+        } else if path.ends_with(".canvas") {
+            rewrite_quoted(&links, &['"'], &path_string)
+        } else {
+            links
+        };
+        if &after == text {
+            continue;
+        }
+        if ignored && !scope.include_ignored {
+            out.skipped.push(path.clone());
+            continue;
+        }
+        out.changes.push(Change::Replace {
+            path: moved(path),
+            before: text.clone(),
+            after,
+        });
+    }
+    Ok(out)
+}
+
+/// `text` with every string between two `quotes` that `rewrite` (given the
+/// text before the opening quote) gives a new value for replaced. A quote that opens no such string is passed over one
+/// character at a time, so a string inside a string of the other quote
+/// (`'file.inFolder("a")'`) is found too.
+fn rewrite_quoted(
+    text: &str,
+    quotes: &[char],
+    rewrite: &dyn Fn(&str, &str, char) -> Option<String>,
+) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    let mut i = 0;
+    while let Some((at, quote)) = text[i..]
+        .char_indices()
+        .find(|(_, c)| quotes.contains(c))
+        .map(|(at, c)| (i + at, c))
+    {
+        let open = at + 1;
+        let found = text[open..]
+            .find(quote)
+            .and_then(|len| Some((len, rewrite(&text[..at], &text[open..open + len], quote)?)));
+        match found {
+            Some((len, new)) => {
+                out.push_str(&text[last..open]);
+                out.push_str(&new);
+                last = open + len;
+                i = open + len + 1;
+            }
+            None => i = open,
+        }
+    }
+    out.push_str(&text[last..]);
+    out
 }
 
 /// The shortest form of `dest` that keeps the shape of `old_target`.
@@ -509,5 +699,192 @@ mod tests {
                 "![[g/img.png]] [[g/sub/a]] [[a]] ![[img.png]]".into()
             )]
         );
+    }
+
+    fn scope_snapshot(paths: &[&str]) -> Snapshot {
+        use crate::rules::Entry;
+        Snapshot {
+            entries: paths
+                .iter()
+                .map(|p| Entry {
+                    path: p.trim_end_matches('/').to_string(),
+                    kind: if p.ends_with('/') {
+                        EntryKind::Folder
+                    } else {
+                        EntryKind::File
+                    },
+                })
+                .collect(),
+            notes: BTreeMap::new(),
+            today: crate::date::Date::parse("2026-12-02").unwrap(),
+            time: None,
+            base: None,
+            snippets: BTreeMap::new(),
+        }
+    }
+
+    fn house_scope() -> (Snapshot, WriteSet) {
+        let snap = scope_snapshot(&[
+            "dossiers/",
+            "dossiers/house/",
+            "dossiers/house/house.md",
+            "dossiers/house/tasks.base",
+            "dossiers/house/sub/",
+            "dossiers/house/sub/plan.md",
+            "boards/",
+            "boards/house.canvas",
+            "boards/all.base",
+            "archive/",
+            "archive/old.md",
+            "archive/old.base",
+        ]);
+        let plan = WriteSet {
+            changes: vec![Change::Rename {
+                from: "dossiers/house".into(),
+                to: "dossiers/home".into(),
+            }],
+        };
+        (snap, plan)
+    }
+
+    #[test]
+    fn base_files_get_paths_filters_and_links_updated() {
+        let (snap, plan) = house_scope();
+        let base = "filters:\n  and:\n    - file.inFolder(\"dossiers/house\")\n    - 'file.path == \"dossiers/house/sub/plan.md\"'\n    - file.folder == \"dossiers/house/\" + file.name\n    - file.inFolder(\"dossiers\")\n    - note.wiki == \"[[dossiers/house/house]]\"\n    - file.name == \"house\"\n";
+        let scope = LinkScope {
+            others: notes(&[
+                ("boards/all.base", base),
+                (
+                    "dossiers/house/tasks.base",
+                    "filters: file.inFolder('dossiers/house/sub')\n",
+                ),
+            ]),
+            ..LinkScope::default()
+        };
+        let out = plan_scope_updates(&snap, &plan, &scope).unwrap();
+        assert!(out.skipped.is_empty());
+        assert_eq!(
+            afters(&out.changes),
+            [
+                (
+                    "boards/all.base".into(),
+                    "filters:\n  and:\n    - file.inFolder(\"dossiers/home\")\n    - 'file.path == \"dossiers/home/sub/plan.md\"'\n    - file.folder == \"dossiers/home/\" + file.name\n    - file.inFolder(\"dossiers\")\n    - note.wiki == \"[[dossiers/home/house]]\"\n    - file.name == \"house\"\n".into()
+                ),
+                (
+                    "dossiers/home/tasks.base".into(),
+                    "filters: file.inFolder('dossiers/home/sub')\n".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn canvas_files_get_file_fields_and_links_updated() {
+        let (snap, plan) = house_scope();
+        let canvas = r#"{"nodes":[{"id":"1","type":"file","file":"dossiers/house/sub/plan.md"},{"id":"2","type":"text","text":"See [[sub/plan]] and \"dossiers/house\""},{"id":"3","type":"file","file":"boards/all.base"}],"edges":[]}"#;
+        let scope = LinkScope {
+            others: notes(&[("boards/house.canvas", canvas)]),
+            ..LinkScope::default()
+        };
+        let out = plan_scope_updates(&snap, &plan, &scope).unwrap();
+        assert_eq!(
+            afters(&out.changes),
+            [(
+                "boards/house.canvas".into(),
+                r#"{"nodes":[{"id":"1","type":"file","file":"dossiers/home/sub/plan.md"},{"id":"2","type":"text","text":"See [[sub/plan]] and \"dossiers/house\""},{"id":"3","type":"file","file":"boards/all.base"}],"edges":[]}"#.into()
+            )]
+        );
+    }
+
+    #[test]
+    fn root_names_change_only_where_they_are_paths() {
+        let snap = scope_snapshot(&["todo.md", "inbox/", "board.canvas", "all.base"]);
+        let plan = WriteSet {
+            changes: vec![
+                Change::Rename {
+                    from: "todo.md".into(),
+                    to: "todo/todo.md".into(),
+                },
+                Change::Rename {
+                    from: "inbox".into(),
+                    to: "in".into(),
+                },
+            ],
+        };
+        let base =
+            "filters: status == \"todo\" && file.inFolder( \"inbox\")\nviews:\n  - name: 'inbox'\n";
+        let canvas = r#"{"nodes":[{"id":"todo","file": "todo.md","color":"inbox"}]}"#;
+        let scope = LinkScope {
+            others: notes(&[("all.base", base), ("board.canvas", canvas)]),
+            ..LinkScope::default()
+        };
+        let out = plan_scope_updates(&snap, &plan, &scope).unwrap();
+        assert_eq!(
+            afters(&out.changes),
+            [
+                (
+                    "all.base".into(),
+                    "filters: status == \"todo\" && file.inFolder( \"in\")\nviews:\n  - name: 'inbox'\n".into()
+                ),
+                (
+                    "board.canvas".into(),
+                    r#"{"nodes":[{"id":"todo","file": "todo/todo.md","color":"inbox"}]}"#.into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn ignored_files_are_reported_unless_included() {
+        let (snap, plan) = house_scope();
+        let mut scope = LinkScope {
+            ignored: notes(&[
+                ("archive/old.md", "[[dossiers/house/house]] [[elsewhere]]\n"),
+                (
+                    "archive/old.base",
+                    "filters: file.inFolder(\"dossiers/house\")\n",
+                ),
+            ]),
+            ..LinkScope::default()
+        };
+        let out = plan_scope_updates(&snap, &plan, &scope).unwrap();
+        assert!(out.changes.is_empty());
+        assert_eq!(out.skipped, ["archive/old.base", "archive/old.md"]);
+        scope.include_ignored = true;
+        let out = plan_scope_updates(&snap, &plan, &scope).unwrap();
+        assert!(out.skipped.is_empty());
+        assert_eq!(
+            afters(&out.changes),
+            [
+                (
+                    "archive/old.base".into(),
+                    "filters: file.inFolder(\"dossiers/home\")\n".into()
+                ),
+                (
+                    "archive/old.md".into(),
+                    "[[dossiers/home/house]] [[elsewhere]]\n".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn scope_files_without_moved_paths_stay() {
+        let (snap, _) = house_scope();
+        let plan = WriteSet {
+            changes: vec![Change::Rename {
+                from: "boards".into(),
+                to: "maps".into(),
+            }],
+        };
+        let scope = LinkScope {
+            others: notes(&[(
+                "dossiers/house/tasks.base",
+                "filters: file.inFolder(\"dossiers/house\")\n",
+            )]),
+            ..LinkScope::default()
+        };
+        let out = plan_scope_updates(&snap, &plan, &scope).unwrap();
+        assert_eq!(out, ScopeUpdates::default());
     }
 }

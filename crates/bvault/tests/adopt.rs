@@ -116,3 +116,39 @@ fn a_changed_vault_refuses_the_plan() {
     fs::remove_file(file).unwrap();
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn adopt_updates_bases_and_keeps_its_ignored_choice() {
+    let mut files = FILES.to_vec();
+    files.push((
+        "10 Dossiers/house/tasks.base",
+        "filters: file.inFolder(\"10 Dossiers/house\")\n",
+    ));
+    files.push(("archive/old.md", "[[00-inbox/idea]]\n"));
+    let v = vault("scope", &files);
+    let (plan, file) = save_plan(&v);
+    assert_eq!(plan["include_ignored"], false);
+    assert_eq!(plan["skipped_links"], serde_json::json!(["archive/old.md"]));
+    let f = file.to_str().unwrap();
+    ok(&bvault(&v, &["adopt", "apply", f, "--allow-findings"]));
+    assert_eq!(
+        read(&v, "dossiers/house/tasks.base"),
+        "filters: file.inFolder(\"dossiers/house\")\n"
+    );
+    assert_eq!(read(&v, "archive/old.md"), "[[00-inbox/idea]]\n");
+    fs::remove_dir_all(&v).unwrap();
+    let _ = fs::remove_file(&file);
+
+    let v = vault("scope-ignored", &files);
+    let text = ok(&bvault(&v, &["adopt", "plan", "--include-ignored"]));
+    let file = v.with_extension("plan.json");
+    fs::write(&file, &text).unwrap();
+    // apply follows the plan's own choice, without the flag.
+    ok(&bvault(
+        &v,
+        &["adopt", "apply", file.to_str().unwrap(), "--allow-findings"],
+    ));
+    assert_eq!(read(&v, "archive/old.md"), "[[inbox/idea]]\n");
+    fs::remove_dir_all(&v).unwrap();
+    let _ = fs::remove_file(&file);
+}

@@ -315,6 +315,93 @@ pub fn plan_move(toml: &str, note: &str, to: &str, paths: Vec<String>) -> Result
     }
 }
 
+/// Entries for every file and folder path: a path that holds another one is
+/// a folder (an empty folder counts as a file, which no link resolves to).
+fn file_entries(paths: Vec<String>) -> Vec<bubble_vault_core::rules::Entry> {
+    use bubble_vault_core::rules::{Entry, EntryKind};
+    let parents: std::collections::HashSet<String> = paths
+        .iter()
+        .flat_map(|p| {
+            p.match_indices('/')
+                .map(|(i, _)| p[..i].to_string())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    paths
+        .into_iter()
+        .map(|path| Entry {
+            kind: if parents.contains(&path) {
+                EntryKind::Folder
+            } else {
+                EntryKind::File
+            },
+            path,
+        })
+        .collect()
+}
+
+/// `{ owner, owners, dossiers }` for an event or task: the wiki folder that
+/// owns it now (null for the inbox), the dossier and contact wikis it can
+/// move to without that one, and the dossiers navigation page (where New
+/// wiki makes a new dossier). `paths` lists every file and folder in the vault.
+#[wasm_bindgen(js_name = noteOwners)]
+pub fn note_owners(toml: &str, note: &str, paths: Vec<String>) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let entries = file_entries(paths);
+    let dossiers = p.folders.dossiers.trim_matches('/');
+    let name = dossiers.rsplit('/').next().unwrap_or(dossiers);
+    Ok(json!({
+        "owner": move_note::current_owner(&p, note),
+        "owners": move_note::owners(&p, &entries, note),
+        "dossiers": format!("{dossiers}/{name}.md"),
+    })
+    .to_string())
+}
+
+/// The changes, as JSON, that move the event or task `note` (with `text`)
+/// into the wiki folder `owner`: its own edit first, then the renames.
+/// `assign` writes the Assign to dossier bubble instead of the Move note one;
+/// `old_wiki` and `new_wiki` are the texts of the current and the new wiki
+/// note, for their `category`.
+#[wasm_bindgen(js_name = planOwnerMove)]
+#[allow(clippy::too_many_arguments)]
+pub fn plan_owner_move(
+    toml: &str,
+    note: &str,
+    text: &str,
+    owner: &str,
+    assign: bool,
+    at_text: &str,
+    paths: Vec<String>,
+    base: Option<String>,
+    old_wiki: Option<String>,
+    new_wiki: Option<String>,
+) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let category = |text: &Option<String>| {
+        text.as_deref()
+            .and_then(|t| bubble_vault_core::frontmatter::get(t, "category"))
+    };
+    let (old_category, new_category) = (category(&old_wiki), category(&new_wiki));
+    let entries = file_entries(paths);
+    let m = move_note::OwnerMove {
+        note,
+        text,
+        owner,
+        action: if assign {
+            move_note::OwnerAction::Assign
+        } else {
+            move_note::OwnerAction::Move
+        },
+        at: at(at_text)?,
+        base: base.as_deref(),
+        old_category: old_category.as_deref(),
+        new_category: new_category.as_deref(),
+    };
+    let changes = move_note::plan_owner_move(&p, &entries, &m).map_err(js)?;
+    Ok(Value::Array(changes.iter().map(change).collect()).to_string())
+}
+
 /// The kind of the note at `path`: "navigation", "wiki", "event" or "".
 #[wasm_bindgen(js_name = noteKind)]
 pub fn note_kind(toml: &str, path: &str) -> Result<String, JsError> {

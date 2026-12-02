@@ -28,7 +28,14 @@ import {
 	prompt,
 	vaultBase,
 } from "./checker.ts";
-import { type AddTarget, type Finding, type NoteKind, core, type ProfileInfo } from "./core.ts";
+import {
+	type AddPlan,
+	type AddTarget,
+	type Finding,
+	type NoteKind,
+	core,
+	type ProfileInfo,
+} from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
 import { hotkeyLabel, submitOnEnter } from "./keys.ts";
 import { fixState, looseMessage } from "./state.ts";
@@ -172,6 +179,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			name: "Move note",
 			icon: "folder-input",
 			callback: () => void this.moveNote(),
+		});
+		this.addCommand({
+			id: "note.assign",
+			name: "Assign to dossier",
+			icon: "folder-symlink",
+			callback: () => void this.toOwner(true),
 		});
 		this.addCommand({
 			id: "check.note",
@@ -390,28 +403,36 @@ export default class BubbleVaultPlugin extends Plugin {
 				await this.addBubble(text, file.path);
 				return;
 			}
-			// The note and, for a wiki, its own Bases and a tile on its navigation page.
-			const changes = [...plan.changes];
-			const page = plan.tile && this.app.vault.getAbstractFileByPath(plan.tile.page);
-			if (plan.tile && page instanceof TFile) {
-				const tile = core.addTile(
-					page.path,
-					await this.app.vault.read(page),
-					plan.path,
-					plan.tile.title,
-				);
-				if (tile) changes.push(tile);
-			}
-			await applyFix(this.app, changes);
-			const made = this.app.vault.getAbstractFileByPath(plan.path);
-			if (!(made instanceof TFile)) throw new Error(`${plan.path} was not created`);
-			// Give the new note its buttons and blocks straight away.
-			await fixNote(this.app, profile.toml, made.path);
+			const made = await this.create(profile.toml, plan);
 			new Notice(`${ADD_LABEL[what]}: ${made.basename}`);
 			await this.app.workspace.getLeaf(false).openFile(made);
 		} catch (error) {
 			fail(error);
 		}
+	}
+
+	/**
+	 * Make the files Add planned: the note and, for a wiki, its own Bases and
+	 * a tile on its navigation page. Returns the new note, with its buttons
+	 * and blocks in place.
+	 */
+	async create(toml: string, plan: AddPlan): Promise<TFile> {
+		const changes = [...plan.changes];
+		const page = plan.tile && this.app.vault.getAbstractFileByPath(plan.tile.page);
+		if (plan.tile && page instanceof TFile) {
+			const tile = core.addTile(
+				page.path,
+				await this.app.vault.read(page),
+				plan.path,
+				plan.tile.title,
+			);
+			if (tile) changes.push(tile);
+		}
+		await applyFix(this.app, changes);
+		const made = this.app.vault.getAbstractFileByPath(plan.path);
+		if (!(made instanceof TFile)) throw new Error(`${plan.path} was not created`);
+		await fixNote(this.app, toml, made.path);
+		return made;
 	}
 
 	/** Apply the fix of one finding of the active note, planned afresh. */
@@ -646,12 +667,19 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 	}
 
-	/** Move the note (its package or folder for a folder note) to another folder. */
+	/**
+	 * Move the note (its package or folder for a folder note) to another
+	 * folder. An event or task goes to another wiki instead.
+	 */
 	async moveNote(to?: string, path?: string): Promise<void> {
 		const target = this.target(path);
 		if (!target) return;
 		const profile = await this.profile();
 		if (!profile) return;
+		if (core.noteKind(profile.toml, target.file.path) === "event") {
+			await this.toOwner(false, to, target.file.path);
+			return;
+		}
 		let folder = to;
 		if (folder === undefined) {
 			const folders = this.app.vault
@@ -679,6 +707,85 @@ export default class BubbleVaultPlugin extends Plugin {
 			await this.app.fileManager.renameFile(moving, plan.to);
 			new Notice(`Moved to ${parent || "the vault root"}.`);
 		} catch (error) {
+			fail(error);
+		}
+	}
+
+	/**
+	 * Move an event or task package into another dossier or contact wiki:
+	 * `owner` is its folder, else picked from a list that starts with
+	 * "+ New dossier…" (made like New wiki makes it). `assign` writes the
+	 * Assign to dossier bubble instead of the Move note one.
+	 */
+	async toOwner(assign: boolean, owner?: string, path?: string): Promise<void> {
+		const target = this.target(path);
+		if (!target) return;
+		const profile = await this.profile();
+		if (!profile) return;
+		const note = target.file.path;
+		let made: TFile | null = null;
+		try {
+			if (core.noteKind(profile.toml, note) !== "event") {
+				new Notice("Bubble Vault: this works on an event or task.");
+				return;
+			}
+			const found = core.noteOwners(profile.toml, note, this.vaultPaths());
+			let folder = owner === undefined ? undefined : normalizePath(owner);
+			if (folder === undefined) {
+				const NEW = "";
+				const picked = await pick(
+					this.app,
+					[NEW, ...found.owners],
+					(o) => (o === NEW ? "+ New dossier…" : o),
+					assign ? "Assign to dossier" : "Move to dossier or contact",
+				);
+				if (picked === null) return;
+				folder = picked;
+				if (picked === NEW) {
+					const name = await askText(this.app, "New dossier", "Name");
+					if (!name?.trim()) return;
+					const taken = this.app.vault
+						.getAllLoadedFiles()
+						.filter((f) => f instanceof TFolder)
+						.map((f) => f.path);
+					const plan = core.planAdd(
+						profile.toml,
+						found.dossiers,
+						name,
+						stamp(new Date()),
+						crypto.randomUUID(),
+						taken,
+						vaultBase(this.app),
+					);
+					if ("bubble" in plan) throw new Error(`${found.dossiers} is not a navigation page`);
+					made = await this.create(profile.toml, plan);
+					folder = made.parent?.path ?? "";
+				}
+			}
+			// The wikis' texts give their categories; a new wiki is not in the
+			// metadata cache yet.
+			const read = async (path: string | null): Promise<string | undefined> => {
+				const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
+				return file instanceof TFile ? await this.app.vault.read(file) : undefined;
+			};
+			const oldWiki = await read(core.captureOwner(profile.toml, note));
+			const newWiki = await read(`${folder}/${folder.slice(folder.lastIndexOf("/") + 1)}.md`);
+			const changes = core.planOwnerMove(
+				profile.toml,
+				note,
+				await this.app.vault.read(target.file),
+				folder,
+				assign,
+				stamp(new Date()),
+				this.vaultPaths(),
+				vaultBase(this.app),
+				oldWiki,
+				newWiki,
+			);
+			await applyFix(this.app, changes);
+			new Notice(`${assign ? "Assigned to" : "Moved to"} ${folder}.`);
+		} catch (error) {
+			if (made) new Notice(`Bubble Vault: the new dossier ${made.path} was made; the note did not move.`);
 			fail(error);
 		}
 	}
@@ -712,6 +819,8 @@ export default class BubbleVaultPlugin extends Plugin {
 				return this.taskFromSelection(file);
 			case "note.move":
 				return this.moveNote(params.to, file);
+			case "note.assign":
+				return this.toOwner(true, params.to || undefined, file);
 			case "check.note":
 				return this.check("note");
 			case "check.folder":
@@ -1124,6 +1233,15 @@ class ActionsView extends ItemView {
 			() => void this.plugin.taskFromSelection(),
 		);
 		row(note, "folder-input", "Move note", "note.move", () => void this.plugin.moveNote());
+		if (file && kind === "event") {
+			row(
+				note,
+				"folder-symlink",
+				"Assign to dossier",
+				"note.assign",
+				() => void this.plugin.toOwner(true, undefined, file.path),
+			);
+		}
 
 		const capture = section("Capture");
 		row(capture, "sticky-note", "Quick note", "capture.note", () => void this.plugin.capture(false));

@@ -84,6 +84,7 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 | Task status | `task.status <state>` | Sets the status and logs the change as a bubble |
 | Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | Sets date fields |
 | Move note | `note.move` | Moves a package and updates links |
+| Assign to dossier | `note.assign` | Moves an event or task into a dossier or contact wiki |
 | AI prompt | `note.ai-prompt` | Copies a prompt to process the unprocessed events of a wiki, or one event, into the wiki |
 | Check | `check.note`, `check.folder`, `check.vault` | Runs the rules |
 
@@ -170,7 +171,7 @@ echo "Renew passport" | ./target/release/bvault capture task --vault ~/Notes --s
 
 `capture` makes a new event package in the inbox, with the first line as title and the full text as the first bubble, and prints the new note's path. It never overwrites: a taken name gets `-2`, `-3` and so on. Ready-made launcher scripts for Raycast, Alfred, Shortcuts and plain shells are in [`docs/launchers.md`](docs/launchers.md).
 
-`bvault move <folder> <target>` moves a whole folder into `<target>` when that is a folder, and otherwise renames it to `<target>`; a folder note is renamed along with its folder. `bvault package <note>` turns a loose note into `<slug>/<slug>.md`. Both rewrite every link to the moved files in the vault's notes (not in ignored folders such as `archive`, nor in `.base`, `.canvas` or `.obsidian` settings), leave the rest of each note (its `id` included) as it is, and write like `bvault apply`: one transaction, refused when it would add findings unless you pass `--allow-findings`. `--dry-run` and `--json` work as for `apply`.
+`bvault move <folder> <target>` moves a whole folder into `<target>` when that is a folder, and otherwise renames it to `<target>`; a folder note is renamed along with its folder. `bvault package <note>` turns a loose note into `<slug>/<slug>.md`. Both rewrite every link to the moved files in the vault's notes, `.base` files (wikilinks, paths and filters such as `file.inFolder("…")`) and `.canvas` files (the `file` of each card), leave the rest of each note (its `id` included) as it is, and write like `bvault apply`: one transaction, refused when it would add findings unless you pass `--allow-findings`. `--dry-run` and `--json` work as for `apply`. Files in ignored folders (such as `archive`) keep their links and are listed as a warning; `--include-ignored` updates them too (also for `bvault move --note` and `bvault adopt plan`). `.obsidian` is never touched.
 
 To bring an existing vault in line with the profile, `bvault adopt plan --vault <dir> > plan.json` lists, as JSON, the folders it would rename to the profile's folders (`00-inbox` → `inbox`), the notes whose links change, and the conflicts it leaves alone (for example when both `20-daily` and `daily` exist). Nothing is written. `bvault adopt apply plan.json --vault <dir>` applies that plan in one transaction, only while the vault is unchanged since the plan, and keeps the undo in `.bubble-vault/adopt-recovery.json`; `bvault adopt recover --vault <dir>` undoes it.
 
@@ -206,7 +207,8 @@ Then enable **Bubble Vault** under Settings → Community plugins. The sidebar o
 | **Task status** | Changes the status of a task and logs it as a bubble, with an optional reason. |
 | **Plan / Today / Deadline** | Sets or clears the plan date (`work_date`) or deadline (`due`) of a task. |
 | **Task from selection** | Asks for a task name (the selection's first line is proposed), makes a task note next to the note with the selection in its first bubble, and replaces the selection with a link to the task. |
-| **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. |
+| **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. An event or task moves into another dossier or contact wiki instead (or a new dossier), with Back, Finder, its owner links and a "Moved from" bubble. |
+| **Assign to dossier** | On an event or task: the same move into a dossier or contact wiki (or a new dossier), sets the task category for that wiki and adds the bubble "Assigned to [[wiki]]". `bvault assign <note> <owner> [--new]` does it from the command line. |
 
 Launchers reach the open note through the CLI, which opens the link in the background:
 
