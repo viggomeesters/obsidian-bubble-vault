@@ -7,6 +7,7 @@
 pub mod activity;
 pub mod add;
 pub mod capture;
+pub mod clean;
 pub mod date;
 pub mod event;
 pub mod frontmatter;

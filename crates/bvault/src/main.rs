@@ -37,6 +37,7 @@ USAGE:
   bvault check --vault <dir> [--paths <path>... | --folder <dir>] [--json] [--today <YYYY-MM-DD>]
   bvault fix <id> --vault <dir> [--with-links] [--dry-run] [--json] [--today <YYYY-MM-DD>]
   bvault fix --all --vault <dir> [--with-links] [--dry-run] [--json] [--today <YYYY-MM-DD>]
+  bvault fix --stdin --path <note> [--vault <dir>] [--json] [--today <YYYY-MM-DD>]
   bvault write-check --vault <dir> [--json] [--today <YYYY-MM-DD>]   (write set JSON on stdin)
   bvault apply --vault <dir> [--dry-run] [--allow-findings] [--json] [--today <YYYY-MM-DD>]
   bvault event path --date <YYYY-MM-DD> --title <text> [--parent <folder>] [--json]
@@ -67,6 +68,9 @@ check lists findings as `<id>  <message>`; [fix] marks a fix you can apply
 with `bvault fix <id>`, [auto] a fix that `fix --all` applies (rule mode fix).
 A fix that renames a note other notes link to needs --with-links, which also
 rewrites those links.
+fix --stdin cleans the note text on stdin as if it were at --path and
+prints the result; it writes nothing. Without --vault it uses the default
+profile and an empty vault.
 write-check reads a bubble-vault.write-set.v1 document from stdin and lists
 the findings the write set would add; apply writes it as one transaction
 (all or nothing) and refuses new findings unless --allow-findings is given.
@@ -104,6 +108,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["write-check"] => return writes::write_check(&flags),
         ["apply"] => return writes::apply(&flags),
         ["check"] => return checker::check(&flags),
+        ["fix"] if flags.has("stdin") => return checker::fix_stdin(&flags),
         _ => {}
     }
     let done = match words.as_slice() {

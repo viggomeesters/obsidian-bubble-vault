@@ -16,9 +16,15 @@ fn vault(name: &str) -> PathBuf {
 }
 
 fn bvault(vault: &Path, args: &[&str], stdin: &str) -> Output {
+    let mut all = args.to_vec();
+    all.extend(["--vault", vault.to_str().unwrap()]);
+    run(&all, stdin)
+}
+
+fn run(args: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_bvault"))
         .args(args)
-        .args(["--vault", vault.to_str().unwrap(), "--today", "2026-12-02"])
+        .args(["--today", "2026-12-02"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -128,5 +134,39 @@ fn apply_refuses_conflicts_and_bad_input() {
         fs::read_to_string(v.join("dossiers/house/house.md")).unwrap(),
         "# House\n"
     );
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn fix_stdin_cleans_a_note_without_writing() {
+    let v = vault("stdin");
+    let path = "inbox/20261202-x/20261202-x.md";
+    let note = "# X\n\nSee [[dossiers/house/house|House]].\n";
+    let out = bvault(&v, &["fix", "--stdin", "--path", path, "--json"], note);
+    assert_eq!(out.status.code(), Some(1), "{out:?}"); // `source` is left
+    let report = json(&out);
+    assert_eq!(report["schema"], "bubble-vault.note-fix.v1");
+    let after = report["after"].as_str().unwrap();
+    assert!(after.contains("See [[house]]."), "{after}");
+    assert!(after.starts_with("---\n"), "{after}");
+    let applied: Vec<&str> = report["applied"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["rule"].as_str().unwrap())
+        .collect();
+    assert!(applied.contains(&"link-style"), "{applied:?}");
+    assert_eq!(report["remaining"][0]["rule"], "event-source");
+    assert!(!v.join("inbox").exists());
+
+    // Without a vault, and as plain text: the cleaned note on stdout. A
+    // second pass changes nothing.
+    let first = run(&["fix", "--stdin", "--path", path], note);
+    let text = String::from_utf8(first.stdout).unwrap();
+    let second = run(&["fix", "--stdin", "--path", path], &text);
+    assert_eq!(String::from_utf8(second.stdout).unwrap(), text);
+
+    let bad = run(&["fix", "--stdin", "--path", "../x.md"], note);
+    assert_eq!(bad.status.code(), Some(2));
     fs::remove_dir_all(&v).unwrap();
 }

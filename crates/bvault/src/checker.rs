@@ -4,13 +4,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use bubble_vault_core::clean::clean_note;
 use bubble_vault_core::date::Date;
 use bubble_vault_core::links::rename_updates;
 use bubble_vault_core::rules::{EntryKind, Finding, Snapshot, check_all};
 use bubble_vault_core::{Change, Profile, WriteSet};
 use serde_json::{Value, json};
 
-use crate::report::{CHECK_SCHEMA, FIX_SCHEMA, change_summary, counts, finding_json};
+use crate::report::{
+    CHECK_SCHEMA, FIX_SCHEMA, NOTE_FIX_SCHEMA, change_summary, counts, finding_json,
+};
 
 pub(crate) use bubble_vault_fs::{apply, describe};
 
@@ -87,6 +90,61 @@ fn scope(vault: &Path, flags: &Flags) -> Result<Vec<String>, String> {
             Ok(path.to_string())
         })
         .collect()
+}
+
+/// `fix --stdin --path <p>`: clean one note's text read from stdin and
+/// print it; nothing is written. With `--vault` the rules see that vault
+/// (for links and folders), otherwise an empty one with default settings.
+pub(crate) fn fix_stdin(flags: &Flags) -> Result<Exit, String> {
+    if flags.has("all") {
+        return Err("use --stdin or --all, not both".into());
+    }
+    let path = flags.required("path")?;
+    bubble_vault_fs::check_relative(path)?;
+    if !path.ends_with(".md") {
+        return Err(format!("--path must name a note (.md): {path}"));
+    }
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+        .map_err(|e| format!("could not read stdin: {e}"))?;
+    let today = today(flags)?;
+    let (profile, base) = if flags.has("vault") {
+        let (vault, profile, _) = load(flags)?;
+        let snap = snapshot(&vault, &profile, today)?;
+        (profile, snap)
+    } else {
+        let empty = Snapshot {
+            entries: Vec::new(),
+            notes: BTreeMap::new(),
+            today,
+            base: None,
+        };
+        (Profile::default(), empty)
+    };
+    let cleaned = clean_note(&profile, &base, path, &text);
+    if flags.has("json") {
+        let list = |found: &[Finding]| -> Vec<Value> {
+            found.iter().map(|f| finding_json(&profile, f)).collect()
+        };
+        let out = json!({
+            "schema": NOTE_FIX_SCHEMA,
+            "path": path,
+            "after": cleaned.after,
+            "applied": list(&cleaned.applied),
+            "remaining": list(&cleaned.remaining),
+        });
+        println!("{out}");
+    } else {
+        print!("{}", cleaned.after);
+        for f in &cleaned.remaining {
+            eprintln!("bvault: left {}  {}", f.id(), f.message);
+        }
+    }
+    Ok(if cleaned.remaining.is_empty() {
+        Exit::Clean
+    } else {
+        Exit::Findings
+    })
 }
 
 pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {

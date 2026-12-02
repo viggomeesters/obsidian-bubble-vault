@@ -13,6 +13,7 @@ pub(crate) const CHECK_SCHEMA: &str = "bubble-vault.check.v1";
 pub(crate) const WRITE_CHECK_SCHEMA: &str = "bubble-vault.write-check.v1";
 pub(crate) const APPLY_SCHEMA: &str = "bubble-vault.apply.v1";
 pub(crate) const FIX_SCHEMA: &str = "bubble-vault.fix.v1";
+pub(crate) const NOTE_FIX_SCHEMA: &str = "bubble-vault.note-fix.v1";
 pub(crate) const RESULT_SCHEMA: &str = "bubble-vault.result.v1";
 pub(crate) const ERROR_SCHEMA: &str = "bubble-vault.error.v1";
 

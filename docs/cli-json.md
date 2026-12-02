@@ -114,6 +114,28 @@ Runs the same check, then applies the write set as one transaction: every new co
 
 `changes` summarises each change without its content.
 
+## `bvault fix --stdin`
+
+```bash
+generate-note | bvault fix --stdin --path inbox/20261202-call/20261202-call.md --vault ~/Notes --json
+```
+
+Cleans one note's text before another tool saves it. The text on stdin is checked as if it were at `--path`, and every fix that only changes that note's text is applied in turn (for example `link-style`, `event-frontmatter` or `shortcuts`). Fixes that rename, create or delete are not applied. With `--vault` the rules see that vault and its profile, for links and folders; without it they use the default profile and an empty vault. Nothing is written to disk.
+
+Without `--json` the cleaned text goes to stdout and the findings that are left to stderr. With `--json`:
+
+```json
+{
+  "schema": "bubble-vault.note-fix.v1",
+  "path": "inbox/20261202-call/20261202-call.md",
+  "after": "…the cleaned note…",
+  "applied": [],
+  "remaining": []
+}
+```
+
+`applied` and `remaining` hold findings in the same shape as in `check`. The exit code is 0 when nothing is left and 1 when findings remain.
+
 ## Other commands
 
 With `--json` these print one object as well:
@@ -135,5 +157,5 @@ When a command fails with `--json`, it prints `{"schema": "bubble-vault.error.v1
 | Code | Meaning |
 | --- | --- |
 | 0 | Done, and nothing to report. |
-| 1 | Findings: `check` found some in scope, `write-check` found new ones, or `apply` refused because of them. |
+| 1 | Findings: `check` found some in scope, `fix --stdin` left some, `write-check` found new ones, or `apply` refused because of them. |
 | 2 | Error: bad arguments, an invalid profile, or a read or write that failed. Nothing was written. |
