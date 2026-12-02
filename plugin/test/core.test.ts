@@ -110,6 +110,25 @@ test("task status, dates, from note and move", () => {
   assert.deepEqual(moved, { from: "inbox/20261201-call", to: "dossiers/20261201-call" });
 });
 
+test("an event moves to another wiki with bare links", () => {
+  const event = "dossiers/house/20261201-call/20261201-call.md";
+  const paths = [
+    "dossiers", "dossiers/dossiers.md", "dossiers/house", "dossiers/house/house.md",
+    "dossiers/garden", "dossiers/garden/garden.md", "dossiers/house/20261201-call", event,
+  ];
+  const owners = JSON.parse(wasm.noteOwners("", event, paths));
+  assert.deepEqual(owners, { owner: "dossiers/house", owners: ["dossiers/garden"], dossiers: "dossiers/dossiers.md" });
+  const text = '---\nwiki_target: "[[house]]"\n---\n\n# Call\n';
+  const changes = JSON.parse(
+    wasm.planOwnerMove("", event, text, "dossiers/garden", false, "2026-12-02T14:05", paths, undefined,
+      "---\ncategory: dossier\n---\n", "---\ncategory: dossier\n---\n"),
+  ) as { op: string; path?: string; after?: string; from?: string; to?: string }[];
+  assert.equal(changes[0].path, event);
+  assert.match(changes[0].after ?? "", /wiki_target: "\[\[garden\]\]"/);
+  assert.match(changes[0].after ?? "", /Moved from \[\[house\]\] to \[\[garden\]\]/);
+  assert.deepEqual(changes[1], { op: "rename", from: "dossiers/house/20261201-call", to: "dossiers/garden/20261201-call" });
+});
+
 test("profile settings read and write one key", () => {
   const s = JSON.parse(wasm.profileSettings(""));
   assert.equal(s.values["folders.inbox"], "inbox");

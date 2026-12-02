@@ -206,7 +206,7 @@ Then enable **Bubble Vault** under Settings → Community plugins. The sidebar o
 | **Task status** | Changes the status of a task and logs it as a bubble, with an optional reason. |
 | **Plan / Today / Deadline** | Sets or clears the plan date (`work_date`) or deadline (`due`) of a task. |
 | **Task from selection** | Asks for a task name (the selection's first line is proposed), makes a task note next to the note with the selection in its first bubble, and replaces the selection with a link to the task. |
-| **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. |
+| **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. An event or task moves into another dossier or contact wiki instead (or a new dossier), with Back, Finder, its owner links and a "Moved from" bubble. |
 
 Launchers reach the open note through the CLI, which opens the link in the background:
 

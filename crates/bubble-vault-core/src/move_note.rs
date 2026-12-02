@@ -5,11 +5,18 @@
 //! [`plan_folder_move`] and [`plan_package`] move a whole folder or turn a
 //! loose note into a package, and plan the link updates themselves.
 
+use crate::activity::{Bubble, Speaker, add_bubble};
+use crate::date::DateTime;
 use crate::event::is_package_note;
-use crate::links::{plan_link_updates, stem};
-use crate::profile::{NameCase, Profile};
+use crate::frontmatter::{self, yaml_string};
+use crate::links::{LinkIndex, link_to, plan_link_updates, rewrite_links, stem};
+use crate::profile::{Locale, NameCase, Profile};
+use crate::rules::folders::dated;
+use crate::rules::layout::{NoteKind, fixed_shortcuts, note_kind};
 use crate::rules::{Entry, EntryKind, Snapshot, is_skipped};
 use crate::slug::slugify;
+use crate::task::is_task;
+use crate::template::{task_category, within};
 use crate::writeset::{Change, WriteSet};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -34,6 +41,12 @@ pub enum MoveError {
     NoSlug(String),
     /// The links could not be updated (a hidden folder inside).
     Links(String),
+    /// Only an event or task package moves to another wiki.
+    NotAnEvent(String),
+    /// The folder is not a dossier or contact wiki.
+    NotAnOwner(String),
+    /// The note's text could not be updated.
+    Note(String),
 }
 
 impl std::fmt::Display for MoveError {
@@ -55,6 +68,9 @@ impl std::fmt::Display for MoveError {
             Self::NotLoose(p) => write!(f, "{p} already has its own folder"),
             Self::NoSlug(p) => write!(f, "no folder name can be made from {p}"),
             Self::Links(message) => f.write_str(message),
+            Self::NotAnEvent(p) => write!(f, "{p} is not an event or task package"),
+            Self::NotAnOwner(p) => write!(f, "'{p}' is not a dossier or contact wiki"),
+            Self::Note(message) => f.write_str(message),
         }
     }
 }
@@ -285,6 +301,294 @@ fn with_links(snapshot: &Snapshot, changes: Vec<Change>) -> Result<WriteSet, Mov
     let updates = plan_link_updates(snapshot, &plan).map_err(MoveError::Links)?;
     plan.changes.extend(updates);
     Ok(plan)
+}
+
+/// Why an event goes to another owner: Move note, or Assign to dossier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerAction {
+    Move,
+    Assign,
+}
+
+/// Source label of the bubble Move note writes.
+pub const MOVE_SOURCE: &str = "Move note";
+/// Source label of the bubble Assign to dossier writes.
+pub const ASSIGN_SOURCE: &str = "Assign to dossier";
+
+/// An event or task package that goes to another wiki (its owner).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnerMove<'a> {
+    /// The event note, `<pkg>/<pkg>.md`.
+    pub note: &'a str,
+    /// Its text now.
+    pub text: &'a str,
+    /// The wiki folder it goes in.
+    pub owner: &'a str,
+    pub action: OwnerAction,
+    pub at: DateTime,
+    /// The vault's folder on disk, for the Finder button.
+    pub base: Option<&'a str>,
+    /// The `category` of the current owner wiki and of the new one.
+    pub old_category: Option<&'a str>,
+    pub new_category: Option<&'a str>,
+}
+
+/// True when `path` (a folder note) is a wiki that can own events: a wiki
+/// in the dossiers or contacts folder, outside any event package.
+fn owner_wiki(profile: &Profile, path: &str) -> bool {
+    let f = &profile.folders;
+    let folder = path.rsplit_once('/').map_or("", |(d, _)| d);
+    note_kind(profile, path) == Some(NoteKind::Wiki)
+        && (within(folder, &f.dossiers) || within(folder, &f.contacts))
+        && !folder.split('/').any(|part| dated(part).is_some())
+}
+
+/// The wiki folder that owns `note` now, if any (an inbox event has none).
+pub fn current_owner(profile: &Profile, note: &str) -> Option<String> {
+    crate::capture::owner(profile, note)
+}
+
+/// The wikis `note` can move to: every dossier and contact wiki folder,
+/// without its current owner, sorted.
+pub fn owners(profile: &Profile, entries: &[Entry], note: &str) -> Vec<String> {
+    let current = current_owner(profile, note);
+    let mut out: Vec<String> = entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::File && owner_wiki(profile, &e.path))
+        .filter_map(|e| e.path.rsplit_once('/').map(|(d, _)| d.to_string()))
+        .filter(|folder| Some(folder) != current.as_ref())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The note of the wiki in `folder`.
+fn wiki_note(folder: &str) -> String {
+    let name = folder.rsplit('/').next().unwrap_or(folder);
+    format!("{folder}/{name}.md")
+}
+
+/// Plan the move of an event or task package into the wiki `m.owner`:
+/// first the note's own edits at its current path (Back and Finder for the
+/// new folder, frontmatter links to the old owner pointed at the new one, a
+/// task's `category` for the new owner, a bubble that tells what happened),
+/// then the renames (`<pkg>-2`, `-3` … when the name is taken). Link
+/// updates elsewhere are the caller's job (see [`plan_owner_move_links`]).
+pub fn plan_owner_move(
+    profile: &Profile,
+    entries: &[Entry],
+    m: &OwnerMove<'_>,
+) -> Result<Vec<Change>, MoveError> {
+    let note = clean_path(m.note);
+    if !entries
+        .iter()
+        .any(|e| e.path == note && e.kind == EntryKind::File)
+    {
+        return Err(MoveError::NoNote(note));
+    }
+    if note_kind(profile, &note) != Some(NoteKind::Event) {
+        return Err(MoveError::NotAnEvent(note));
+    }
+    let asked = clean_path(m.owner);
+    // The wiki as the vault spells it.
+    let owner_note = match exists_ci(entries, &wiki_note(&asked)) {
+        Some(e) if owner_wiki(profile, &e.path) => e.path.clone(),
+        _ => return Err(MoveError::NotAnOwner(asked)),
+    };
+    let owner = owner_note
+        .rsplit_once('/')
+        .map_or(String::new(), |(d, _)| d.to_string());
+    let package = note.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+    let old_owner = current_owner(profile, &note);
+    if old_owner.as_deref().map(str::to_lowercase) == Some(owner.to_lowercase())
+        || package.rsplit_once('/').map(|(p, _)| p.to_lowercase()) == Some(owner.to_lowercase())
+    {
+        return Err(MoveError::AlreadyThere(owner));
+    }
+    let low_package = package.to_lowercase();
+    if owner.to_lowercase().starts_with(&format!("{low_package}/")) {
+        return Err(MoveError::IntoItself(owner));
+    }
+    let name = package.rsplit('/').next().unwrap_or(&package).to_string();
+    let new_name = std::iter::once(name.clone())
+        .chain((2..=999).map(|n| format!("{name}-{n}")))
+        .find(|n| exists_ci(entries, &format!("{owner}/{n}")).is_none())
+        .ok_or_else(|| MoveError::Taken(format!("{owner}/{name}")))?;
+    let dest = format!("{owner}/{new_name}");
+
+    // Every file after the move, for the shortest links.
+    let inside = format!("{package}/");
+    let moved = |path: &str| -> String {
+        match path.strip_prefix(&inside) {
+            Some(rest) if rest == format!("{name}.md") => format!("{dest}/{new_name}.md"),
+            Some(rest) => format!("{dest}/{rest}"),
+            None => path.to_string(),
+        }
+    };
+    let files_before: Vec<&str> = entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::File)
+        .map(|e| e.path.as_str())
+        .collect();
+    let files_after: Vec<String> = files_before.iter().map(|f| moved(f)).collect();
+    let files_after: Vec<&str> = files_after.iter().map(String::as_str).collect();
+    let new_link = link_to(&files_after, &owner_note);
+    let old_link = match &old_owner {
+        Some(folder) => link_to(&files_after, &wiki_note(folder)),
+        None => {
+            let inbox = clean_path(&profile.folders.inbox);
+            let page = wiki_note(&inbox);
+            if inbox.is_empty() || !files_before.contains(&page.as_str()) {
+                inbox
+            } else {
+                link_to(&files_after, &page)
+            }
+        }
+    };
+
+    let mut text = m.text.to_string();
+    // Frontmatter links to the old owner wiki now name the new one.
+    if let Some(folder) = &old_owner {
+        let old_note = exists_ci(entries, &wiki_note(folder))
+            .map(|e| e.path.clone())
+            .unwrap_or_else(|| wiki_note(folder));
+        let index = LinkIndex::new(files_before.iter().copied());
+        let end = frontmatter_end(&text);
+        let head = rewrite_links(&text[..end], |link| {
+            // Bare: the alias of the old wiki would name the wrong one.
+            (index.resolve(link.target) == Some(old_note.as_str()))
+                .then(|| link.render(&new_link, None))
+        });
+        text = format!("{head}{}", &text[end..]);
+    }
+    // A task gets the task category of its new owner, unless set by hand.
+    if is_task(&text) {
+        let wanted = task_category(profile, m.new_category);
+        let current = frontmatter::get(&text, "category");
+        let default = &profile.templates.task_category;
+        let automatic = current
+            .as_deref()
+            .is_none_or(|c| c == task_category(profile, m.old_category) || c == default.as_str());
+        if automatic && current.as_deref() != Some(wanted) {
+            text = frontmatter::set(&text, "category", Some(&yaml_string(wanted)))
+                .map_err(|e| MoveError::Note(e.to_string()))?;
+        }
+    }
+    if let Some((_, _, fixed)) = fixed_shortcuts(profile, m.base, &dest, &text, Some(&package)) {
+        text = fixed;
+    }
+    let nl = profile.locale == Locale::Nl;
+    let (message, source) = match m.action {
+        OwnerAction::Move if nl => (
+            format!("Verplaatst van [[{old_link}]] naar [[{new_link}]]"),
+            MOVE_SOURCE,
+        ),
+        OwnerAction::Move => (
+            format!("Moved from [[{old_link}]] to [[{new_link}]]"),
+            MOVE_SOURCE,
+        ),
+        OwnerAction::Assign if nl => (format!("Toegewezen aan [[{new_link}]]"), ASSIGN_SOURCE),
+        OwnerAction::Assign => (format!("Assigned to [[{new_link}]]"), ASSIGN_SOURCE),
+    };
+    let bubble = Bubble {
+        at: m.at,
+        speaker: Speaker::Human,
+        author: &profile.author,
+        source,
+        text: &message,
+    };
+    text = add_bubble(profile, &text, &bubble).map_err(|e| MoveError::Note(e.to_string()))?;
+
+    let mut changes = vec![
+        Change::Replace {
+            path: note.clone(),
+            before: m.text.to_string(),
+            after: text,
+        },
+        Change::Rename {
+            from: package.clone(),
+            to: dest.clone(),
+        },
+    ];
+    if new_name != name {
+        changes.push(Change::Rename {
+            from: format!("{dest}/{name}.md"),
+            to: format!("{dest}/{new_name}.md"),
+        });
+    }
+    Ok(changes)
+}
+
+/// [`plan_owner_move`] with every link to the moved files updated; the
+/// wikis' categories come from the snapshot when `m` leaves them out. A link
+/// update of the event itself goes into its one edit.
+pub fn plan_owner_move_links(
+    profile: &Profile,
+    snapshot: &Snapshot,
+    m: &OwnerMove<'_>,
+) -> Result<WriteSet, MoveError> {
+    let read = |p: &str| snapshot.notes.get(p).map(String::as_str);
+    let old_category = crate::capture::owner_category(profile, m.note, read);
+    let new_note = wiki_note(&clean_path(m.owner));
+    let new_note = exists_ci(&snapshot.entries, &new_note).map_or(new_note, |e| e.path.clone());
+    let new_category = read(&new_note).and_then(|text| frontmatter::get(text, "category"));
+    let m = OwnerMove {
+        old_category: m.old_category.or(old_category.as_deref()),
+        new_category: m.new_category.or(new_category.as_deref()),
+        ..*m
+    };
+    let changes = plan_owner_move(profile, &snapshot.entries, &m)?;
+    let Some(Change::Replace { path, after, .. }) = changes.first() else {
+        return Ok(WriteSet { changes });
+    };
+    // The links are planned on the vault with the event already edited.
+    let mut edited = snapshot.clone();
+    edited.notes.insert(path.clone(), after.clone());
+    let renames = WriteSet {
+        changes: changes[1..].to_vec(),
+    };
+    let updates = plan_link_updates(&edited, &renames).map_err(MoveError::Links)?;
+    let new_path = renames.changes.iter().fold(path.clone(), |p, c| match c {
+        Change::Rename { from, to } if p == *from => to.clone(),
+        Change::Rename { from, to } => match p.strip_prefix(&format!("{from}/")) {
+            Some(rest) => format!("{to}/{rest}"),
+            None => p,
+        },
+        _ => p,
+    });
+    let mut changes = changes;
+    for update in updates {
+        match update {
+            Change::Replace {
+                path: ref p,
+                after: ref linked,
+                ..
+            } if *p == new_path => {
+                if let Some(Change::Replace { after, .. }) = changes.first_mut() {
+                    *after = linked.clone();
+                }
+            }
+            other => changes.push(other),
+        }
+    }
+    Ok(WriteSet { changes })
+}
+
+/// Where the frontmatter ends: just past its closing `---` line, or 0.
+fn frontmatter_end(text: &str) -> usize {
+    let mut lines = text.split_inclusive('\n');
+    let mut end = match lines.next() {
+        Some(first) if first.trim_end() == "---" => first.len(),
+        _ => return 0,
+    };
+    for line in lines {
+        end += line.len();
+        if line.trim_end() == "---" {
+            return end;
+        }
+    }
+    0
 }
 
 #[cfg(test)]
@@ -643,5 +947,382 @@ mod tests {
             plan_package(&p, &taken, "inbox/other.md"),
             Err(MoveError::Taken("inbox/other".into()))
         );
+    }
+
+    // ---- Moving an event to another owner (#42) ----------------------------
+
+    mod owner {
+        use super::super::*;
+        use crate::add;
+        use crate::capture::{self, Capture, Kind};
+        use crate::rules::{Finding, check_all};
+        use crate::writeset::apply_to_snapshot;
+
+        const BASE: &str = "/vault";
+
+        fn at() -> DateTime {
+            DateTime::parse("2026-12-02T14:05").unwrap()
+        }
+
+        fn later() -> DateTime {
+            DateTime::parse("2026-12-03T09:30").unwrap()
+        }
+
+        fn created(change: Change) -> (String, String) {
+            match change {
+                Change::Create { path, content } => (path, content),
+                other => panic!("{other:?}"),
+            }
+        }
+
+        /// A vault with two dossier wikis, made like New wiki makes them, an
+        /// event in `house` and a task in the inbox.
+        fn vault(p: &Profile) -> Snapshot {
+            let mut files: Vec<(String, String)> = vec![
+                ("HOME.md".into(), "# Home\n".into()),
+                ("inbox/inbox.md".into(), "# Inbox\n".into()),
+                ("dossiers/dossiers.md".into(), "# Dossiers\n".into()),
+            ];
+            for name in ["House", "Garden"] {
+                let add::Plan::Create { changes, .. } = add::plan(
+                    p,
+                    "dossiers/dossiers.md",
+                    name,
+                    at(),
+                    "id",
+                    Some(BASE),
+                    |_| false,
+                )
+                .unwrap() else {
+                    panic!("expected a wiki")
+                };
+                files.extend(changes.into_iter().map(created));
+            }
+            let capture = |kind, text| Capture {
+                kind,
+                text,
+                at: at(),
+                author: &p.author,
+                base: Some(BASE),
+                title: None,
+                owner: None,
+            };
+            files.push(created(
+                capture::plan_in(
+                    p,
+                    &capture(Kind::Note, "Call roofer"),
+                    "dossiers/house",
+                    &p.capture.note_source,
+                    |_| false,
+                )
+                .unwrap(),
+            ));
+            files.push(created(
+                capture::plan(p, &capture(Kind::Task, "Buy seeds"), |_| false).unwrap(),
+            ));
+            let mut entries: Vec<Entry> = Vec::new();
+            for (path, _) in &files {
+                let parts: Vec<&str> = path.split('/').collect();
+                for i in 1..parts.len() {
+                    let folder = parts[..i].join("/");
+                    if !entries.iter().any(|e| e.path == folder) {
+                        entries.push(Entry {
+                            path: folder,
+                            kind: EntryKind::Folder,
+                        });
+                    }
+                }
+                entries.push(Entry {
+                    path: path.clone(),
+                    kind: EntryKind::File,
+                });
+            }
+            Snapshot {
+                entries,
+                notes: files
+                    .into_iter()
+                    .filter(|(p, _)| p.ends_with(".md"))
+                    .collect(),
+                today: at().date,
+                time: Some(later().time),
+                base: Some(BASE.into()),
+                snippets: Default::default(),
+            }
+        }
+
+        fn note_in<'a>(snap: &'a Snapshot, folder: &str) -> &'a str {
+            snap.notes
+                .keys()
+                .find(|p| {
+                    p.starts_with(&format!("{folder}/"))
+                        && p.matches('/').count() == folder.matches('/').count() + 2
+                })
+                .map(String::as_str)
+                .unwrap()
+        }
+
+        fn findings(p: &Profile, snap: &Snapshot, paths: &[&str]) -> Vec<Finding> {
+            check_all(p, snap)
+                .into_iter()
+                .filter(|f| paths.contains(&f.path.as_str()))
+                .collect()
+        }
+
+        fn owner_move<'a>(
+            note: &'a str,
+            text: &'a str,
+            owner: &'a str,
+            action: OwnerAction,
+        ) -> OwnerMove<'a> {
+            OwnerMove {
+                note,
+                text,
+                owner,
+                action,
+                at: later(),
+                base: Some(BASE),
+                old_category: None,
+                new_category: None,
+            }
+        }
+
+        #[test]
+        fn owners_are_wikis_without_the_current_one() {
+            let p = Profile::default();
+            let snap = vault(&p);
+            let event = note_in(&snap, "dossiers/house").to_string();
+            assert_eq!(owners(&p, &snap.entries, &event), vec!["dossiers/garden"]);
+            let task = note_in(&snap, "inbox").to_string();
+            assert_eq!(
+                owners(&p, &snap.entries, &task),
+                vec!["dossiers/garden", "dossiers/house"]
+            );
+        }
+
+        #[test]
+        fn event_moves_to_an_existing_dossier_and_stays_clean() {
+            let p = Profile::default();
+            let mut snap = vault(&p);
+            let event = note_in(&snap, "dossiers/house").to_string();
+            // An owner field and a link from the old wiki.
+            let text = snap.notes[&event].replacen(
+                "type: note\n",
+                "type: note\nwiki_target: \"[[house]]\"\n",
+                1,
+            );
+            snap.notes.insert(event.clone(), text.clone());
+            let wiki = "dossiers/house/house.md".to_string();
+            let name = crate::links::stem(&event).to_string();
+            let linked = format!("{}\nSee [[{name}]].\n", snap.notes[&wiki]);
+            snap.notes.insert(wiki.clone(), linked);
+            let wikis = ["dossiers/house/house.md", "dossiers/garden/garden.md"];
+            let mut watched: Vec<&str> = wikis.to_vec();
+            watched.push(&event);
+            let before = findings(&p, &snap, &watched);
+            assert!(before.iter().all(|f| f.path != event), "{before:#?}");
+
+            let plan = plan_owner_move_links(
+                &p,
+                &snap,
+                &owner_move(&event, &text, "dossiers/garden", OwnerAction::Move),
+            )
+            .unwrap();
+            let after = apply_to_snapshot(&p, &snap, &plan).unwrap();
+            let moved = format!("dossiers/garden/{name}/{name}.md");
+            let note = &after.notes[&moved];
+            assert!(note.contains("wiki_target: \"[[garden]]\"\n"), "{note}");
+            assert!(note.contains("> - [[dossiers/garden/garden|"), "{note}");
+            assert!(
+                note.contains(&format!(
+                    "> - [Finder](file:///vault/dossiers/garden/{name})"
+                )),
+                "{note}"
+            );
+            assert!(
+                note.contains("> Moved from [[house]] to [[garden]]\n"),
+                "{note}"
+            );
+            assert!(note.contains("· Move note*"), "{note}");
+            assert!(note.contains("2026-12-03"), "{note}");
+            // The old wiki's link still finds the event.
+            assert!(after.notes[&wiki].contains(&format!("[[{name}]]")));
+
+            let mut watched: Vec<&str> = wikis.to_vec();
+            watched.push(&moved);
+            let now = findings(&p, &after, &watched);
+            let old: Vec<(String, String)> = before
+                .iter()
+                .map(|f| (f.path.clone(), f.message.clone()))
+                .collect();
+            let new: Vec<(String, String)> = now
+                .iter()
+                .map(|f| (f.path.clone(), f.message.clone()))
+                .collect();
+            assert_eq!(new, old, "{now:#?}");
+        }
+
+        #[test]
+        fn event_moves_to_a_new_dossier() {
+            let p = Profile::default();
+            let snap = vault(&p);
+            let event = note_in(&snap, "dossiers/house").to_string();
+            let add::Plan::Create {
+                path: wiki,
+                changes,
+                ..
+            } = add::plan(
+                &p,
+                "dossiers/dossiers.md",
+                "Roof",
+                later(),
+                "id2",
+                Some(BASE),
+                |f| snap.entries.iter().any(|e| e.path == f),
+            )
+            .unwrap()
+            else {
+                panic!("expected a wiki")
+            };
+            let with_wiki = apply_to_snapshot(&p, &snap, &WriteSet { changes }).unwrap();
+            let text = snap.notes[&event].clone();
+            let plan = plan_owner_move_links(
+                &p,
+                &with_wiki,
+                &owner_move(&event, &text, "dossiers/roof", OwnerAction::Move),
+            )
+            .unwrap();
+            let after = apply_to_snapshot(&p, &with_wiki, &plan).unwrap();
+            let name = crate::links::stem(&event);
+            let moved = format!("dossiers/roof/{name}/{name}.md");
+            assert!(after.notes[&moved].contains("Moved from [[house]] to [[roof]]"));
+            let found = findings(&p, &after, &[moved.as_str(), wiki.as_str()]);
+            let before = findings(&p, &with_wiki, &[wiki.as_str()]);
+            assert_eq!(found.len(), before.len(), "{found:#?}");
+        }
+
+        #[test]
+        fn inbox_task_is_assigned_with_its_category() {
+            let mut p = Profile {
+                locale: Locale::Nl,
+                ..Profile::default()
+            };
+            p.templates.task_category = "inbox-task".into();
+            let snap = vault(&p);
+            let task = note_in(&snap, "inbox").to_string();
+            let text = snap.notes[&task].clone();
+            assert_eq!(
+                frontmatter::get(&text, "category").as_deref(),
+                Some("inbox-task")
+            );
+            let mut m = owner_move(&task, &text, "dossiers/house", OwnerAction::Assign);
+            let category = p
+                .templates
+                .wiki
+                .iter()
+                .find(|w| !w.task_category.is_empty())
+                .map(|w| (w.category.clone(), w.task_category.clone()));
+            if let Some((cat, _)) = &category {
+                m.new_category = Some(cat);
+            }
+            let plan = plan_owner_move_links(&p, &snap, &m).unwrap();
+            let after = apply_to_snapshot(&p, &snap, &plan).unwrap();
+            let name = crate::links::stem(&task);
+            let note = &after.notes[&format!("dossiers/house/{name}/{name}.md")];
+            assert!(note.contains("> Toegewezen aan [[house]]\n"), "{note}");
+            assert!(note.contains("· Assign to dossier*"), "{note}");
+            let wanted = category.map_or("inbox-task".to_string(), |(_, t)| t);
+            assert_eq!(frontmatter::get(note, "category"), Some(wanted), "{note}");
+            assert!(note.contains("> - [[dossiers/house/house|"), "{note}");
+        }
+
+        #[test]
+        fn event_moves_between_dossiers_and_a_taken_name_gets_a_suffix() {
+            let p = Profile::default();
+            let mut snap = vault(&p);
+            let event = note_in(&snap, "dossiers/house").to_string();
+            let name = crate::links::stem(&event).to_string();
+            // The garden already has an event of that name.
+            for (path, kind) in [
+                (format!("dossiers/garden/{name}"), EntryKind::Folder),
+                (format!("dossiers/garden/{name}/{name}.md"), EntryKind::File),
+            ] {
+                snap.entries.push(Entry { path, kind });
+            }
+            let text = snap.notes[&event].clone();
+            let plan = plan_owner_move_links(
+                &p,
+                &snap,
+                &owner_move(&event, &text, "dossiers/garden", OwnerAction::Assign),
+            )
+            .unwrap();
+            let dest = format!("dossiers/garden/{name}-2");
+            assert_eq!(
+                plan.changes[1..3].to_vec(),
+                vec![
+                    Change::Rename {
+                        from: format!("dossiers/house/{name}"),
+                        to: dest.clone(),
+                    },
+                    Change::Rename {
+                        from: format!("{dest}/{name}.md"),
+                        to: format!("{dest}/{name}-2.md"),
+                    },
+                ]
+            );
+            let after = apply_to_snapshot(&p, &snap, &plan).unwrap();
+            let note = &after.notes[&format!("{dest}/{name}-2.md")];
+            assert!(note.contains("Assigned to [[garden]]"), "{note}");
+            assert!(note.contains(&format!("(file:///vault/{dest})")), "{note}");
+        }
+
+        #[test]
+        fn only_events_move_to_owners_and_not_to_their_own() {
+            let p = Profile::default();
+            let snap = vault(&p);
+            let event = note_in(&snap, "dossiers/house").to_string();
+            let text = snap.notes[&event].clone();
+            let plan = |note: &str, owner: &str| {
+                plan_owner_move(
+                    &p,
+                    &snap.entries,
+                    &owner_move(note, &text, owner, OwnerAction::Move),
+                )
+            };
+            assert_eq!(
+                plan(&event, "dossiers/house"),
+                Err(MoveError::AlreadyThere("dossiers/house".into()))
+            );
+            assert_eq!(
+                plan(&event, "inbox"),
+                Err(MoveError::NotAnOwner("inbox".into()))
+            );
+            assert_eq!(
+                plan(&event, "dossiers/nowhere"),
+                Err(MoveError::NotAnOwner("dossiers/nowhere".into()))
+            );
+            assert_eq!(
+                plan("dossiers/house/house.md", "dossiers/garden"),
+                Err(MoveError::NotAnEvent("dossiers/house/house.md".into()))
+            );
+        }
+
+        #[test]
+        fn finder_follows_the_move_without_a_base() {
+            let p = Profile::default();
+            let snap = vault(&p);
+            let event = note_in(&snap, "dossiers/house").to_string();
+            let text = snap.notes[&event].clone();
+            let mut m = owner_move(&event, &text, "dossiers/garden", OwnerAction::Move);
+            m.base = None;
+            let changes = plan_owner_move(&p, &snap.entries, &m).unwrap();
+            let Change::Replace { after, .. } = &changes[0] else {
+                panic!("{changes:?}")
+            };
+            let name = crate::links::stem(&event);
+            assert!(
+                after.contains(&format!("(file:///vault/dossiers/garden/{name})")),
+                "{after}"
+            );
+        }
     }
 }
