@@ -357,7 +357,7 @@ fn plans_a_package_with_manifest_and_attachments() {
         planned.attachments,
         [
             format!("{pkg}/files/offer.pdf"),
-            format!("{pkg}/files/notes.md")
+            format!("{pkg}/files/notes.md.txt")
         ]
     );
     let Change::Create { content: note, .. } = &planned.raw.plan.changes[0] else {
@@ -386,7 +386,7 @@ fn plans_a_package_with_manifest_and_attachments() {
     let names: Vec<&str> = m.files.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(
         names,
-        ["Roof offer.eml", "files/offer.pdf", "files/notes.md"]
+        ["Roof offer.eml", "files/offer.pdf", "files/notes.md.txt"]
     );
     // The planned vault passes the rules, and the bubble lands on the topic.
     let after = apply_to_snapshot(&profile, &snapshot, &planned.raw.plan).unwrap();
@@ -473,7 +473,7 @@ fn the_rule_reports_broken_manifests_only() {
     let mut manifests = BTreeMap::new();
     manifests.insert("d/x/raw/p/manifest.toml".to_string(), good.clone());
     manifests.insert("d/x/raw/q/manifest.toml".to_string(), good);
-    let findings = check(&profile, &manifests, |path| {
+    let findings = check(&profile, &snap(&[], &[]), &manifests, |path| {
         (path == "d/x/raw/p/a.eml").then(|| digest(1, SHA_A))
     });
     assert_eq!(findings.len(), 1);
@@ -483,7 +483,7 @@ fn the_rule_reports_broken_manifests_only() {
     assert!(findings[0].fix.is_none());
 
     let off = layered("[rules]\nmail-manifest = \"off\"\n");
-    assert!(check(&off, &manifests, |_| None).is_empty());
+    assert!(check(&off, &snap(&[], &[]), &manifests, |_| None).is_empty());
 }
 
 #[test]
@@ -499,4 +499,146 @@ fn manifest_paths_are_inside_raw_packages() {
         &[],
     );
     assert_eq!(manifest_paths(&profile, &s), ["d/x/raw/p/manifest.toml"]);
+}
+
+#[test]
+fn offsets_past_23_hours_are_no_date() {
+    assert_eq!(parse_date("Mon, 30 Nov 2026 14:05:00 +2500"), None);
+    assert_eq!(parse_date("Mon, 30 Nov 2026 14:05:00 -2400"), None);
+    assert_eq!(
+        parse_date("Mon, 30 Nov 2026 14:05:00 +2359").as_deref(),
+        Some("2026-11-30T14:05:00+23:59")
+    );
+    assert!(matches!(
+        parse(b"Message-ID: <x@example.test>\nDate: Mon, 30 Nov 2026 14:05:00 +2500\n\nx"),
+        Err(MailError::BadDate(_))
+    ));
+}
+
+/// A mail with `n` attachments, all named `a.pdf`.
+fn many_attachments(n: usize) -> Vec<u8> {
+    let mut mail = String::from(
+        "Message-ID: <many@example.test>\r\nDate: Mon, 30 Nov 2026 14:05:00 +0100\r\n\
+         Content-Type: multipart/mixed; boundary=b\r\n\r\n",
+    );
+    for _ in 0..n {
+        mail.push_str("--b\r\nContent-Disposition: attachment; filename=\"a.pdf\"\r\n\r\nx\r\n");
+    }
+    mail.push_str("--b--\r\n");
+    mail.into_bytes()
+}
+
+#[test]
+fn equal_names_stay_linear_and_attachments_are_capped() {
+    let mut names = Namer::default();
+    let taken: Vec<String> = (0..20_000).map(|_| names.take("a.pdf")).collect();
+    assert_eq!(taken[0], "a.pdf");
+    assert_eq!(taken[1], "a-2.pdf");
+    assert_eq!(taken[19_999], "a-20000.pdf");
+    // A name already handed out explicitly is skipped.
+    let mut names = Namer::default();
+    names.reserve("B-2.txt");
+    assert_eq!(names.take("b.txt"), "b.txt");
+    assert_eq!(names.take("b.txt"), "b-3.txt");
+
+    let mail = parse(&many_attachments(MAX_ATTACHMENTS)).unwrap();
+    assert_eq!(mail.attachments.len(), MAX_ATTACHMENTS);
+    assert_eq!(mail.attachments[MAX_ATTACHMENTS - 1].name, "a-1000.pdf");
+    assert!(matches!(
+        parse(&many_attachments(MAX_ATTACHMENTS + 1)),
+        Err(MailError::Malformed(_))
+    ));
+}
+
+#[test]
+fn markdown_attachments_are_kept_as_text_files() {
+    let mail = "Message-ID: <md@example.test>\r\nDate: Mon, 30 Nov 2026 14:05:00 +0100\r\n\
+        Content-Type: multipart/mixed; boundary=b\r\n\r\n\
+        --b\r\nContent-Disposition: attachment; filename=\"notes.md\"\r\n\r\n---\r\nid: HOUSE-R01\r\n---\r\n\
+        --b\r\nContent-Disposition: attachment; filename=\"Read Me.MARKDOWN\"\r\n\r\nx\r\n\
+        --b--\r\n";
+    let mail = parse(mail.as_bytes()).unwrap();
+    let names: Vec<&str> = mail.attachments.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["notes.md.txt", "Read Me.MARKDOWN.txt"]);
+    assert_eq!(inert_name("a.md.txt"), "a.md.txt");
+    assert_eq!(inert_name("a.pdf"), "a.pdf");
+}
+
+#[test]
+fn safe_names_drop_risky_characters() {
+    assert_eq!(safe_name("a[1]#x^y|z.pdf", "f"), "a_1__x_y_z.pdf");
+    assert_eq!(safe_name("invoice\u{202E}fdp.exe", "f"), "invoicefdp.exe");
+    assert_eq!(safe_name("a\u{200B}b.txt", "f"), "ab.txt");
+    assert_eq!(safe_name("report. . ", "f"), "report");
+    assert_eq!(safe_name("../.hidden", "f"), "hidden");
+    assert_eq!(safe_name("CON", "f"), "_CON");
+    assert_eq!(safe_name("nul.txt", "f"), "_nul.txt");
+    assert_eq!(safe_name("Com1.tar.gz", "f"), "_Com1.tar.gz");
+    assert_eq!(safe_name("lpt9", "f"), "_lpt9");
+    assert_eq!(safe_name("COM0.txt", "f"), "COM0.txt");
+    assert_eq!(safe_name("console.txt", "f"), "console.txt");
+    assert_eq!(safe_name("\u{202E}. ", "attachment-1"), "attachment-1");
+}
+
+#[test]
+fn only_mail_manifests_are_checked() {
+    let profile = layered("");
+    let broken = "schema = \"other.tool.v1\"\nitems = 3\n".to_string();
+    let mail_note = "---\nid: X-R01\nmessage_id: \"<a@example.test>\"\n---\n\n# Q\n";
+    let plain_note = "---\nid: X-R02\n---\n\n# P\n";
+    let s = snap(
+        &[],
+        &[
+            ("d/x/raw/p/p.md", plain_note),
+            ("d/x/raw/q/q.md", mail_note),
+        ],
+    );
+    let mut manifests = BTreeMap::new();
+    // Another tool's manifest in a package without a message id: skipped.
+    manifests.insert("d/x/raw/p/manifest.toml".to_string(), broken.clone());
+    // The same text in a mail package: checked.
+    manifests.insert("d/x/raw/q/manifest.toml".to_string(), broken);
+    // A mail manifest by its schema, in a package without a folder note.
+    let good = manifest(&[("a.eml", Role::Original, 1, SHA_A)]);
+    manifests.insert("d/x/raw/r/manifest.toml".to_string(), good);
+    let findings = check(&profile, &s, &manifests, |_| None);
+    let paths: Vec<&str> = findings.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["d/x/raw/q/manifest.toml", "d/x/raw/r/manifest.toml"]
+    );
+    assert!(!is_mail_manifest(
+        &profile,
+        &s,
+        "d/x/raw/p/manifest.toml",
+        "not toml ["
+    ));
+}
+
+#[test]
+fn plan_caps_attachments() {
+    let profile = layered("");
+    let meta = meta();
+    let original = digest(100, SHA_A);
+    let d = digest(1, SHA_B);
+    let parts: Vec<Part<'_>> = (0..=MAX_ATTACHMENTS)
+        .map(|_| Part {
+            origin: Origin::External {
+                name: "a.pdf",
+                from: "/staging/a.pdf",
+                size: 1,
+                sha256: SHA_B,
+            },
+            digest: &d,
+        })
+        .collect();
+    assert!(
+        plan(
+            &profile,
+            &vault(),
+            &[],
+            &request("dossiers/house", &meta, &original, &parts)
+        )
+        .is_err()
+    );
 }

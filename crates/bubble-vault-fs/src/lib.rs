@@ -360,6 +360,16 @@ pub fn describe(change: &Change) -> String {
     }
 }
 
+/// The size and SHA-256 (lowercase hex) of bytes already in memory.
+pub fn digest_bytes(bytes: &[u8]) -> (u64, String) {
+    use sha2::{Digest, Sha256};
+    let hex = Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    (bytes.len() as u64, hex)
+}
+
 /// The size and SHA-256 (lowercase hex) of the file at `path`, read in
 /// chunks so large files are fine.
 pub fn digest(path: &Path) -> Result<(u64, String)> {

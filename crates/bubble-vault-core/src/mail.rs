@@ -10,7 +10,7 @@
 //! [`read_manifest`] and [`validate`] as a library; `bvault check` runs them
 //! as the rule `mail-manifest` ([`check`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::date::{Date, DateTime};
 use crate::frontmatter::{self, yaml_string};
@@ -29,6 +29,9 @@ pub const RULE: &str = "mail-manifest";
 
 /// How deep multipart parts may nest before the mail is refused.
 const MAX_DEPTH: usize = 20;
+
+/// The most attachments one mail may have; more is refused as malformed.
+pub const MAX_ATTACHMENTS: usize = 1000;
 
 // ---------------------------------------------------------------------------
 // Parsing a mail
@@ -107,10 +110,9 @@ pub fn parse(bytes: &[u8]) -> Result<Mail, MailError> {
     let mut attachments = Vec::new();
     walk(&fields, body, &mut attachments, 0)?;
     // Names are unique within the mail.
-    let mut seen = BTreeSet::new();
+    let mut names = Namer::default();
     for a in &mut attachments {
-        a.name = unique(&a.name, &seen);
-        seen.insert(a.name.to_lowercase());
+        a.name = names.take(&a.name);
     }
     Ok(Mail {
         meta: Meta {
@@ -475,6 +477,11 @@ fn walk(
     if !attached {
         return Ok(());
     }
+    if out.len() >= MAX_ATTACHMENTS {
+        return Err(MailError::Malformed(format!(
+            "more than {MAX_ATTACHMENTS} attachments"
+        )));
+    }
     let encoding = header(fields, "content-transfer-encoding")
         .unwrap_or("7bit")
         .trim()
@@ -533,41 +540,125 @@ fn multipart<'a>(body: &'a [u8], boundary: &str) -> Vec<&'a [u8]> {
     parts
 }
 
-/// A file name safe in the vault: the last path part, without control
-/// characters or characters other systems refuse, not hidden.
+/// A file name safe in the vault: the last path part, without control or
+/// format characters (such as U+202E), without characters other systems or
+/// wiki links refuse, not hidden, without trailing dots or spaces, and not a
+/// reserved Windows device name. A Markdown attachment gets an extra `.txt`
+/// (see [`inert_name`]).
 fn safe_name(name: &str, fallback: &str) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or("");
     let clean: String = last
         .chars()
+        .filter(|c| !is_format_char(*c))
         .map(|c| {
-            if c.is_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+            if c.is_control()
+                || matches!(
+                    c,
+                    ':' | '*' | '?' | '"' | '<' | '>' | '|' | '[' | ']' | '#' | '^'
+                )
+            {
                 '_'
             } else {
                 c
             }
         })
         .collect();
-    let clean = clean.trim().trim_start_matches('.').trim().to_string();
+    let clean = clean
+        .trim()
+        .trim_start_matches('.')
+        .trim_end_matches(['.', ' '])
+        .trim()
+        .to_string();
     if clean.is_empty() {
-        fallback.to_string()
+        return inert_name(fallback);
+    }
+    let stem = clean.split('.').next().unwrap_or("").trim_end();
+    let reserved = matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+    ) || (stem.len() == 4
+        && ["COM", "LPT"]
+            .iter()
+            .any(|p| stem[..3].eq_ignore_ascii_case(p))
+        && matches!(stem.as_bytes()[3], b'1'..=b'9'));
+    let clean = if reserved { format!("_{clean}") } else { clean };
+    inert_name(&clean)
+}
+
+/// Unicode format characters (general category Cf): invisible marks such as
+/// the bidi overrides that can disguise a file name.
+fn is_format_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x00AD
+            | 0x0600..=0x0605
+            | 0x061C
+            | 0x06DD
+            | 0x070F
+            | 0x0890..=0x0891
+            | 0x08E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
+}
+
+/// A Markdown attachment (`.md`, `.markdown`) with an extra `.txt`, so it
+/// is kept as a file and does not become a note with the sender's
+/// frontmatter.
+pub fn inert_name(name: &str) -> String {
+    let lower = name.to_lowercase();
+    if lower.ends_with(".md") || lower.ends_with(".markdown") {
+        format!("{name}.txt")
     } else {
-        clean
+        name.to_string()
     }
 }
 
-/// `name`, or `name-2.ext`, `name-3.ext` … when it is in `taken` (lowercase).
-fn unique(name: &str, taken: &BTreeSet<String>) -> String {
-    if !taken.contains(&name.to_lowercase()) {
-        return name.to_string();
+/// Hands out names that are unique without regard to case: `name`, or
+/// `name-2.ext`, `name-3.ext` … Each name keeps its own counter, so many
+/// equal names stay linear.
+#[derive(Default)]
+struct Namer {
+    taken: HashSet<String>,
+    next: HashMap<String, u32>,
+}
+
+impl Namer {
+    /// Mark `name` as used without handing it out.
+    fn reserve(&mut self, name: &str) {
+        self.taken.insert(name.to_lowercase());
     }
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() => (s, format!(".{e}")),
-        _ => (name, String::new()),
-    };
-    (2..)
-        .map(|n| format!("{stem}-{n}{ext}"))
-        .find(|n| !taken.contains(&n.to_lowercase()))
-        .expect("a free name")
+
+    fn take(&mut self, name: &str) -> String {
+        let lower = name.to_lowercase();
+        if self.taken.insert(lower.clone()) {
+            return name.to_string();
+        }
+        let (stem, ext) = match name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() => (s, format!(".{e}")),
+            _ => (name, String::new()),
+        };
+        let n = self.next.entry(lower).or_insert(2);
+        loop {
+            let candidate = format!("{stem}-{n}{ext}");
+            *n += 1;
+            if self.taken.insert(candidate.to_lowercase()) {
+                return candidate;
+            }
+        }
+    }
 }
 
 /// An RFC 5322 date (`Mon, 30 Nov 2026 14:05:00 +0100`) as
@@ -624,7 +715,7 @@ pub fn parse_date(text: &str) -> Option<String> {
         {
             let hours: u32 = z[1..3].parse().ok()?;
             let minutes: u32 = z[3..5].parse().ok()?;
-            if minutes > 59 {
+            if hours > 23 || minutes > 59 {
                 return None;
             }
             format!("{}{hours:02}:{minutes:02}", &z[..1])
@@ -864,7 +955,7 @@ pub fn read_manifest(text: &str) -> Result<Manifest, Vec<String>> {
             "files must hold exactly one original, not {originals}"
         ));
     }
-    let mut seen = BTreeSet::new();
+    let mut seen = HashSet::new();
     for f in &files {
         if !f.name.is_empty() && !seen.insert(f.name.to_lowercase()) {
             problems.push(format!("{} is listed more than once", f.name));
@@ -945,8 +1036,10 @@ pub fn existing<'a>(
 // ---------------------------------------------------------------------------
 // The rule
 
-/// The manifests of the vault: files named `mail.manifest` inside a raw
-/// package, not hidden, ignored or in the templates folder.
+/// The manifest candidates of the vault: files named `mail.manifest`
+/// inside a raw package, not hidden, ignored or in the templates folder.
+/// [`check`] keeps only the mail manifests among them
+/// ([`is_mail_manifest`]).
 pub fn manifest_paths(profile: &Profile, snapshot: &Snapshot) -> Vec<String> {
     snapshot
         .entries
@@ -959,16 +1052,39 @@ pub fn manifest_paths(profile: &Profile, snapshot: &Snapshot) -> Vec<String> {
         .collect()
 }
 
-/// The rule `mail-manifest`: one finding per manifest in `manifests`
-/// (vault path, text) with every problem [`validate`] finds. `digest`
-/// looks a file up by its vault path.
+/// True when the file at `path` (text `text`) is a mail manifest: it
+/// declares [`MANIFEST_SCHEMA`], or the folder note of its package has the
+/// profile's message id field. Other `manifest.toml` files in raw packages
+/// belong to someone else and are not checked.
+pub fn is_mail_manifest(profile: &Profile, snapshot: &Snapshot, path: &str, text: &str) -> bool {
+    let declares = text
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|t| t.get("schema").and_then(|v| v.as_str().map(str::to_string)))
+        .is_some_and(|schema| schema == MANIFEST_SCHEMA);
+    declares
+        || match package_of(profile, path) {
+            Some(Some((_, note))) => snapshot.notes.get(&note).is_some_and(|text| {
+                frontmatter::get(text, &profile.mail.message_id_field)
+                    .is_some_and(|id| !id.trim().is_empty())
+            }),
+            _ => false,
+        }
+}
+
+/// The rule `mail-manifest`: one finding per mail manifest in `manifests`
+/// (vault path, text) with every problem [`validate`] finds. Files that are
+/// not mail manifests ([`is_mail_manifest`]) are skipped. `digest` looks a
+/// file up by its vault path.
 pub fn check(
     profile: &Profile,
+    snapshot: &Snapshot,
     manifests: &BTreeMap<String, String>,
     digest: impl Fn(&str) -> Option<Digest>,
 ) -> Vec<Finding> {
     manifests
         .iter()
+        .filter(|(path, text)| is_mail_manifest(profile, snapshot, path, text))
         .filter_map(|(path, text)| {
             let folder = split(path).0;
             let problems = validate(text, |name| digest(&join(folder, name)));
@@ -1073,12 +1189,17 @@ pub fn plan(
     } else {
         join(&package, &profile.mail.attachments)
     };
-    let mut taken: BTreeSet<String> = [&planned.path, &planned.file, &manifest_path]
-        .iter()
-        .map(|p| split(p).1.to_lowercase())
-        .collect();
+    let mut names = Namer::default();
+    for p in [&planned.path, &planned.file, &manifest_path] {
+        names.reserve(split(p).1);
+    }
     if folder == package {
-        taken.insert(profile.mail.attachments.to_lowercase());
+        names.reserve(&profile.mail.attachments);
+    }
+    if request.attachments.len() > MAX_ATTACHMENTS {
+        return Err(RawError::Other(format!(
+            "more than {MAX_ATTACHMENTS} attachments"
+        )));
     }
     let mut changes = planned.plan.changes.clone();
     let mut files = vec![ManifestFile {
@@ -1087,9 +1208,11 @@ pub fn plan(
         digest: request.original.digest.clone(),
     }];
     let mut placed = Vec::new();
-    for part in request.attachments {
-        let name = unique(origin_name(&part.origin), &taken);
-        taken.insert(name.to_lowercase());
+    for (i, part) in request.attachments.iter().enumerate() {
+        let name = names.take(&safe_name(
+            origin_name(&part.origin),
+            &format!("attachment-{}", i + 1),
+        ));
         let path = join(&folder, &name);
         changes.push(match part.origin {
             Origin::Copied { content, .. } => Change::Create {

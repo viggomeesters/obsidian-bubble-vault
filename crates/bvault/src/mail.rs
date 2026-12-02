@@ -33,8 +33,8 @@ pub(crate) struct Adopt<'a> {
     pub day: Date,
     /// How the original arrives (moved, or copied in byte for byte).
     pub origin: Origin<'a>,
-    /// Where the original is on disk.
-    pub path: &'a Path,
+    /// The original's bytes, read once by [`is_export`].
+    pub bytes: &'a [u8],
     pub source: &'a str,
     pub author: &'a str,
 }
@@ -61,33 +61,51 @@ pub(crate) fn check(root: &Path, profile: &Profile, snap: &Snapshot) -> Vec<Find
         return Vec::new();
     }
     let manifests = manifests(root, profile, snap);
-    mail::check(profile, &manifests, |path| {
+    mail::check(profile, snap, &manifests, |path| {
         let full = root.join(path);
         full.is_file().then(|| digest_of(&full).ok()).flatten()
     })
 }
 
-/// True for a mail export (an `.eml` file with a `Message-ID`); other files
-/// are not read.
-pub(crate) fn is_export(path: &Path, name: &str) -> Result<bool, String> {
+/// The bytes of a mail export (an `.eml` file with a `Message-ID`), or
+/// `None` for any other file; files without `.eml` are not read.
+pub(crate) fn is_export(path: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
     if !name.to_ascii_lowercase().ends_with(".eml") {
-        return Ok(false);
+        return Ok(None);
     }
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(mail::is_mail_export(name, &bytes))
+    Ok(mail::is_mail_export(name, &bytes).then_some(bytes))
 }
 
-/// A folder with the decoded attachments, removed when dropped.
+/// A fresh folder only this user can read, with the decoded attachments;
+/// removed when dropped.
 struct Staging(PathBuf);
 
 impl Staging {
     fn new() -> Result<Self, String> {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let dir = std::env::temp_dir().join(format!("bvault-mail-{}-{nanos}", std::process::id()));
-        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        Ok(Self(dir))
+        let base = std::env::temp_dir();
+        let mut last = String::new();
+        for attempt in 0..16u32 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos());
+            let dir = base.join(format!(
+                "bvault-mail-{}-{nanos:09}-{attempt}",
+                std::process::id()
+            ));
+            let mut builder = fs::DirBuilder::new();
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            // `create`, not `create_all`: an existing folder is never reused.
+            match builder.create(&dir) {
+                Ok(()) => return Ok(Self(dir)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    last = format!("{}: {e}", dir.display());
+                }
+                Err(e) => return Err(format!("{}: {e}", dir.display())),
+            }
+        }
+        Err(format!("no fresh staging folder: {last}"))
     }
 }
 
@@ -102,14 +120,12 @@ struct Staged {
     name: String,
     absolute: String,
     digest: Digest,
-    /// The text of a note attachment (`.md`), which is created, not copied.
-    text: Option<String>,
 }
 
 pub(crate) fn adopt(a: Adopt<'_>) -> Result<Exit, String> {
-    let bytes = fs::read(a.path).map_err(|e| format!("{}: {e}", a.path.display()))?;
-    let parsed = mail::parse(&bytes).map_err(|e| e.to_string())?;
-    let original = digest_of(a.path)?;
+    let parsed = mail::parse(a.bytes).map_err(|e| e.to_string())?;
+    let (size, sha256) = bubble_vault_fs::digest_bytes(a.bytes);
+    let original = Digest { size, sha256 };
     let known = manifests(a.root, a.profile, a.snap);
     match mail::existing(
         known.iter().map(|(p, t)| (p.as_str(), t.as_str())),
@@ -133,34 +149,23 @@ pub(crate) fn adopt(a: Adopt<'_>) -> Result<Exit, String> {
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let file = dir.join(&attachment.name);
         fs::write(&file, &attachment.bytes).map_err(|e| format!("{}: {e}", file.display()))?;
-        let text = if attachment.name.to_lowercase().ends_with(".md") {
-            Some(String::from_utf8(attachment.bytes.clone()).map_err(|_| {
-                format!("attachment {} is a .md file but not UTF-8", attachment.name)
-            })?)
-        } else {
-            None
-        };
+        let (size, sha256) = bubble_vault_fs::digest_bytes(&attachment.bytes);
         staged.push(Staged {
             name: attachment.name.clone(),
             absolute: file.to_string_lossy().to_string(),
-            digest: digest_of(&file)?,
-            text,
+            digest: Digest { size, sha256 },
         });
     }
     let parts: Vec<Part<'_>> = staged
         .iter()
         .map(|s| Part {
-            origin: match &s.text {
-                Some(content) => Origin::Copied {
-                    name: &s.name,
-                    content,
-                },
-                None => Origin::External {
-                    name: &s.name,
-                    from: &s.absolute,
-                    size: s.digest.size,
-                    sha256: &s.digest.sha256,
-                },
+            // Markdown attachments arrive as `.md.txt` (see
+            // `mail::inert_name`), so every attachment is a byte copy.
+            origin: Origin::External {
+                name: &s.name,
+                from: &s.absolute,
+                size: s.digest.size,
+                sha256: &s.digest.sha256,
             },
             digest: &s.digest,
         })
