@@ -138,7 +138,7 @@ pub(crate) fn package(flags: &Flags, file: &str, purpose: Purpose) -> Result<Exi
                 (absolute.into(), name.as_str())
             }
         };
-        if crate::mail::is_export(&path, name)? {
+        if let Some(bytes) = crate::mail::is_export(&path, name)? {
             return crate::mail::adopt(crate::mail::Adopt {
                 flags,
                 root: &root,
@@ -149,7 +149,7 @@ pub(crate) fn package(flags: &Flags, file: &str, purpose: Purpose) -> Result<Exi
                 at,
                 day,
                 origin,
-                path: &path,
+                bytes: &bytes,
                 source,
                 author,
             });

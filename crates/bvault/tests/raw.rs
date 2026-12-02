@@ -302,6 +302,11 @@ Content-Type: text/plain\r\n\
 Content-Disposition: attachment; filename=\"terms.txt\"\r\n\
 \r\n\
 Pay in 30 days.\r\n\
+--b1\r\n\
+Content-Type: text/markdown\r\n\
+Content-Disposition: attachment; filename=\"notes.md\"\r\n\
+\r\n\
+---\r\nid: HOUSE-R01\r\n---\r\n\
 --b1--\r\n"
     )
 }
@@ -354,9 +359,13 @@ fn adopt_lands_a_mail_export_as_a_package_with_a_manifest() {
         out["mail"]["attachments"],
         serde_json::json!([
             format!("{pkg}/files/scan.bin"),
-            format!("{pkg}/files/terms.txt")
+            format!("{pkg}/files/terms.txt"),
+            format!("{pkg}/files/notes.md.txt")
         ])
     );
+    // A Markdown attachment is kept as a text file, not a note.
+    assert!(v.join(pkg).join("files/notes.md.txt").is_file());
+    assert!(!v.join(pkg).join("files/notes.md").exists());
     // The original byte for byte, the attachments decoded.
     let file = out["file"].as_str().unwrap();
     assert_eq!(fs::read(v.join(file)).unwrap(), mail.as_bytes());

@@ -129,7 +129,8 @@ id from [layers] raw_id_pattern, plus a bubble on the topic note when
 [layers] adopt_bubble is on. An .eml file with a Message-ID is a mail
 export: its package also gets the attachments and a manifest ([mail]) with
 the message id, the date with its offset, the subject and each file's size
-and SHA-256. Into the inbox it uses [mail] inbox_code as {code}. The same
+and SHA-256; a Markdown attachment is stored as .md.txt, not as a note.
+Into the inbox it uses [mail] inbox_code as {code}. The same
 mail with the same bytes again changes nothing; the same Message-ID with
 other bytes is refused. --plain adopts an .eml as a plain file.
 resolve prints the note with that id.
