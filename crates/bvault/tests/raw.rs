@@ -108,6 +108,15 @@ fn stage_makes_a_task_package_with_the_next_id() {
     let note = fs::read_to_string(v.join("dossiers/offer/offer.md")).unwrap();
     assert!(note.contains("source: \"inbox/Offer.txt\""), "{note}");
     assert!(!bvault(&v, &["resolve", "HOUSE-T99"]).status.success());
+
+    // A folder move (move_note::plan_folder_move) keeps id and source too.
+    let back = bvault(&v, &["move", "dossiers/offer", "dossiers/house/raw"]);
+    assert!(back.status.success(), "{back:?}");
+    let found = json(&bvault(&v, &["resolve", "HOUSE-T05", "--json"]));
+    assert_eq!(found["path"], "dossiers/house/raw/offer/offer.md");
+    let note = fs::read_to_string(v.join("dossiers/house/raw/offer/offer.md")).unwrap();
+    assert!(note.contains("id: HOUSE-T05\n"), "{note}");
+    assert!(note.contains("source: \"inbox/Offer.txt\""), "{note}");
     let _ = fs::remove_dir_all(&v);
 }
 
