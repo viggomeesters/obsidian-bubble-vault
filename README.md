@@ -15,7 +15,7 @@
 
 ---
 
-> **Status: early.** The plugin works: sidebar, Add Bubble, Note to Bubbles, Quick Note and Quick Task, the `obsidian://` bridge, and the checker with quick fixes. Task actions and settings follow. See the [roadmap](#roadmap).
+> **Status: early.** The plugin works: sidebar, Add Bubble, Note to Bubbles, Quick Note and Quick Task, the `obsidian://` bridge, and the checker with quick fixes. Task status, plan, today, deadline, Task from Note and Move note too. Settings follow. See the [roadmap](#roadmap).
 
 ## What it is
 
@@ -164,6 +164,10 @@ Then enable **Bubble Vault** under Settings → Community plugins. The sidebar o
 | **Add Bubble** | Appends a bubble to the Activity of the open note, with a day header when the day is new. |
 | **Note to Bubbles** | Moves the loose paragraphs below the title, or the selected ones, into bubbles. A list stays one bubble. Headings, callouts, code, tables, comments and embeds stay where they are. |
 | **Quick Note / Quick Task** | Creates a new event package in the inbox and opens it. |
+| **Task status** | Changes the status of a task and logs it as a bubble, with an optional reason. |
+| **Plan / Today / Deadline** | Sets or clears the plan date (`work_date`) or deadline (`due`) of a task. |
+| **Task from selection** | Makes a new task of the selected lines, next to the note, with links both ways. |
+| **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. |
 
 Launchers reach the open note through the CLI, which opens the link in the background:
 
@@ -171,9 +175,15 @@ Launchers reach the open note through the CLI, which opens the link in the backg
 bvault open bubble.add --vault ~/Notes --text "Keys at reception."
 bvault open note.to-bubbles --vault ~/Notes --note dossiers/new-office/new-office.md
 bvault open capture.task --vault ~/Notes --print   # only print the obsidian:// link
+bvault task status done --vault ~/Notes --reason "Sent"   # the open note
+bvault task deadline --vault ~/Notes --note inbox/20261202-roof/20261202-roof.md --date 2026-12-09
+bvault task from-note --vault ~/Notes --note dossiers/house/house.md --lines 12-14
+bvault move --vault ~/Notes --note inbox/20261202-roof/20261202-roof.md --to dossiers/house
 ```
 
-The link is `obsidian://bubble-vault?vault=<name>&do=<action>&file=<path>&text=<text>`. Any app on your computer can open such a link, so the plugin only accepts these four actions: they append bubbles or create inbox notes and never delete anything.
+With `--note` the task commands and `move` edit the file directly, also when Obsidian is closed; `move` then updates the links itself. Without it they act on the note open in Obsidian.
+
+The link is `obsidian://bubble-vault?vault=<name>&do=<action>&file=<path>&text=<text>`. Any app on your computer can open such a link, so the plugin only accepts the actions above and the checks. None of them deletes anything: they add bubbles, set task fields, create notes or move a note inside the vault.
 
 ## Roadmap
 
@@ -182,8 +192,8 @@ The link is `obsidian://bubble-vault?vault=<name>&do=<action>&file=<path>&text=<
 | **M0 foundation** | design, profile defaults, event package naming, bubble insertion, `empty-folder`, the first `bvault` commands |
 | **M1 CLI capture** | `bvault capture note/task`, launcher examples |
 | **M2 plugin shell** | WASM build, sidebar, commands, URI bridge, Add Bubble and Note to Bubbles in the editor, `styles.css` |
-| **M3 checker** ← you are here | all rules, checker view, quick fixes with preview, `bvault fix` |
-| **M4 tasks** | Task from Note, status, plan, today, deadline, move |
+| **M3 checker** | all rules, checker view, quick fixes with preview, `bvault fix` |
+| **M4 tasks** ← you are here | Task from Note, status, plan, today, deadline, move |
 | **M5 release** | settings UI, docs and screenshots, Obsidian Community submission |
 
 The full design, including open questions, is in [`docs/design.md`](docs/design.md).

@@ -79,6 +79,8 @@ states = [
   { id = "done",        label = "🟢 done" },
   { id = "cancelled",   label = "⚫ cancelled" },
 ]
+plan_field = "work_date"          # date set by Plan and Today
+deadline_field = "due"            # date set by Deadline
 
 [capture]
 task_state = "todo"               # state id a new Quick Task starts in
@@ -117,7 +119,15 @@ Every action has one id. The same id is used as the Obsidian command, the sideba
 | Check | `check.note`, `check.folder`, `check.vault` | scope | none |
 | Fix | `fix <finding>` / `fix --all` | scope | as planned by the rule |
 
-The sidebar shows the actions that apply to the open note. A wiki gets **+ Event**. A task gets its state buttons. Every note gets **Add Bubble**, **Note to Bubbles** and **Check**.
+The sidebar shows the actions that apply to the open note. A wiki gets **+ Event**. A task gets a **Task** section: its status (click to change it, with an optional reason) and **Plan**, **Today** and **Deadline** with their current dates. Every note gets **Add Bubble**, **Note to Bubbles**, **Task from selection**, **Move note** and **Check**.
+
+Task details, as built in M4:
+
+- A note is a task when its frontmatter has `type: task`. The status is stored as the state's label (`"🟠 in progress"`); a label or an id is recognised when reading. Setting the state it already has is refused.
+- Every status change adds a bubble `Status: 🔴 to-do → 🟠 in progress`, with the reason below it when one is given. A note without a status can get one; its bubble has no arrow.
+- Plan, Today and Deadline write `tasks.plan_field` (default `work_date`) and `tasks.deadline_field` (default `due`) as `YYYY-MM-DD`, or remove the field. They only work on a task. Only that one frontmatter line changes.
+- Task from Note takes the selected lines (in the CLI `--lines a-b`, counted from 1). List markers, checkboxes and quote marks are dropped from the text. The new task package lands next to the source: beside its package folder for an event package, in the same folder otherwise. Its first bubble holds the text and `From [[source]]`; the source gets a bubble `Task created: [[task]]`. Links use the shortest unique form.
+- Move note moves a package note or folder note together with its folder; any other note moves alone. It refuses a target with `..`, a hidden or ignored folder, the folder it is already in, a folder inside itself and a name that is taken. The plugin moves through Obsidian, so its own link-update setting applies; the CLI always updates links.
 
 ## 5. Two routes for launchers
 
@@ -125,7 +135,7 @@ Actions fall into two groups, and the CLI routes them differently.
 
 **Route A — headless.** `capture.note`, `capture.task`, `dossier.new-event --dossier <path>`, `check.*` and any action called with an explicit `--note <path>`. The CLI plans the write in the core, then applies it to disk atomically (temporary file plus rename, with the expected previous content checked). Obsidian may be in the background or closed; it picks the file up through its own file watcher. This is the route for hotkeys that must work while you are in another app.
 
-**Route B — active note.** `bubble.add`, `note.to-bubbles`, `task.*` without `--note`, `note.move`. These depend on what is open and selected in Obsidian. The CLI hands the action to the plugin through the URI `obsidian://bubble-vault?do=<id>&...`, opened in the background (`open -g` on macOS), so Obsidian does not steal focus. The plugin runs the action inside the editor: the cursor stays put, undo works and nothing races the editor's own save. If Obsidian is not running, macOS starts it in the background and the plugin runs the action once loaded; `--note <path>` names the note explicitly. The parameter is `do`, not `action`: Obsidian fills `action` with the handler name itself.
+**Route B — active note.** `bubble.add`, `note.to-bubbles`, `task.*` and `note.move` without `--note`. These depend on what is open and selected in Obsidian. The CLI hands the action to the plugin through the URI `obsidian://bubble-vault?do=<id>&...`, opened in the background (`open -g` on macOS), so Obsidian does not steal focus. The plugin runs the action inside the editor: the cursor stays put, undo works and nothing races the editor's own save. If Obsidian is not running, macOS starts it in the background and the plugin runs the action once loaded; `--note <path>` names the note explicitly. The parameter is `do`, not `action`: Obsidian fills `action` with the handler name itself.
 
 ```text
  launcher hotkey ──► bvault <action> ──┬─ Route A ─► core plans WriteSet ─► atomic write to disk
@@ -201,7 +211,7 @@ Migration is gradual. A launcher entry moves to `bvault` once that action reache
 | **M1 CLI capture** | `bvault capture note/task` (atomic create, numbered suffix on a taken name, `--stdin`), launcher examples in `examples/launchers/` and `docs/launchers.md` |
 | **M2 plugin shell** | WASM build, sidebar view, commands, URI bridge (Route B), Add Bubble and Note to Bubbles in the editor, `styles.css` |
 | **M3 checker** | all rules in section 6, checker view, quick fixes with preview, `bvault fix` with `--with-links` |
-| **M4 tasks** | Task from Note, status, plan, today, deadline, move |
+| **M4 tasks** | `type: task` detection, status with a change bubble, plan/today/deadline fields, Task from Note, Move note with link updates; CLI `bvault task …` and `bvault move`, plugin commands, sidebar Task section and URI actions |
 | **M5 release** | settings UI for the profile, documentation and screenshots, Obsidian Community submission |
 
 ## 11. Open questions

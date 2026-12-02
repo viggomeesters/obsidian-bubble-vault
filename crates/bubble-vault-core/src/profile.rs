@@ -72,6 +72,10 @@ pub struct Activity {
 pub struct Tasks {
     pub field: String,
     pub states: Vec<TaskState>,
+    /// Date field written by Plan and Today.
+    pub plan_field: String,
+    /// Date field written by Deadline.
+    pub deadline_field: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -224,6 +228,8 @@ impl Default for Tasks {
                 state("done", "🟢 done"),
                 state("cancelled", "⚫ cancelled"),
             ],
+            plan_field: "work_date".into(),
+            deadline_field: "due".into(),
         }
     }
 }

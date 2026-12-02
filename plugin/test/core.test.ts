@@ -56,3 +56,33 @@ test("check finds rule violations with planned fixes", () => {
   ]);
   assert.throws(() => wasm.check("", "{}"), /snapshot/);
 });
+
+test("task status, dates, from note and move", () => {
+  const task = '---\ntype: task\nstatus: "🔴 to-do"\n---\n\n# Roof\n';
+  const info = JSON.parse(wasm.taskInfo("", task));
+  assert.equal(info.isTask, true);
+  assert.equal(info.state, "todo");
+  const done = wasm.taskStatus("", task, "done", "", "2026-12-02T10:00");
+  assert.match(done, /status: "🟢 done"\n/);
+  assert.match(done, /> Status: 🔴 to-do → 🟢 done\n/);
+  assert.throws(() => wasm.taskStatus("", task, "nope", "", "2026-12-02T10:00"), /nope/);
+  const planned = wasm.taskDate("", task, "plan", "2026-12-03");
+  assert.match(planned, /work_date: 2026-12-03\n---/);
+  assert.equal(wasm.taskDate("", planned, "plan", ""), task);
+  assert.throws(() => wasm.taskDate("", "# N\n", "deadline", "2026-12-03"));
+
+  const source = "# Call\n\n- [ ] Send the quote\n";
+  const made = JSON.parse(
+    wasm.taskFromNote("", "inbox/20261201-call/20261201-call.md", source, 2, 2, "2026-12-02T11:00",
+      ["inbox/20261201-call/20261201-call.md"], ["inbox/20261202-send-the-quote"]),
+  );
+  assert.equal(made.path, "inbox/20261202-send-the-quote-2/20261202-send-the-quote-2.md");
+  assert.equal(made.before, source);
+  assert.match(made.after, /Task created: \[\[20261202-send-the-quote-2\]\]/);
+
+  const moved = JSON.parse(
+    wasm.planMove("", "inbox/20261201-call/20261201-call.md", "dossiers",
+      ["inbox", "inbox/20261201-call", "inbox/20261201-call/20261201-call.md", "dossiers"]),
+  );
+  assert.deepEqual(moved, { from: "inbox/20261201-call", to: "dossiers/20261201-call" });
+});

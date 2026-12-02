@@ -1,0 +1,213 @@
+//! `bvault task …` and `bvault move`. With `--note` they edit the vault
+//! directly (Route A); without it they hand the action to the plugin, which
+//! acts on the note open in Obsidian (Route B).
+
+use std::fs;
+
+use bubble_vault_core::Change;
+use bubble_vault_core::date::{Date, DateTime};
+use bubble_vault_core::move_note::plan_move;
+use bubble_vault_core::rules::EntryKind;
+use bubble_vault_core::task::{self, DateField, FromNote};
+
+use crate::checker::{apply, describe, snapshot, today, with_link_updates};
+use crate::{CreateError, Flags, apply_create, apply_replace, handoff, inside, load, now};
+
+fn at(flags: &Flags) -> Result<DateTime, String> {
+    match flags.get("at") {
+        Some(text) => DateTime::parse(text).map_err(|e| e.to_string()),
+        None => now(),
+    }
+}
+
+/// Read a note, change it, and write it back (or print it with --dry-run).
+fn edit(
+    flags: &Flags,
+    rel: &str,
+    change: impl FnOnce(&str) -> Result<String, String>,
+    done: &str,
+) -> Result<(), String> {
+    let (vault, _, _) = load(flags)?;
+    let path = inside(&vault, rel)?;
+    if !path.is_file() {
+        return Err(format!("not a note file: {rel}"));
+    }
+    let before = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let after = change(&before)?;
+    if flags.has("dry-run") {
+        print!("{after}");
+        return Ok(());
+    }
+    if after == before {
+        println!("{rel} unchanged");
+        return Ok(());
+    }
+    apply_replace(
+        &path,
+        &Change::Replace {
+            path: rel.to_string(),
+            before,
+            after,
+        },
+    )?;
+    println!("{done} {rel}");
+    Ok(())
+}
+
+pub(crate) fn status(flags: &Flags, state: &str) -> Result<(), String> {
+    let reason = flags.get("reason").unwrap_or("");
+    let Some(rel) = flags.get("note") else {
+        return handoff(
+            flags,
+            "task.status",
+            &[("state", state), ("reason", reason)],
+        );
+    };
+    let (_, profile, _) = load(flags)?;
+    let at = at(flags)?;
+    let author = flags.get("author").unwrap_or(&profile.author).to_string();
+    edit(
+        flags,
+        rel,
+        |note| {
+            task::set_status(&profile, note, state, Some(reason), at, &author)
+                .map_err(|e| e.to_string())
+        },
+        "set status of",
+    )
+}
+
+/// `task plan`, `task today` and `task deadline`.
+pub(crate) fn date(flags: &Flags, which: &str) -> Result<(), String> {
+    let (field, action) = match which {
+        "plan" | "today" => (DateField::Plan, format!("task.{which}")),
+        _ => (DateField::Deadline, "task.deadline".to_string()),
+    };
+    let date: Option<Date> = match (which, flags.get("date"), flags.has("clear")) {
+        ("today", None, false) => Some(today(flags)?),
+        ("today", ..) => return Err("task today takes no --date or --clear".into()),
+        (_, Some(_), true) | (_, None, false) => {
+            return Err(format!("task {which} needs --date <YYYY-MM-DD> or --clear"));
+        }
+        (_, Some(text), false) => Some(Date::parse(text).map_err(|e| e.to_string())?),
+        (_, None, true) => None,
+    };
+    let Some(rel) = flags.get("note") else {
+        let text = date.map(|d| d.to_string()).unwrap_or_default();
+        let value = if which == "today" { "" } else { text.as_str() };
+        let clear = if flags.has("clear") { "1" } else { "" };
+        return handoff(flags, &action, &[("date", value), ("clear", clear)]);
+    };
+    let (_, profile, _) = load(flags)?;
+    edit(
+        flags,
+        rel,
+        |note| task::set_date(&profile, note, field, date).map_err(|e| e.to_string()),
+        if date.is_some() {
+            "set date in"
+        } else {
+            "cleared date in"
+        },
+    )
+}
+
+/// `task from-note --note <path> --lines <a-b>` (one-based, inclusive).
+pub(crate) fn from_note(flags: &Flags) -> Result<(), String> {
+    let Some(rel) = flags.get("note") else {
+        return handoff(flags, "task.from-selection", &[]);
+    };
+    let lines = flags.required("lines")?;
+    let parse = |n: &str| {
+        n.trim()
+            .parse::<usize>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| format!("--lines takes <first>-<last>, counted from 1: {lines}"))
+    };
+    let (from, to) = match lines.split_once('-') {
+        Some((a, b)) => (parse(a)?, parse(b)?),
+        None => (parse(lines)?, parse(lines)?),
+    };
+    let (vault, profile, _) = load(flags)?;
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    let snap = snapshot(&root, &profile, today(flags)?)?;
+    let source = snap
+        .notes
+        .get(rel)
+        .ok_or_else(|| format!("not a note in this vault: {rel}"))?;
+    let files: Vec<&str> = snap
+        .entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::File)
+        .map(|e| e.path.as_str())
+        .collect();
+    let author = flags.get("author").unwrap_or(&profile.author).to_string();
+    let plan = task::from_note(
+        &profile,
+        &FromNote {
+            source_path: rel,
+            source,
+            from: from.min(to) - 1,
+            to: from.max(to) - 1,
+            at: at(flags)?,
+            author: &author,
+            files: &files,
+        },
+        |path| fs::symlink_metadata(root.join(path)).is_ok(),
+    )
+    .map_err(|e| e.to_string())?;
+    let [
+        Change::Create { path, content },
+        replace @ Change::Replace { .. },
+    ] = plan.changes.as_slice()
+    else {
+        return Err("internal: Task from Note planned an unexpected change".into());
+    };
+    if flags.has("dry-run") {
+        println!("{path}");
+        print!("{content}");
+        if let Change::Replace { after, .. } = replace {
+            println!("\n{rel}");
+            print!("{after}");
+        }
+        return Ok(());
+    }
+    // Check the source first, so a stale plan creates nothing.
+    let source_file = inside(&root, rel)?;
+    if fs::read_to_string(&source_file).ok().as_ref() != Some(source) {
+        return Err(format!("{rel} changed while planning; nothing written"));
+    }
+    match apply_create(&root, path, content) {
+        Ok(()) => {}
+        Err(CreateError::Taken) => {
+            return Err(format!("{path} appeared while planning; try again"));
+        }
+        Err(CreateError::Other(message)) => return Err(message),
+    }
+    apply_replace(&source_file, replace)
+        .map_err(|e| format!("created {path}, but could not add the bubble to {rel}: {e}"))?;
+    println!("{path}");
+    Ok(())
+}
+
+/// `move --note <path> --to <folder>`: link updates are always included.
+pub(crate) fn move_note(flags: &Flags) -> Result<(), String> {
+    let to = flags.required("to")?;
+    let Some(rel) = flags.get("note") else {
+        return handoff(flags, "note.move", &[("to", to)]);
+    };
+    let (vault, profile, _) = load(flags)?;
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    inside(&root, rel)?;
+    let snap = snapshot(&root, &profile, today(flags)?)?;
+    let change = plan_move(&profile, rel, to, &snap.entries).map_err(|e| e.to_string())?;
+    let plan = with_link_updates(&snap, &bubble_vault_core::WriteSet::single(change), true)?;
+    let dry = flags.has("dry-run");
+    if !dry {
+        apply(&root, &plan)?;
+    }
+    for change in &plan.changes {
+        println!("{} {}", if dry { "would" } else { "did" }, describe(change));
+    }
+    Ok(())
+}

@@ -1,16 +1,19 @@
 import {
 	type App,
 	type Editor,
+	FuzzySuggestModal,
 	ItemView,
 	MarkdownView,
 	Modal,
 	Notice,
 	type ObsidianProtocolData,
 	Plugin,
+	type TAbstractFile,
 	Setting,
 	TFile,
 	TFolder,
 	type WorkspaceLeaf,
+	debounce,
 	normalizePath,
 	setIcon,
 } from "obsidian";
@@ -22,6 +25,13 @@ const VIEW_TYPE = "bubble-vault-actions";
 const PROFILE_PATH = ".bubble-vault/profile.toml";
 const SOURCE_ADD = "Add Bubble";
 const SOURCE_TO_BUBBLES = "Note to Bubbles";
+
+type DateAction = "plan" | "today" | "deadline";
+const DATE_LABEL: Record<DateAction, string> = {
+	plan: "Plan",
+	today: "Today",
+	deadline: "Deadline",
+};
 
 interface Profile {
 	toml: string;
@@ -75,6 +85,42 @@ export default class BubbleVaultPlugin extends Plugin {
 			name: "Quick Task",
 			icon: "square-check",
 			callback: () => void this.capture(true),
+		});
+		this.addCommand({
+			id: "task.status",
+			name: "Task: set status",
+			icon: "circle-dot",
+			callback: () => void this.taskStatus(),
+		});
+		this.addCommand({
+			id: "task.plan",
+			name: "Task: plan for a day",
+			icon: "calendar",
+			callback: () => void this.taskDate("plan"),
+		});
+		this.addCommand({
+			id: "task.today",
+			name: "Task: plan for today",
+			icon: "calendar-check",
+			callback: () => void this.taskDate("today"),
+		});
+		this.addCommand({
+			id: "task.deadline",
+			name: "Task: set deadline",
+			icon: "calendar-clock",
+			callback: () => void this.taskDate("deadline"),
+		});
+		this.addCommand({
+			id: "task.from-selection",
+			name: "Task from selection",
+			icon: "list-plus",
+			callback: () => void this.taskFromSelection(),
+		});
+		this.addCommand({
+			id: "note.move",
+			name: "Move note",
+			icon: "folder-input",
+			callback: () => void this.moveNote(),
 		});
 		this.addCommand({
 			id: "check.note",
@@ -219,6 +265,146 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 	}
 
+	/** Set the status; asks for the state and an optional reason when missing. */
+	async taskStatus(state?: string, reason?: string, path?: string): Promise<void> {
+		const target = this.target(path);
+		if (!target) return;
+		const profile = await this.profile();
+		if (!profile) return;
+		let id = state;
+		if (!id) {
+			const picked = await pick(
+				this.app,
+				profile.info.taskStates,
+				(s) => s.label,
+				"New status",
+			);
+			if (!picked) return;
+			id = picked.id;
+		}
+		const why =
+			reason ??
+			(await askText(this.app, "Reason", "Why? (optional)", true));
+		if (why === null) return;
+		const chosen = id;
+		await this.rewrite(target, (note) =>
+			core.taskStatus(profile.toml, note, chosen, why.trim(), stamp(new Date())),
+		);
+	}
+
+	/**
+	 * Set or clear the plan date or deadline. `date` "" clears; undefined asks.
+	 * `today` plans the task for today.
+	 */
+	async taskDate(which: DateAction, date?: string, path?: string): Promise<void> {
+		const target = this.target(path);
+		if (!target) return;
+		const profile = await this.profile();
+		if (!profile) return;
+		const field = which === "deadline" ? "deadline" : "plan";
+		let value = which === "today" ? stamp(new Date()).slice(0, 10) : date;
+		if (value === undefined) {
+			const note = target.editor
+				? target.editor.getValue()
+				: await this.app.vault.read(target.file);
+			let current: string | null = null;
+			try {
+				const info = core.taskInfo(profile.toml, note);
+				current = field === "plan" ? info.plan : info.deadline;
+			} catch (error) {
+				fail(error);
+				return;
+			}
+			const asked = await askDate(this.app, DATE_LABEL[which], current);
+			if (asked === null) return;
+			value = asked;
+		}
+		const chosen = value;
+		await this.rewrite(target, (note) =>
+			core.taskDate(profile.toml, note, field, chosen),
+		);
+	}
+
+	/** Turn the selected lines into a new task with a link back. */
+	async taskFromSelection(path?: string): Promise<void> {
+		const target = this.target(path);
+		if (!target) return;
+		if (!target.editor) {
+			new Notice("Bubble Vault: open the note in the editor and select lines.");
+			return;
+		}
+		const editor = target.editor;
+		const lines = selectedLines(editor.getCursor("from"), editor.getCursor("to"));
+		if (!lines) {
+			new Notice("Bubble Vault: select the lines for the task first.");
+			return;
+		}
+		const profile = await this.profile();
+		if (!profile) return;
+		try {
+			const paths = this.vaultPaths();
+			const plan = core.taskFromNote(
+				profile.toml,
+				target.file.path,
+				editor.getValue(),
+				lines,
+				stamp(new Date()),
+				this.app.vault.getFiles().map((f) => f.path),
+				paths,
+			);
+			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
+			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
+				await this.app.vault.createFolder(folder);
+			}
+			const file = await this.app.vault.create(plan.path, plan.content);
+			const done = await this.rewrite(target, (note) => {
+				if (note !== plan.before)
+					throw new Error(`the note changed; task ${file.basename} has no bubble here`);
+				return plan.after;
+			});
+			if (done) new Notice(`Task created: ${file.basename}`);
+		} catch (error) {
+			fail(error);
+		}
+	}
+
+	/** Move the note (its package or folder for a folder note) to another folder. */
+	async moveNote(to?: string, path?: string): Promise<void> {
+		const target = this.target(path);
+		if (!target) return;
+		const profile = await this.profile();
+		if (!profile) return;
+		let folder = to;
+		if (folder === undefined) {
+			const folders = this.app.vault
+				.getAllLoadedFiles()
+				.filter((f): f is TFolder => f instanceof TFolder);
+			const picked = await pick(this.app, folders, (f) => f.path, "Move to folder");
+			if (!picked) return;
+			folder = picked.path;
+		}
+		try {
+			const plan = core.planMove(
+				profile.toml,
+				target.file.path,
+				folder,
+				this.vaultPaths(),
+			);
+			const moving = this.app.vault.getAbstractFileByPath(plan.from);
+			if (!moving) throw new Error(`nothing at ${plan.from}`);
+			const parent = plan.to.includes("/")
+				? plan.to.slice(0, plan.to.lastIndexOf("/"))
+				: "";
+			if (parent && !this.app.vault.getAbstractFileByPath(parent)) {
+				await this.app.vault.createFolder(parent);
+			}
+			await this.app.fileManager.renameFile(moving, plan.to);
+			new Notice(`Moved to ${parent || "the vault root"}.`);
+		} catch (error) {
+			fail(error);
+		}
+	}
+
 	async handleUri(params: ObsidianProtocolData): Promise<void> {
 		const text = params.text;
 		const file = params.file;
@@ -231,6 +417,21 @@ export default class BubbleVaultPlugin extends Plugin {
 				return this.capture(false, text);
 			case "capture.task":
 				return this.capture(true, text);
+			case "task.status":
+				return this.taskStatus(params.state || undefined, params.reason ?? "", file);
+			case "task.plan":
+			case "task.deadline":
+				return this.taskDate(
+					params.do === "task.plan" ? "plan" : "deadline",
+					params.clear === "1" ? "" : params.date || undefined,
+					file,
+				);
+			case "task.today":
+				return this.taskDate("today", undefined, file);
+			case "task.from-selection":
+				return this.taskFromSelection(file);
+			case "note.move":
+				return this.moveNote(params.to, file);
 			case "check.note":
 				return this.check("note");
 			case "check.folder":
@@ -271,8 +472,9 @@ export default class BubbleVaultPlugin extends Plugin {
 		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
 		if (view?.file && view.getMode() === "source")
 			return { editor: view.editor, file: view.file };
+		// From the sidebar: the last note, in its editor when it has one.
 		const file = this.app.workspace.getActiveFile();
-		if (file?.extension === "md") return { editor: null, file };
+		if (file?.extension === "md") return this.target(file.path);
 		new Notice("Bubble Vault: open a note first.");
 		return null;
 	}
@@ -285,14 +487,31 @@ export default class BubbleVaultPlugin extends Plugin {
 		try {
 			if (target.editor) {
 				const editor = target.editor;
+				// After a modal the editor may show another note by now.
+				const shown = this.app.workspace
+					.getLeavesOfType("markdown")
+					.map((leaf) => leaf.view)
+					.find((view) => view instanceof MarkdownView && view.editor === editor);
+				if (!(shown instanceof MarkdownView) || shown.file?.path !== target.file.path)
+					throw new Error(`${target.file.path} is no longer open in that editor; nothing changed`);
 				const before = editor.getValue();
-				const edit = minimalEdit(before, change(before));
+				const after = change(before);
+				const edit = minimalEdit(before, after);
 				if (edit) {
 					editor.replaceRange(
 						edit.text,
 						editor.offsetToPos(edit.from),
 						editor.offsetToPos(edit.to),
 					);
+				}
+				// Live preview sometimes refuses an edit right at the closing
+				// `---` of the frontmatter. Then replace the text, keeping the cursor.
+				if (editor.getValue() !== after) {
+					const cursor = editor.getCursor();
+					editor.setValue(after);
+					editor.setCursor(Math.min(cursor.line, editor.lastLine()), cursor.ch);
+					if (editor.getValue() !== after)
+						throw new Error("Obsidian did not accept the edit; nothing changed");
 				}
 			} else {
 				await this.app.vault.process(target.file, change);
@@ -302,6 +521,14 @@ export default class BubbleVaultPlugin extends Plugin {
 			fail(error);
 			return false;
 		}
+	}
+
+	/** Every file and folder path in the vault, without the root. */
+	vaultPaths(): string[] {
+		return this.app.vault
+			.getAllLoadedFiles()
+			.map((f: TAbstractFile) => f.path)
+			.filter((p) => p !== "/");
 	}
 
 	/** Folders that already exist in the inbox, as vault paths. */
@@ -345,10 +572,34 @@ class ActionsView extends ItemView {
 	}
 
 	async onOpen(): Promise<void> {
+		const refresh = debounce(() => void this.render(), 200, true);
+		this.registerEvent(this.app.workspace.on("file-open", refresh));
+		this.registerEvent(
+			this.app.metadataCache.on("changed", (file) => {
+				if (file.path === this.app.workspace.getActiveFile()?.path) refresh();
+			}),
+		);
 		await this.render();
 	}
 
+	private generation = 0;
+
 	async render(): Promise<void> {
+		// Load first, then draw in one go: an older render that finishes late
+		// stops here instead of drawing a second copy.
+		const generation = ++this.generation;
+		const profile = await this.plugin.profile();
+		const file = this.app.workspace.getActiveFile();
+		let info: ReturnType<typeof core.taskInfo> | null = null;
+		if (profile && file?.extension === "md") {
+			try {
+				info = core.taskInfo(profile.toml, await this.app.vault.cachedRead(file));
+			} catch (error) {
+				console.error("Bubble Vault", error);
+			}
+		}
+		if (generation !== this.generation) return;
+
 		const root = this.contentEl;
 		root.empty();
 		root.addClass("bv-sidebar");
@@ -388,6 +639,53 @@ class ActionsView extends ItemView {
 			"Move loose paragraphs or the selection into bubbles",
 			() => void this.plugin.noteToBubbles(),
 		);
+
+		action(
+			note,
+			"list-plus",
+			"Task from selection",
+			"Make a task of the selected lines, with a link back",
+			() => void this.plugin.taskFromSelection(),
+		);
+		action(
+			note,
+			"folder-input",
+			"Move note",
+			"Move this note, or its package folder, to another folder",
+			() => void this.plugin.moveNote(),
+		);
+
+		if (profile && info?.isTask) {
+			const task = section("Task");
+			action(
+				task,
+				"circle-dot",
+				info.status ?? "Set status",
+				"Change the status and add a bubble",
+				() => void this.plugin.taskStatus(),
+			);
+			action(
+				task,
+				"calendar",
+				`Plan${info.plan ? ` · ${info.plan}` : ""}`,
+				`Set or clear ${profile.info.planField}`,
+				() => void this.plugin.taskDate("plan"),
+			);
+			action(
+				task,
+				"calendar-check",
+				"Today",
+				`Set ${profile.info.planField} to today`,
+				() => void this.plugin.taskDate("today"),
+			);
+			action(
+				task,
+				"calendar-clock",
+				`Deadline${info.deadline ? ` · ${info.deadline}` : ""}`,
+				`Set or clear ${profile.info.deadlineField}`,
+				() => void this.plugin.taskDate("deadline"),
+			);
+		}
 
 		const capture = section("Capture");
 		action(
@@ -429,7 +727,6 @@ class ActionsView extends ItemView {
 		);
 
 		const status = root.createDiv({ cls: "bv-status" });
-		const profile = await this.plugin.profile();
 		if (profile) {
 			status.setText(
 				profile.custom
@@ -455,9 +752,10 @@ function askText(
 	app: App,
 	title: string,
 	placeholder: string,
+	allowEmpty = false,
 ): Promise<string | null> {
 	return new Promise((resolve) =>
-		new TextModal(app, title, placeholder, resolve).open(),
+		new TextModal(app, title, placeholder, resolve, allowEmpty).open(),
 	);
 }
 
@@ -470,6 +768,7 @@ class TextModal extends Modal {
 		private readonly title: string,
 		private readonly placeholder: string,
 		private readonly resolve: (value: string | null) => void,
+		private readonly allowEmpty = false,
 	) {
 		super(app);
 	}
@@ -501,9 +800,116 @@ class TextModal extends Modal {
 	}
 
 	private submit(): void {
-		if (!this.value.trim()) return;
+		if (!this.allowEmpty && !this.value.trim()) return;
 		this.settled = true;
 		this.resolve(this.value);
+		this.close();
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+		if (!this.settled) this.resolve(null);
+	}
+}
+
+// ---- Pickers -------------------------------------------------------------
+
+/** Pick one item with fuzzy search; null when cancelled. */
+function pick<T>(
+	app: App,
+	items: T[],
+	text: (item: T) => string,
+	placeholder: string,
+): Promise<T | null> {
+	return new Promise((resolve) =>
+		new PickModal(app, items, text, placeholder, resolve).open(),
+	);
+}
+
+class PickModal<T> extends FuzzySuggestModal<T> {
+	private settled = false;
+
+	constructor(
+		app: App,
+		private readonly items: T[],
+		private readonly text: (item: T) => string,
+		placeholder: string,
+		private readonly resolve: (item: T | null) => void,
+	) {
+		super(app);
+		this.setPlaceholder(placeholder);
+	}
+
+	getItems(): T[] {
+		return this.items;
+	}
+
+	getItemText(item: T): string {
+		return this.text(item);
+	}
+
+	onChooseItem(item: T): void {
+		this.settled = true;
+		this.resolve(item);
+	}
+
+	onClose(): void {
+		// Obsidian closes the modal before it reports the choice.
+		window.setTimeout(() => {
+			if (!this.settled) this.resolve(null);
+		}, 0);
+	}
+}
+
+/** A date as YYYY-MM-DD, "" to clear, or null when cancelled. */
+function askDate(app: App, title: string, current: string | null): Promise<string | null> {
+	return new Promise((resolve) => new DateModal(app, title, current, resolve).open());
+}
+
+class DateModal extends Modal {
+	private settled = false;
+
+	constructor(
+		app: App,
+		private readonly title: string,
+		private readonly current: string | null,
+		private readonly resolve: (value: string | null) => void,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		this.titleEl.setText(this.title);
+		this.modalEl.addClass("bv-modal");
+		const input = this.contentEl.createEl("input", {
+			cls: "bv-input",
+			attr: { type: "date" },
+		});
+		input.value = this.current ?? stamp(new Date()).slice(0, 10);
+		input.addEventListener("keydown", (event) => {
+			if (event.key === "Enter") {
+				event.preventDefault();
+				this.finish(input.value);
+			}
+		});
+		const buttons = new Setting(this.contentEl);
+		if (this.current)
+			buttons.addButton((b) => b.setButtonText("Clear").onClick(() => this.finish("")));
+		buttons
+			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
+			.addButton((b) =>
+				b
+					.setButtonText("Save")
+					.setCta()
+					.onClick(() => this.finish(input.value)),
+			);
+		window.setTimeout(() => input.focus(), 0);
+	}
+
+	private finish(value: string): void {
+		if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+		this.settled = true;
+		this.resolve(value);
 		this.close();
 	}
 

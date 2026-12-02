@@ -3,6 +3,7 @@
 
 use crate::activity::{ActivityError, Bubble, Speaker, add_bubble};
 use crate::date::DateTime;
+use crate::frontmatter::yaml_string;
 use crate::profile::Profile;
 use crate::slug::slugify;
 use crate::writeset::Change;
@@ -95,6 +96,22 @@ pub fn plan(
     capture: &Capture<'_>,
     taken: impl Fn(&str) -> bool,
 ) -> Result<Change, CaptureError> {
+    let source = match capture.kind {
+        Kind::Note => &profile.capture.note_source,
+        Kind::Task => &profile.capture.task_source,
+    };
+    plan_in(profile, capture, &profile.folders.inbox, source, taken)
+}
+
+/// Plan a new package under `parent` (vault-relative, empty for the root),
+/// with `source` as the label on the first bubble and in the frontmatter.
+pub fn plan_in(
+    profile: &Profile,
+    capture: &Capture<'_>,
+    parent: &str,
+    source: &str,
+    taken: impl Fn(&str) -> bool,
+) -> Result<Change, CaptureError> {
     // Drop a byte-order mark and turn CRLF and lone CR into LF.
     let text = capture
         .text
@@ -114,9 +131,7 @@ pub fn plan(
         .map(|s| shorten(&s))
         .unwrap_or_else(|| capture.kind.as_str().to_string());
     let base = format!("{}-{slug}", capture.at.date.compact());
-    let parent = profile
-        .folders
-        .inbox
+    let parent = parent
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
         .collect::<Vec<_>>()
@@ -133,10 +148,6 @@ pub fn plan(
         .find(|name| !taken(&folder(name)))
         .ok_or_else(|| CaptureError::NoFreeName(base.clone()))?;
 
-    let source = match capture.kind {
-        Kind::Note => &profile.capture.note_source,
-        Kind::Task => &profile.capture.task_source,
-    };
     let mut header = format!(
         "---\ntype: {}\ncreated: {}\ncaptured: \"{}T{}\"\nsource: {}\n",
         capture.kind.as_str(),
@@ -195,25 +206,6 @@ fn shorten(slug: &str) -> String {
         Some(i) if i > 0 => cut[..i].to_string(),
         _ => cut.to_string(),
     }
-}
-
-/// A double-quoted YAML scalar on one line.
-fn yaml_string(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for ch in text.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 #[cfg(test)]
