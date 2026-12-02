@@ -17,6 +17,8 @@ import {
 import { type Change, type Finding, type Snapshot, core } from "./core.ts";
 import { minimalEdit, stamp } from "./diff.ts";
 import { isSubmitKey } from "./keys.ts";
+import { RULES } from "./settings.ts";
+import { type GroupBy, groupFindings, shortFolder, splitPath } from "./state.ts";
 
 export const CHECKER_VIEW = "bubble-vault-checker";
 
@@ -235,6 +237,10 @@ export class CheckerView extends ItemView {
 	private list: Finding[] = [];
 	private preview = false;
 	private busy = false;
+	private groupBy: GroupBy = "rule";
+	private filter = "";
+	/** Groups unfolded by the user, as "rule:<id>" or "folder:<path>". */
+	private opened = new Set<string>();
 	/** Counts runs, so a slow run never draws over a newer one. */
 	private runs = 0;
 
@@ -305,60 +311,139 @@ export class CheckerView extends ItemView {
 		setIcon(rerun, "refresh-cw");
 		rerun.addEventListener("click", () => void this.run());
 
-		const auto = this.list.filter((f) => f.auto && f.fix);
+		if (this.list.length === 0) {
+			root.createDiv({ cls: "bv-checker-summary", text: "No findings." });
+			return;
+		}
+
+		// Summary: one chip per rule; a click opens that group.
 		const summary = root.createDiv({ cls: "bv-checker-summary" });
-		summary.setText(
-			this.list.length === 0
-				? "No findings."
-				: `${this.list.length} ${this.list.length === 1 ? "finding" : "findings"}, ${auto.length} fixed automatically`,
-		);
+		summary.createDiv({
+			text: `${this.list.length} ${this.list.length === 1 ? "finding" : "findings"}`,
+		});
+		const chips = summary.createDiv({ cls: "bv-checker-chips" });
+		for (const group of groupFindings(this.list, "rule", "", ruleName)) {
+			const chip = chips.createEl("button", {
+				cls: "bv-checker-chip",
+				text: `${group.name} · ${group.findings.length}`,
+			});
+			chip.addEventListener("click", () => {
+				this.groupBy = "rule";
+				this.filter = "";
+				this.opened.add(`rule:${group.key}`);
+				this.render();
+				this.contentEl
+					.querySelector(`[data-group="rule:${CSS.escape(group.key)}"]`)
+					?.scrollIntoView({ block: "start" });
+			});
+		}
+
+		const bar = root.createDiv({ cls: "bv-checker-bar" });
+		const by = bar.createEl("select", { cls: "dropdown" });
+		for (const [value, label] of [
+			["rule", "Group by rule"],
+			["folder", "Group by folder"],
+		] as const) {
+			const option = by.createEl("option", { text: label, value });
+			option.selected = this.groupBy === value;
+		}
+		by.addEventListener("change", () => {
+			this.groupBy = by.value === "folder" ? "folder" : "rule";
+			this.drawGroups(groups);
+		});
+		const search = bar.createEl("input", {
+			cls: "bv-checker-filter",
+			attr: { type: "search", placeholder: "Filter by path or name" },
+		});
+		search.value = this.filter;
+		search.addEventListener("input", () => {
+			this.filter = search.value;
+			this.drawGroups(groups);
+		});
 
 		new Setting(root).setName("Show planned fixes").addToggle((t) =>
 			t.setValue(this.preview).onChange((on) => {
 				this.preview = on;
-				this.render();
+				this.drawGroups(groups);
 			}),
 		);
+		const auto = this.list.filter((f) => f.auto && f.fix);
 		if (auto.length > 0) {
 			const all = root.createEl("button", {
-				cls: "bv-checker-fix-all mod-cta",
+				cls: "bv-checker-fix-all",
 				text: `Fix all automatic (${auto.length})`,
 			});
-			all.addEventListener("click", () => void this.fixAll(auto));
+			all.addEventListener("click", () => void this.fixAll(auto, true));
 		}
 
-		const groups = new Map<string, Finding[]>();
-		for (const f of this.list) {
-			const group = groups.get(f.rule) ?? [];
-			group.push(f);
-			groups.set(f.rule, group);
+		const groups = root.createDiv({ cls: "bv-checker-groups" });
+		this.drawGroups(groups);
+	}
+
+	/** The groups, folded unless opened; redrawn on filter or grouping. */
+	private drawGroups(parent: HTMLElement): void {
+		parent.empty();
+		const groups = groupFindings(this.list, this.groupBy, this.filter, ruleName);
+		if (groups.length === 0) {
+			parent.createDiv({ cls: "bv-checker-summary", text: "Nothing matches the filter." });
+			return;
 		}
-		for (const [rule, group] of groups) {
-			const section = root.createDiv({ cls: "bv-checker-group" });
-			section.createDiv({
-				cls: "bv-checker-rule",
-				text: `${rule} (${group.length})`,
+		for (const group of groups) {
+			const key = `${this.groupBy}:${group.key}`;
+			const section = parent.createEl("details", {
+				cls: "bv-checker-group",
+				attr: { "data-group": key },
 			});
-			for (const f of group) this.row(section, f);
+			section.open = this.opened.has(key);
+			section.addEventListener("toggle", () => {
+				if (section.open) this.opened.add(key);
+				else this.opened.delete(key);
+			});
+			const title = section.createEl("summary", { cls: "bv-checker-rule" });
+			title.createSpan({ cls: "bv-checker-rule-name", text: group.name });
+			title.createSpan({ cls: "bv-checker-count", text: String(group.findings.length) });
+			const fixable = group.findings.filter((f) => f.fix);
+			if (fixable.length > 0) {
+				const all = title.createEl("button", {
+					cls: "bv-checker-group-fix",
+					text: `Fix all (${fixable.length})`,
+				});
+				all.addEventListener("click", (event) => {
+					// Fix, without folding the group open or shut.
+					event.preventDefault();
+					event.stopPropagation();
+					void this.fixAll(fixable, false);
+				});
+			}
+			for (const f of group.findings) this.row(section, f);
 		}
 	}
 
 	private row(parent: HTMLElement, f: Finding): void {
 		const row = parent.createDiv({ cls: "bv-checker-row" });
-		const where = row.createEl("a", {
-			cls: "bv-checker-path",
-			text: f.line ? `${f.path}:${f.line}` : f.path,
+		const { name, folder } = splitPath(f.path);
+		const text = row.createDiv({ cls: "bv-checker-text" });
+		const where = text.createEl("a", {
+			cls: "bv-checker-name",
+			text: name,
 			href: "#",
+			attr: { "aria-label": f.line ? `${f.path}:${f.line}` : f.path },
 		});
 		where.addEventListener("click", (event) => {
 			event.preventDefault();
 			void this.openFinding(f);
 		});
-		row.createDiv({ cls: "bv-checker-message", text: f.message });
+		if (folder)
+			text.createDiv({ cls: "bv-checker-folder", text: shortFolder(folder), attr: { title: folder } });
+		text.createDiv({ cls: "bv-checker-message", text: f.message, attr: { title: f.message } });
 		if (f.fix) {
 			const actions = row.createDiv({ cls: "bv-checker-actions" });
 			if (f.auto) actions.createSpan({ cls: "bv-badge", text: "auto" });
-			const fix = actions.createEl("button", { text: "Fix" });
+			const fix = actions.createEl("button", {
+				cls: "clickable-icon",
+				attr: { "aria-label": "Fix" },
+			});
+			setIcon(fix, "wand-sparkles");
 			fix.addEventListener("click", () => void this.fixOne(f));
 			if (this.preview) plan(row, f.fix);
 		}
@@ -399,7 +484,7 @@ export class CheckerView extends ItemView {
 				return;
 			}
 			await applyFix(this.app, fresh.fix);
-			new Notice(`Fixed ${f.id}`);
+			new Notice("1 fixed.");
 		} catch (error) {
 			fail(error);
 		} finally {
@@ -409,10 +494,11 @@ export class CheckerView extends ItemView {
 	}
 
 	/**
-	 * Apply the confirmed automatic fixes, planning each one afresh. Only
-	 * findings that were shown in the confirmation run.
+	 * Apply the confirmed fixes, planning each one afresh. Only findings
+	 * that were shown in the confirmation run; `auto` keeps to rules in fix
+	 * mode.
 	 */
-	private async fixAll(current: Finding[]): Promise<void> {
+	private async fixAll(current: Finding[], auto: boolean): Promise<void> {
 		if (this.busy) return;
 		this.busy = true;
 		const confirmed = new Set(current.map((f) => f.id));
@@ -420,12 +506,12 @@ export class CheckerView extends ItemView {
 		const skipped: string[] = [];
 		let done = 0;
 		try {
-			const ok = await confirm(this.app, current);
+			const ok = await confirm(this.app, current, auto);
 			const toml = ok ? await this.profile() : null;
 			if (toml === null) return;
 			while (done + skipped.length < MAX_FIXES) {
 				const next = (await findings(this.app, toml, this.target)).find(
-					(f) => f.auto && f.fix && confirmed.has(f.id) && !tried.has(f.id),
+					(f) => (f.auto || !auto) && f.fix && confirmed.has(f.id) && !tried.has(f.id),
 				);
 				if (!next?.fix) break;
 				tried.add(next.id);
@@ -441,9 +527,9 @@ export class CheckerView extends ItemView {
 		}
 		new Notice(
 			skipped.length === 0
-				? `Fixed ${done}.`
-				: `Fixed ${done}, skipped ${skipped.length}:\n${skipped.join("\n")}`,
-			skipped.length === 0 ? 4000 : 12000,
+				? `${done} fixed.`
+				: `${done} fixed, ${skipped.length} skipped:\n${skipped.join("\n")}`,
+			skipped.length === 0 ? 4000 : 0,
 		);
 		await this.run();
 	}
@@ -480,8 +566,12 @@ function fail(error: unknown): void {
 	console.error("Bubble Vault", error);
 }
 
-function confirm(app: App, list: Finding[]): Promise<boolean> {
-	return new Promise((resolve) => new ConfirmModal(app, list, resolve).open());
+function confirm(app: App, list: Finding[], auto: boolean): Promise<boolean> {
+	return new Promise((resolve) => new ConfirmModal(app, list, auto, resolve).open());
+}
+
+function ruleName(rule: string): string {
+	return RULES[rule]?.[0] ?? rule;
 }
 
 class ConfirmModal extends Modal {
@@ -490,13 +580,16 @@ class ConfirmModal extends Modal {
 	constructor(
 		app: App,
 		private readonly list: Finding[],
+		private readonly auto: boolean,
 		private readonly resolve: (ok: boolean) => void,
 	) {
 		super(app);
 	}
 
 	onOpen(): void {
-		this.titleEl.setText(`Fix ${this.list.length} automatically?`);
+		this.titleEl.setText(
+			this.auto ? `Fix ${this.list.length} automatically?` : `Fix ${this.list.length}?`,
+		);
 		this.modalEl.addClass("bv-modal");
 		this.contentEl.createEl("p", {
 			text: "Each fix is planned again just before it runs. Deleted folders go to the trash.",

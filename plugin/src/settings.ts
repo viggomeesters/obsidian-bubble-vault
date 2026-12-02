@@ -19,7 +19,7 @@ interface TextKey {
 	desc: string;
 }
 
-const RULES: Record<string, [string, string]> = {
+export const RULES: Record<string, [string, string]> = {
 	"empty-folder": ["Empty folders", "Folders with no notes or attachments."],
 	"folder-note-missing": [
 		"Missing folder notes",

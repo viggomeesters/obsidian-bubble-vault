@@ -265,37 +265,100 @@
   align-self: flex-start;
 }
 
+.bv-checker-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-2-2);
+  margin-top: var(--size-4-1);
+}
+
+.bv-checker-chip {
+  height: auto;
+  padding: var(--size-2-1) var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-checker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
+.bv-checker-filter {
+  flex: 1;
+  min-width: 120px;
+}
+
+.bv-checker-group {
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
 .bv-checker-rule {
-  margin-top: var(--size-4-3);
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) 0;
+  cursor: pointer;
+  font-weight: var(--font-semibold);
+}
+
+.bv-checker-rule-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bv-checker-count {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
-  font-weight: var(--font-semibold);
-  font-family: var(--font-monospace);
+}
+
+.bv-checker-group-fix {
+  height: auto;
+  padding: var(--size-2-1) var(--size-4-2);
+  font-size: var(--font-ui-smaller);
 }
 
 .bv-checker-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--size-2-1) var(--size-4-2);
-  padding: var(--size-4-2) 0;
-  border-bottom: 1px solid var(--background-modifier-border);
+  padding: var(--size-2-3) 0 var(--size-2-3) var(--size-4-3);
 }
 
-.bv-checker-path {
-  grid-column: 1;
-  overflow-wrap: anywhere;
+.bv-checker-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bv-checker-name {
+  font-weight: var(--font-semibold);
   font-size: var(--font-ui-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+.bv-checker-folder,
 .bv-checker-message {
-  grid-column: 1;
-  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--font-ui-smaller);
 }
 
+.bv-checker-folder {
+  color: var(--text-faint);
+}
+
+.bv-checker-message {
+  color: var(--text-muted);
+}
+
 .bv-checker-actions {
-  grid-column: 2;
-  grid-row: 1 / span 2;
   display: flex;
   align-items: center;
   gap: var(--size-4-1);
