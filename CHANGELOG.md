@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - Input dialogs: Enter saves and Shift+Enter starts a new line (Cmd/Ctrl+Enter still saves; Enter during IME composition does not). Enter confirms "Fix all".
+- Sidebar: the **Fix** button is always clickable. A click checks the note afresh, applies every fix and moves loose text into bubbles, or says "Nothing to fix.". Loose text that Note to Bubbles can move shows as a check and counts in `Fix (n)`; "In order" appears only when that is done too.
 
 ## [1.1.0] - 2026-12-02
 

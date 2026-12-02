@@ -28,6 +28,7 @@ import {
 import { type AddTarget, type Finding, type NoteKind, core, type ProfileInfo } from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
 import { submitOnEnter } from "./keys.ts";
+import { fixState, looseMessage } from "./state.ts";
 import { BubbleVaultSettingTab, PROFILE_PATH } from "./settings.ts";
 
 const VIEW_TYPE = "bubble-vault-actions";
@@ -223,7 +224,10 @@ export default class BubbleVaultPlugin extends Plugin {
 
 	// ---- Actions -----------------------------------------------------------
 
-	/** Apply every fix for the active note at once. */
+	/**
+	 * A full round on one note: check it afresh, apply every fix and move
+	 * loose text into bubbles. Always runs, also when the note looks in order.
+	 */
 	async fixNote(path?: string): Promise<void> {
 		const file = path
 			? this.app.vault.getFileByPath(path)
@@ -236,14 +240,25 @@ export default class BubbleVaultPlugin extends Plugin {
 		if (!profile) return;
 		try {
 			const { done, skipped } = await fixNote(this.app, profile.toml, file.path);
+			// On disk, like the fixes before it: an editor may not show them yet.
+			let moved = 0;
+			await this.app.vault.process(file, (note) => {
+				moved = looseCount(profile.toml, note);
+				if (moved === 0) return note;
+				return core.noteToBubbles(profile.toml, note, stamp(new Date()), SOURCE_TO_BUBBLES, null)
+					.note;
+			});
+			if (moved > 0)
+				done.push(`Moved ${moved} ${moved === 1 ? "paragraph" : "paragraphs"} into bubbles`);
 			const lines = [
 				done.length === 0 ? "Nothing to fix." : `Fixed ${done.length}:`,
 				...done.map((d) => `• ${d}`),
 				...skipped.map((s) => `Skipped: ${s}`),
 			];
-			new Notice(lines.join("\n"), skipped.length > 0 ? 10000 : 4000);
+			// A skipped fix stays on screen with its reason until clicked away.
+			new Notice(lines.join("\n"), skipped.length > 0 ? 0 : 4000);
 		} catch (error) {
-			fail(error);
+			fail(error, 0);
 		}
 	}
 
@@ -344,12 +359,16 @@ export default class BubbleVaultPlugin extends Plugin {
 		);
 	}
 
-	async noteToBubbles(path?: string): Promise<void> {
+	/**
+	 * Move loose paragraphs, or the selected ones, into bubbles. `whole`
+	 * ignores the selection.
+	 */
+	async noteToBubbles(path?: string, whole = false): Promise<boolean> {
 		const target = this.target(path);
-		if (!target) return;
+		if (!target) return false;
 		const profile = await this.profile();
-		if (!profile) return;
-		const lines = target.editor
+		if (!profile) return false;
+		const lines = target.editor && !whole
 			? selectedLines(
 					target.editor.getCursor("from"),
 					target.editor.getCursor("to"),
@@ -371,6 +390,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			new Notice(
 				`Moved ${count} ${count === 1 ? "paragraph" : "paragraphs"} into bubbles.`,
 			);
+		return done;
 	}
 
 	async capture(task: boolean, text?: string): Promise<void> {
@@ -552,7 +572,8 @@ export default class BubbleVaultPlugin extends Plugin {
 			case "bubble.add":
 				return this.addBubble(text, file);
 			case "note.to-bubbles":
-				return this.noteToBubbles(file);
+				await this.noteToBubbles(file);
+				return;
 			case "capture.note":
 				return this.capture(false, text);
 			case "capture.task":
@@ -683,10 +704,21 @@ export default class BubbleVaultPlugin extends Plugin {
 	}
 }
 
-function fail(error: unknown): void {
+function fail(error: unknown, duration = 8000): void {
 	const message = error instanceof Error ? error.message : String(error);
-	new Notice(`Bubble Vault: ${message}`, 8000);
+	new Notice(`Bubble Vault: ${message}`, duration);
 	console.error("Bubble Vault", error);
+}
+
+/** How many loose paragraphs Note to Bubbles would move; 0 when none. */
+function looseCount(toml: string, note: string): number {
+	try {
+		return core.noteToBubbles(toml, note, stamp(new Date()), SOURCE_TO_BUBBLES, null)
+			.count;
+	} catch {
+		// The core refuses a note without loose text.
+		return 0;
+	}
 }
 
 // ---- Sidebar -------------------------------------------------------------
@@ -742,8 +774,10 @@ class ActionsView extends ItemView {
 		let kind: NoteKind | null = null;
 		let adds: AddTarget | null = null;
 		let checks: Finding[] = [];
+		let loose = 0;
 		if (profile && file?.extension === "md") {
 			try {
+				loose = looseCount(profile.toml, await this.app.vault.cachedRead(file));
 				kind = core.noteKind(profile.toml, file.path);
 				adds = core.addTarget(profile.toml, file.path);
 				checks = await findings(this.app, profile.toml, {
@@ -787,25 +821,15 @@ class ActionsView extends ItemView {
 			text: kind ? KIND_LABEL[kind] : "Note",
 		});
 		head.createSpan({ cls: "bv-note-name", text: file?.basename ?? "No note open" });
-		const fixable = checks.filter((f) => f.fix);
+		const state = fixState(checks, loose);
+		// The button shows the state but is always clickable: a click runs a
+		// full round on the note, whatever the state says.
 		const fix = root.createEl("button", {
-			cls: `bv-fix${fixable.length > 0 ? " mod-cta" : ""}`,
-			attr: { "aria-label": "Apply every fix for this note" },
+			cls: `bv-fix${state.count > 0 ? " mod-cta" : ""}`,
+			attr: { "aria-label": "Check this note again and apply every fix" },
 		});
-		const clean = checks.length === 0;
-		setIcon(
-			fix.createSpan({ cls: "bv-action-icon" }),
-			fixable.length > 0 ? "wand-sparkles" : clean ? "check" : "info",
-		);
-		fix.createSpan({
-			text:
-				fixable.length > 0
-					? `Fix (${fixable.length})`
-					: clean
-						? "In order"
-						: "No auto-fix: see Checks",
-		});
-		fix.disabled = fixable.length === 0;
+		setIcon(fix.createSpan({ cls: "bv-action-icon" }), state.icon);
+		fix.createSpan({ text: state.label });
 		fix.addEventListener("click", () => {
 			void this.plugin.fixNote(file?.path).then(() => this.render());
 		});
@@ -822,9 +846,21 @@ class ActionsView extends ItemView {
 			});
 		}
 
-		if (checks.length > 0) {
-			root.createEl("div", { cls: "bv-section-title", text: `Checks (${checks.length})` });
+		if (checks.length > 0 || loose > 0) {
+			root.createEl("div", {
+				cls: "bv-section-title",
+				text: `Checks (${checks.length + (loose > 0 ? 1 : 0)})`,
+			});
 			const list = root.createDiv({ cls: "bv-checks" });
+			if (loose > 0 && file) {
+				const row = list.createDiv({ cls: "bv-check-row" });
+				row.createSpan({ cls: "bv-check-message", text: looseMessage(loose) });
+				const one = row.createEl("button", { text: "Fix" });
+				const path = file.path;
+				one.addEventListener("click", () => {
+					void this.plugin.noteToBubbles(path, true).then(() => this.render());
+				});
+			}
 			for (const f of checks) {
 				const row = list.createDiv({ cls: "bv-check-row" });
 				row.createSpan({ cls: "bv-check-message", text: f.message });
