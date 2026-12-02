@@ -14,6 +14,7 @@ use bubble_vault_core::uri;
 use bubble_vault_core::{Change, Profile};
 use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 
+mod adopt;
 mod checker;
 mod report;
 mod tasks;
@@ -53,6 +54,9 @@ USAGE:
   bvault move --vault <dir> --to <folder> [--note <path>] [--dry-run]
   bvault move <folder> <target> --vault <dir> [--dry-run] [--allow-findings] [--json]
   bvault package <note> --vault <dir> [--dry-run] [--allow-findings] [--json]
+  bvault adopt plan --vault <dir>
+  bvault adopt apply <plan.json> --vault <dir> [--dry-run] [--allow-findings] [--json]
+  bvault adopt recover --vault <dir> [--dry-run] [--json]
   bvault open <action> --vault <dir> [--note <path>] [--text <text>] [--print]
                 actions: bubble.add, note.to-bubbles, capture.note, capture.task, open,
                 task.status, task.plan, task.today, task.deadline,
@@ -70,6 +74,11 @@ move <folder> <target> moves a whole folder into <target> when that is a
 folder, else renames it to <target>; its folder note is renamed along.
 package turns a loose note into <slug>/<slug>.md. Both update every link in the notes
 and write like apply: one transaction, refused on new findings.
+adopt plan prints, as JSON, how the vault's folders would be renamed to the
+profile's folders (00-inbox -> inbox), the links that change and the
+folders left alone (conflicts); it writes nothing. adopt apply applies a
+saved plan, only when the vault is unchanged since, together with
+.bubble-vault/adopt-recovery.json; adopt recover undoes it with that file.
 check lists findings as `<id>  <message>`; [fix] marks a fix you can apply
 with `bvault fix <id>`, [auto] a fix that `fix --all` applies (rule mode fix).
 A fix that renames a note other notes link to needs --with-links, which also
@@ -82,7 +91,8 @@ the findings the write set would add; apply writes it as one transaction
 (all or nothing) and refuses new findings unless --allow-findings is given.
 --json prints one JSON object (see docs/cli-json.md) for check, fix,
 write-check, apply, version, profile check, event path, bubble, capture,
-task (with --note), move and package.
+task (with --note), move, package and adopt apply|recover
+(adopt plan always prints JSON).
 Exit codes: 0 done and clean, 1 findings (check, write-check, apply),
 2 error (bad arguments, profile, or a read or write that failed).
 Use --text=<value> for text that starts with --.";
@@ -116,6 +126,9 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["check"] => return checker::check(&flags),
         ["move", from, to] => return tasks::move_folder(&flags, from, to),
         ["package", note] => return tasks::package(&flags, note),
+        ["adopt", "plan"] => return adopt::plan_cmd(&flags),
+        ["adopt", "apply", file] => return adopt::apply_cmd(&flags, file),
+        ["adopt", "recover"] => return adopt::recover_cmd(&flags),
         ["fix"] if flags.has("stdin") => return checker::fix_stdin(&flags),
         ["fix", ..] if flags.has("stdin") => {
             return Err("fix --stdin takes no finding id; it cleans the note from stdin".into());

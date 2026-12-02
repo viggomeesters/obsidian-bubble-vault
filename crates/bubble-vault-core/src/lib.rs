@@ -6,6 +6,7 @@
 
 pub mod activity;
 pub mod add;
+pub mod adopt;
 pub mod capture;
 pub mod clean;
 pub mod date;
