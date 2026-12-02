@@ -7,6 +7,7 @@ import {
 	Modal,
 	Notice,
 	type ObsidianProtocolData,
+	Platform,
 	Plugin,
 	type TAbstractFile,
 	Setting,
@@ -126,19 +127,19 @@ export default class BubbleVaultPlugin extends Plugin {
 		this.addCommand({
 			id: "task.plan",
 			name: "Task: plan for a day",
-			icon: "calendar",
+			icon: "calendar-clock",
 			callback: () => void this.taskDate("plan"),
 		});
 		this.addCommand({
 			id: "task.today",
 			name: "Task: plan for today",
-			icon: "calendar-check",
+			icon: "sun",
 			callback: () => void this.taskDate("today"),
 		});
 		this.addCommand({
 			id: "task.deadline",
 			name: "Task: set deadline",
-			icon: "calendar-clock",
+			icon: "flag",
 			callback: () => void this.taskDate("deadline"),
 		});
 		this.addCommand({
@@ -156,19 +157,19 @@ export default class BubbleVaultPlugin extends Plugin {
 		this.addCommand({
 			id: "check.note",
 			name: "Check this note",
-			icon: "file-check",
+			icon: "file-search",
 			callback: () => void this.check("note"),
 		});
 		this.addCommand({
 			id: "check.folder",
 			name: "Check this folder",
-			icon: "folder-check",
+			icon: "folder-search",
 			callback: () => void this.check("folder"),
 		});
 		this.addCommand({
 			id: "check.vault",
 			name: "Check vault",
-			icon: "list-checks",
+			icon: "scan-search",
 			callback: () => void this.check("vault"),
 		});
 
@@ -796,24 +797,39 @@ class ActionsView extends ItemView {
 		root.empty();
 		root.addClass("bv-sidebar");
 
+		// A button with an icon and a label. The tooltip names the command
+		// and its hotkey, when it has one.
+		const button = (
+			parent: HTMLElement,
+			cls: string,
+			icon: string,
+			label: string,
+			command: string,
+			run: () => void,
+		) => {
+			const el = parent.createEl("button", {
+				cls,
+				attr: { "aria-label": this.tooltip(command) },
+			});
+			setIcon(el.createSpan({ cls: "bv-action-icon" }), icon);
+			el.createSpan({ cls: "bv-action-label", text: label });
+			el.addEventListener("click", run);
+			return el;
+		};
+		// Secondary actions: compact icon-and-label rows, so no grid leaves
+		// a lone tile behind.
 		const section = (title: string) => {
 			root.createEl("div", { cls: "bv-section-title", text: title });
-			return root.createDiv({ cls: "bv-actions" });
+			return root.createDiv({ cls: "bv-rows" });
 		};
-		const action = (
+		const row = (
 			parent: HTMLElement,
 			icon: string,
 			label: string,
-			hint: string,
+			command: string,
 			run: () => void,
 		) => {
-			const button = parent.createEl("button", {
-				cls: "bv-action",
-				attr: { "aria-label": hint },
-			});
-			setIcon(button.createSpan({ cls: "bv-action-icon" }), icon);
-			button.createSpan({ cls: "bv-action-label", text: label });
-			button.addEventListener("click", run);
+			button(parent, "bv-row", icon, label, command, run);
 		};
 
 		// The open note: its kind, Fix and Checks.
@@ -824,28 +840,27 @@ class ActionsView extends ItemView {
 		});
 		head.createSpan({ cls: "bv-note-name", text: file?.basename ?? "No note open" });
 		const state = fixState(checks, loose);
+		const runFix = () => {
+			void this.plugin.fixNote(file?.path).then(() => this.render());
+		};
 		// The button shows the state but is always clickable: a click runs a
 		// full round on the note, whatever the state says.
-		const fix = root.createEl("button", {
-			cls: `bv-fix${state.count > 0 ? " mod-cta" : ""}`,
-			attr: { "aria-label": "Check this note again and apply every fix" },
-		});
-		setIcon(fix.createSpan({ cls: "bv-action-icon" }), state.icon);
-		fix.createSpan({ text: state.label });
-		fix.addEventListener("click", () => {
-			void this.plugin.fixNote(file?.path).then(() => this.render());
-		});
+		if (state.inOrder) {
+			const line = root.createDiv({ cls: "bv-in-order" });
+			setIcon(line.createSpan({ cls: "bv-in-order-icon" }), "check");
+			line.createSpan({ cls: "bv-in-order-text", text: "In order" });
+			const again = button(line, "bv-fix-small", "wand-sparkles", "Fix", "note.fix", runFix);
+			again.setAttr("aria-label", `${this.tooltip("note.fix")}: check again and apply every fix`);
+		} else {
+			const fix = button(root, "bv-fix mod-cta", state.icon, state.label, "note.fix", runFix);
+			fix.setAttr("aria-label", `${this.tooltip("note.fix")}: check again and apply every fix`);
+		}
 		if (adds && file) {
 			const path = file.path;
-			const add = root.createEl("button", {
-				cls: "bv-add",
-				attr: { "aria-label": ADD_LABEL[adds] },
-			});
-			setIcon(add.createSpan({ cls: "bv-action-icon" }), "plus");
-			add.createSpan({ text: ADD_LABEL[adds] });
-			add.addEventListener("click", () => {
+			const add = button(root, "bv-add", "plus", ADD_LABEL[adds], "note.add", () => {
 				void this.plugin.add(path).then(() => this.render());
 			});
+			add.setAttr("aria-label", `${ADD_LABEL[adds]} (${this.tooltip("note.add")})`);
 		}
 
 		// The checks themselves, folded away below the Fix button.
@@ -884,35 +899,46 @@ class ActionsView extends ItemView {
 		}
 
 		if (profile && info?.isTask) {
-			const task = section("Task");
-			action(
+			root.createEl("div", { cls: "bv-section-title", text: "Task" });
+			const task = root.createDiv({ cls: "bv-task" });
+			const status = button(
 				task,
+				"bv-action",
 				"circle-dot",
-				info.status ?? "Set status",
-				"Change the status and add a bubble",
+				"Status",
+				"task.status",
 				() => void this.plugin.taskStatus(),
 			);
-			action(
+			status.createSpan({
+				cls: info.status ? "bv-chip" : "bv-action-value",
+				text: info.status ?? "—",
+			});
+			const plan = button(
 				task,
-				"calendar",
-				`Plan${info.plan ? ` · ${info.plan}` : ""}`,
-				`Set or clear ${profile.info.planField}`,
+				"bv-action",
+				"calendar-clock",
+				"Plan",
+				"task.plan",
 				() => void this.plugin.taskDate("plan"),
 			);
-			action(
+			plan.createSpan({ cls: "bv-action-value", text: info.plan ?? "—" });
+			button(
 				task,
-				"calendar-check",
+				"bv-action",
+				"sun",
 				"Today",
-				`Set ${profile.info.planField} to today`,
+				"task.today",
 				() => void this.plugin.taskDate("today"),
-			);
-			action(
+			).createSpan({ cls: "bv-action-value", text: " " });
+			const deadline = button(
 				task,
-				"calendar-clock",
-				`Deadline${info.deadline ? ` · ${info.deadline}` : ""}`,
-				`Set or clear ${profile.info.deadlineField}`,
+				"bv-action",
+				"flag",
+				"Deadline",
+				"task.deadline",
 				() => void this.plugin.taskDate("deadline"),
 			);
+			deadline.createSpan({ cls: "bv-action-value", text: info.deadline ?? "—" });
 		}
 
 		// Everything else, folded away.
@@ -925,94 +951,91 @@ class ActionsView extends ItemView {
 		const outer = root;
 		root = details;
 		const note = section("This note");
-		action(
-			note,
-			"message-square-plus",
-			"Add bubble",
-			"Add a bubble to the Activity of this note",
-			() => void this.plugin.addBubble(),
-		);
-		action(
+		row(note, "message-square-plus", "Add bubble", "bubble.add", () => void this.plugin.addBubble());
+		row(
 			note,
 			"messages-square",
 			"Note to bubbles",
-			"Move loose paragraphs or the selection into bubbles",
+			"note.to-bubbles",
 			() => void this.plugin.noteToBubbles(),
 		);
-
-		action(
+		row(
 			note,
 			"list-plus",
 			"Task from selection",
-			"Make a task of the selected lines, with a link back",
+			"task.from-selection",
 			() => void this.plugin.taskFromSelection(),
 		);
-		action(
-			note,
-			"folder-input",
-			"Move note",
-			"Move this note, or its package folder, to another folder",
-			() => void this.plugin.moveNote(),
-		);
+		row(note, "folder-input", "Move note", "note.move", () => void this.plugin.moveNote());
 
 		const capture = section("Capture");
-		action(
-			capture,
-			"sticky-note",
-			"Quick note",
-			"New note in the inbox",
-			() => void this.plugin.capture(false),
-		);
-		action(
-			capture,
-			"square-check",
-			"Quick task",
-			"New task in the inbox",
-			() => void this.plugin.capture(true),
-		);
+		row(capture, "sticky-note", "Quick note", "capture.note", () => void this.plugin.capture(false));
+		row(capture, "square-check", "Quick task", "capture.task", () => void this.plugin.capture(true));
 
 		const check = section("Check");
-		action(
-			check,
-			"file-check",
-			"This note",
-			"Check the active note against the vault rules",
-			() => void this.plugin.check("note"),
-		);
-		action(
-			check,
-			"folder-check",
-			"This folder",
-			"Check the folder of the active note",
-			() => void this.plugin.check("folder"),
-		);
-		action(
-			check,
-			"list-checks",
-			"Whole vault",
-			"Check every folder and note",
-			() => void this.plugin.check("vault"),
-		);
+		row(check, "file-search", "This note", "check.note", () => void this.plugin.check("note"));
+		row(check, "folder-search", "This folder", "check.folder", () => void this.plugin.check("folder"));
+		row(check, "scan-search", "Whole vault", "check.vault", () => void this.plugin.check("vault"));
 		root = outer;
 
-		const status = root.createDiv({ cls: "bv-status" });
+		const footer = root.createDiv({ cls: "bv-status" });
+		const profileText = footer.createSpan({ cls: "bv-status-text" });
 		if (profile) {
-			status.setText(
+			profileText.setText(
 				profile.custom
 					? `Profile: ${PROFILE_PATH} · ${profile.info.author}`
 					: `Profile: defaults (no ${PROFILE_PATH})`,
 			);
 		} else {
-			status.addClass("bv-status-error");
-			status.setText(`Profile: error in ${PROFILE_PATH}`);
+			footer.addClass("bv-status-error");
+			profileText.setText(`Profile: error in ${PROFILE_PATH}`);
 		}
-		const reload = status.createEl("button", {
+		const reload = footer.createEl("button", {
 			cls: "bv-reload clickable-icon",
 			attr: { "aria-label": "Reload" },
 		});
 		setIcon(reload, "refresh-cw");
 		reload.addEventListener("click", () => void this.render());
 	}
+
+	/** "Command name (hotkey)" for a command of this plugin. */
+	private tooltip(id: string): string {
+		const full = `${this.plugin.manifest.id}:${id}`;
+		const command = commands(this.app).commands?.[full];
+		const name = command?.name ?? id;
+		const keys = hotkeys(this.app, full);
+		return keys ? `${name} (${keys})` : name;
+	}
+}
+
+// ---- Command names and hotkeys -------------------------------------------
+
+// Obsidian keeps commands and hotkeys on the app without public types.
+interface Hotkey {
+	modifiers: string[];
+	key: string;
+}
+interface AppInternals {
+	commands?: { commands?: Record<string, { name: string }> };
+	hotkeyManager?: {
+		getHotkeys?(id: string): Hotkey[] | undefined;
+		getDefaultHotkeys?(id: string): Hotkey[] | undefined;
+	};
+}
+
+function commands(app: App): NonNullable<AppInternals["commands"]> {
+	return (app as unknown as AppInternals).commands ?? {};
+}
+
+/** The first hotkey of a command, as "Cmd+Shift+F"; null when it has none. */
+function hotkeys(app: App, id: string): string | null {
+	const manager = (app as unknown as AppInternals).hotkeyManager;
+	const keys = manager?.getHotkeys?.(id) ?? manager?.getDefaultHotkeys?.(id) ?? [];
+	const first = keys[0];
+	if (!first) return null;
+	const mod = Platform.isMacOS ? "Cmd" : "Ctrl";
+	const parts = first.modifiers.map((m) => (m === "Mod" ? mod : m === "Meta" ? "Cmd" : m));
+	return [...parts, first.key.length === 1 ? first.key.toUpperCase() : first.key].join("+");
 }
 
 // ---- Text input ----------------------------------------------------------

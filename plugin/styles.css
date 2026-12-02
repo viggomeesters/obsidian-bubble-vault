@@ -85,9 +85,10 @@
   margin-top: var(--size-4-2);
 }
 
-.bv-actions {
+/* Task: one row of four equal buttons. */
+.bv-task {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--size-4-2);
 }
 
@@ -96,10 +97,11 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--size-4-1);
+  gap: var(--size-2-2);
+  min-width: 0;
   height: auto;
-  min-height: 64px;
-  padding: var(--size-4-2);
+  min-height: 72px;
+  padding: var(--size-4-2) var(--size-4-1);
   border-radius: var(--radius-m);
   background: var(--interactive-normal);
   box-shadow: var(--input-shadow);
@@ -110,19 +112,96 @@
   background: var(--interactive-hover);
 }
 
+/* Icons stay neutral; the accent is for Fix and the status chip only. */
 .bv-action-icon {
   display: flex;
-  color: var(--interactive-accent);
+  color: var(--icon-color);
 }
 
 .bv-action-icon svg {
-  width: var(--icon-l);
-  height: var(--icon-l);
+  width: var(--icon-m);
+  height: var(--icon-m);
 }
 
 .bv-action-label {
   font-size: var(--font-ui-small);
   text-align: center;
+}
+
+.bv-action .bv-action-icon svg {
+  width: var(--icon-l);
+  height: var(--icon-l);
+}
+
+.bv-action-value,
+.bv-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-action-value {
+  color: var(--text-muted);
+}
+
+.bv-chip {
+  padding: 0 var(--size-4-1);
+  border-radius: var(--radius-s);
+  background: hsla(var(--interactive-accent-hsl), 0.15);
+  color: var(--text-accent);
+  font-weight: var(--font-semibold);
+}
+
+/* Secondary actions: compact rows of icon and label. */
+.bv-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1);
+}
+
+.bv-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--size-4-2);
+  width: 100%;
+  height: auto;
+  min-height: 30px;
+  padding: var(--size-2-2) var(--size-4-2);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+.bv-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+/* "In order": a calm status line, with Fix still at hand. */
+.bv-in-order {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-height: 36px;
+  color: var(--text-muted);
+}
+
+.bv-in-order-icon {
+  display: flex;
+  color: var(--text-success);
+}
+
+.bv-in-order-text {
+  flex: 1;
+}
+
+.bv-fix-small {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
 }
 
 .bv-status {
@@ -131,8 +210,17 @@
   justify-content: space-between;
   gap: var(--size-4-2);
   margin-top: var(--size-4-4);
+  padding-top: var(--size-4-2);
+  border-top: 1px solid var(--background-modifier-border);
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
+}
+
+.bv-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bv-status-error {
@@ -344,5 +432,5 @@
 .bv-more[open] {
   display: flex;
   flex-direction: column;
-  gap: var(--size-4-2);
+  gap: var(--size-2-2);
 }
