@@ -22,6 +22,24 @@ export interface ProfileInfo {
   taskStates: { id: string; label: string }[];
   noteSource: string;
   taskSource: string;
+  planField: string;
+  deadlineField: string;
+}
+
+/** Task values of one note; missing values are null. */
+export interface TaskInfo {
+  isTask: boolean;
+  state: string | null;
+  status: string | null;
+  plan: string | null;
+  deadline: string | null;
+}
+
+export interface TaskFromNote {
+  path: string;
+  content: string;
+  before: string;
+  after: string;
 }
 
 /** One planned change of a fix, as the core describes it. */
@@ -84,5 +102,31 @@ export const core = {
       path: string;
       content: string;
     };
+  },
+  taskInfo(toml: string, note: string): TaskInfo {
+    return JSON.parse(init().taskInfo(toml, note)) as TaskInfo;
+  },
+  taskStatus(toml: string, note: string, state: string, reason: string, at: string): string {
+    return init().taskStatus(toml, note, state, reason, at);
+  },
+  /** An empty `date` clears the field. */
+  taskDate(toml: string, note: string, which: "plan" | "deadline", date: string): string {
+    return init().taskDate(toml, note, which, date);
+  },
+  taskFromNote(
+    toml: string,
+    sourcePath: string,
+    source: string,
+    lines: [number, number],
+    at: string,
+    files: string[],
+    taken: string[],
+  ): TaskFromNote {
+    return JSON.parse(
+      init().taskFromNote(toml, sourcePath, source, lines[0], lines[1], at, files, taken),
+    ) as TaskFromNote;
+  },
+  planMove(toml: string, note: string, to: string, paths: string[]): { from: string; to: string } {
+    return JSON.parse(init().planMove(toml, note, to, paths)) as { from: string; to: string };
   },
 };

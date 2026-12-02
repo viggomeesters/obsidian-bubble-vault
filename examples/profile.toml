@@ -33,6 +33,8 @@ states = [
   { id = "done",        label = "🟢 done" },
   { id = "cancelled",   label = "⚫ cancelled" },
 ]
+plan_field = "work_date"          # date set by Plan and Today
+deadline_field = "due"            # date set by Deadline
 
 [capture]                         # Quick Note and Quick Task
 task_state = "todo"               # state id a new Quick Task starts in

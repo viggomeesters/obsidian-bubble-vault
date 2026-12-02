@@ -5,7 +5,9 @@
 
 use bubble_vault_core::activity::{self, Bubble, Speaker};
 use bubble_vault_core::capture::{self, Capture, Kind};
-use bubble_vault_core::date::DateTime;
+use bubble_vault_core::date::{Date, DateTime};
+use bubble_vault_core::move_note;
+use bubble_vault_core::task::{self, DateField, FromNote};
 use bubble_vault_core::to_bubbles::{self, Request};
 use bubble_vault_core::{Change, Profile};
 use wasm_bindgen::prelude::*;
@@ -38,6 +40,8 @@ pub fn load_profile(toml: &str) -> Result<String, JsError> {
         "taskStates": states,
         "noteSource": p.capture.note_source,
         "taskSource": p.capture.task_source,
+        "planField": p.tasks.plan_field,
+        "deadlineField": p.tasks.deadline_field,
     })
     .to_string())
 }
@@ -127,6 +131,124 @@ pub fn plan_capture(
     }
 }
 
+fn js(e: impl std::fmt::Display) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+/// `{ isTask, state, status, plan, deadline }` for one note; missing
+/// values are null.
+#[wasm_bindgen(js_name = taskInfo)]
+pub fn task_info(toml: &str, note: &str) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let i = task::info(&p, note);
+    Ok(serde_json::json!({
+        "isTask": i.is_task,
+        "state": i.state,
+        "status": i.status,
+        "plan": i.plan,
+        "deadline": i.deadline,
+    })
+    .to_string())
+}
+
+/// The note with its status set to `state` and a bubble logging the change.
+#[wasm_bindgen(js_name = taskStatus)]
+pub fn task_status(
+    toml: &str,
+    note: &str,
+    state: &str,
+    reason: &str,
+    at_text: &str,
+) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let reason = Some(reason).filter(|r| !r.trim().is_empty());
+    task::set_status(&p, note, state, reason, at(at_text)?, &p.author).map_err(js)
+}
+
+/// The note with its plan (`which` = "plan") or deadline date set; an empty
+/// `date` clears it.
+#[wasm_bindgen(js_name = taskDate)]
+pub fn task_date(toml: &str, note: &str, which: &str, date: &str) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let field = match which {
+        "plan" => DateField::Plan,
+        "deadline" => DateField::Deadline,
+        other => return Err(JsError::new(&format!("unknown date field '{other}'"))),
+    };
+    let date = match date.trim() {
+        "" => None,
+        d => Some(Date::parse(d).map_err(js)?),
+    };
+    task::set_date(&p, note, field, date).map_err(js)
+}
+
+/// `{ path, content, before, after }`: the new task and the source note's
+/// text before and after its bubble. `from`/`to` are zero-based lines.
+#[wasm_bindgen(js_name = taskFromNote)]
+#[allow(clippy::too_many_arguments)]
+pub fn task_from_note(
+    toml: &str,
+    source_path: &str,
+    source: &str,
+    from: u32,
+    to: u32,
+    at_text: &str,
+    files: Vec<String>,
+    taken: Vec<String>,
+) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let (from, to) = (from.min(to) as usize, from.max(to) as usize);
+    let set = task::from_note(
+        &p,
+        &FromNote {
+            source_path,
+            source,
+            from,
+            to,
+            at: at(at_text)?,
+            author: &p.author,
+            files: &files,
+        },
+        |path| taken.iter().any(|t| t.eq_ignore_ascii_case(path)),
+    )
+    .map_err(js)?;
+    match set.changes.as_slice() {
+        [
+            Change::Create { path, content },
+            Change::Replace { before, after, .. },
+        ] => Ok(serde_json::json!({
+            "path": path,
+            "content": content,
+            "before": before,
+            "after": after,
+        })
+        .to_string()),
+        _ => Err(JsError::new("Task from Note planned an unexpected change")),
+    }
+}
+
+/// `{ from, to }`: what moves where when `note` moves into folder `to`.
+/// `paths` lists every file and folder in the vault.
+#[wasm_bindgen(js_name = planMove)]
+pub fn plan_move(toml: &str, note: &str, to: &str, paths: Vec<String>) -> Result<String, JsError> {
+    use bubble_vault_core::rules::{Entry, EntryKind};
+    let p = profile(toml)?;
+    let entries: Vec<Entry> = paths
+        .into_iter()
+        .map(|path| Entry {
+            path,
+            kind: EntryKind::File,
+        })
+        .collect();
+    match move_note::plan_move(&p, note, to, &entries).map_err(js)? {
+        Change::Rename { from, to } => {
+            Ok(serde_json::json!({ "from": from, "to": to }).to_string())
+        }
+        _ => Err(JsError::new("move planned an unexpected change")),
+    }
+}
+
 /// Run every rule over a snapshot and return the findings as JSON.
 ///
 /// The snapshot is `{ "entries": [{ "path", "kind": "file" | "folder" }],
@@ -135,7 +257,6 @@ pub fn plan_capture(
 /// list of `{ op: "create" | "replace" | "rename" | "delete-empty-folder", … }`.
 #[wasm_bindgen]
 pub fn check(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
-    use bubble_vault_core::date::Date;
     use bubble_vault_core::rules::{Entry, EntryKind, Snapshot, check_all};
     use serde_json::{Value, json};
 

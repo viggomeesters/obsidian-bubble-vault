@@ -238,6 +238,19 @@ impl<'a> LinkIndex<'a> {
     }
 }
 
+/// The shortest link target for `dest` among `files`: the bare name when
+/// that resolves to `dest`, else the full path. `.md` is left off.
+pub fn link_to(files: &[&str], dest: &str) -> String {
+    let extra = (!files.contains(&dest)).then_some(dest);
+    let index = LinkIndex::new(files.iter().copied().chain(extra));
+    let short = stem(dest);
+    if index.resolve(short) == Some(dest) {
+        short.to_string()
+    } else {
+        without_md(dest).to_string()
+    }
+}
+
 /// The link updates a set of moves needs (`moves` maps old file paths to new
 /// ones; a folder rename moves every file below it). Returns `Replace`
 /// changes at each note's path after the moves.

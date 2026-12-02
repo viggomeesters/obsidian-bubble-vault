@@ -111,7 +111,7 @@ pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
     }
 }
 
-fn today(flags: &Flags) -> Result<Date, String> {
+pub(crate) fn today(flags: &Flags) -> Result<Date, String> {
     match flags.get("today") {
         Some(text) => Date::parse(text).map_err(|e| e.to_string()),
         None => now().map(|at| at.date),
@@ -119,7 +119,7 @@ fn today(flags: &Flags) -> Result<Date, String> {
 }
 
 /// The tree below the vault and the text of every note the rules may read.
-fn snapshot(vault: &Path, profile: &Profile, today: Date) -> Result<Snapshot, String> {
+pub(crate) fn snapshot(vault: &Path, profile: &Profile, today: Date) -> Result<Snapshot, String> {
     let mut entries = Vec::new();
     let mut links = BTreeSet::new();
     walk(vault, vault, &mut entries, &mut links).map_err(|e| e.to_string())?;
@@ -190,7 +190,7 @@ fn walk(
 
 /// The fix plus the link updates its renames need. Renaming something other
 /// notes link to is refused unless the caller allows link updates.
-fn with_link_updates(
+pub(crate) fn with_link_updates(
     snapshot: &Snapshot,
     fix: &WriteSet,
     with_links: bool,
@@ -257,7 +257,7 @@ fn report(found: &Finding, plan: &WriteSet, dry: bool) {
     }
 }
 
-fn describe(change: &Change) -> String {
+pub(crate) fn describe(change: &Change) -> String {
     match change {
         Change::Create { path, .. } => format!("create {path}"),
         Change::Replace { path, .. } => format!("edit {path}"),
@@ -296,7 +296,7 @@ fn change_json(change: &Change) -> Value {
 /// Apply changes in order. Every change is checked against the disk
 /// first, so a stale plan writes nothing; if a later step still fails, the
 /// error says which changes were already applied.
-fn apply(root: &Path, plan: &WriteSet) -> Result<(), String> {
+pub(crate) fn apply(root: &Path, plan: &WriteSet) -> Result<(), String> {
     validate(root, plan)?;
     for (done, change) in plan.changes.iter().enumerate() {
         let step = match change {

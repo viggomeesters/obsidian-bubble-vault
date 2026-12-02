@@ -14,6 +14,7 @@ use bubble_vault_core::uri;
 use bubble_vault_core::{Change, Profile};
 
 mod checker;
+mod tasks;
 
 const USAGE: &str = "\
 bvault — Bubble Vault command line
@@ -29,15 +30,25 @@ USAGE:
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--source <label>] [--dry-run]
   bvault capture note|task --vault <dir> (--text <text> | --stdin)
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run]
+  bvault task status <state> --vault <dir> [--note <path>] [--reason <text>]
+                [--at <YYYY-MM-DDTHH:MM>] [--dry-run]
+  bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD> | --clear) [--dry-run]
+  bvault task today --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--dry-run]
+  bvault task from-note --vault <dir> [--note <path> --lines <first>-<last>] [--dry-run]
+  bvault move --vault <dir> --to <folder> [--note <path>] [--dry-run]
   bvault open <action> --vault <dir> [--note <path>] [--text <text>] [--print]
-                actions: bubble.add, note.to-bubbles, capture.note, capture.task, open
+                actions: bubble.add, note.to-bubbles, capture.note, capture.task, open,
+                task.status, task.plan, task.today, task.deadline,
+                task.from-selection, note.move
 
 Paths given to --note and --parent are relative to the vault root.
 capture prints the vault-relative path of the new note.
 Without --at, bubbles use the local time from the system clock
 (macOS and Linux; on Windows --at is required for now).
 open hands the action to the Obsidian plugin in the background (Route B);
---print only prints the obsidian:// link.
+--print only prints the obsidian:// link. task and move without --note do
+the same for the note open in Obsidian (from-note uses its selection).
+move takes a package or folder note's whole folder and updates links.
 check lists findings as `<id>  <message>`; [fix] marks a fix you can apply
 with `bvault fix <id>`, [auto] a fix that `fix --all` applies (rule mode fix).
 A fix that renames a note other notes link to needs --with-links, which also
@@ -93,6 +104,10 @@ fn run(args: &[String]) -> Result<(), String> {
         ["capture", "note"] => capture(&flags, Kind::Note),
         ["capture", "task"] => capture(&flags, Kind::Task),
         ["open", action] => open(&flags, action),
+        ["task", "status", state] => tasks::status(&flags, state),
+        ["task", which @ ("plan" | "today" | "deadline")] => tasks::date(&flags, which),
+        ["task", "from-note"] => tasks::from_note(&flags),
+        ["move"] => tasks::move_note(&flags),
         [] | ["help"] => {
             println!("{USAGE}");
             Ok(())
@@ -104,7 +119,15 @@ fn run(args: &[String]) -> Result<(), String> {
 pub(crate) struct Flags(Vec<(String, Option<String>)>);
 
 impl Flags {
-    const SWITCHES: [&'static str; 6] = ["dry-run", "print", "stdin", "json", "all", "with-links"];
+    const SWITCHES: [&'static str; 7] = [
+        "dry-run",
+        "print",
+        "stdin",
+        "json",
+        "all",
+        "with-links",
+        "clear",
+    ];
 
     fn parse(args: &[String]) -> Result<Self, String> {
         let mut out = Vec::new();
@@ -257,7 +280,7 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
     Err("the package name kept being taken while planning; nothing written".into())
 }
 
-enum CreateError {
+pub(crate) enum CreateError {
     /// The package folder appeared between planning and creating.
     Taken,
     Other(String),
@@ -271,7 +294,7 @@ impl From<String> for CreateError {
 
 /// Create `<package>/<name>.md` atomically in a package folder that must not
 /// exist yet. Missing parent folders (the inbox) are created inside the vault.
-fn apply_create(root: &Path, rel: &str, content: &str) -> Result<(), CreateError> {
+pub(crate) fn apply_create(root: &Path, rel: &str, content: &str) -> Result<(), CreateError> {
     let (package_rel, _) = rel
         .rsplit_once('/')
         .ok_or_else(|| format!("internal: {rel} has no package folder"))?;
@@ -384,6 +407,16 @@ pub(crate) fn apply_replace(path: &Path, change: &Change) -> Result<(), String> 
 /// Route B: hand an action to the plugin through an `obsidian://` link,
 /// opened in the background so Obsidian does not take focus.
 fn open(flags: &Flags, action: &str) -> Result<(), String> {
+    let text = flags.get("text").unwrap_or("");
+    if action == "bubble.add" && text.trim().is_empty() {
+        return Err("bubble.add needs --text".into());
+    }
+    handoff(flags, action, &[("text", text)])
+}
+
+/// Build the Route B link for `action` with `--note` (when given) and
+/// `params`, then open it, or print it with --print.
+pub(crate) fn handoff(flags: &Flags, action: &str, params: &[(&str, &str)]) -> Result<(), String> {
     let vault = flags.required("vault")?;
     let root = fs::canonicalize(vault).map_err(|e| format!("{vault}: {e}"))?;
     let name = root
@@ -394,11 +427,9 @@ fn open(flags: &Flags, action: &str) -> Result<(), String> {
     if !note.is_empty() {
         inside(&root, note)?;
     }
-    let text = flags.get("text").unwrap_or("");
-    if action == "bubble.add" && text.trim().is_empty() {
-        return Err("bubble.add needs --text".into());
-    }
-    let uri = uri::build(name, action, &[("file", note), ("text", text)])?;
+    let mut all = vec![("file", note)];
+    all.extend_from_slice(params);
+    let uri = uri::build(name, action, &all)?;
     if flags.has("print") {
         println!("{uri}");
         return Ok(());

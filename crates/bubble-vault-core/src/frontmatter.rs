@@ -1,0 +1,260 @@
+//! Reading and writing one frontmatter key. Every other line of the note
+//! stays byte-for-byte as it was.
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum FrontmatterError {
+    /// The key is not a plain frontmatter key.
+    BadKey(String),
+    /// The note opens a frontmatter block that never closes.
+    Unclosed,
+}
+
+impl std::fmt::Display for FrontmatterError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadKey(key) => write!(
+                f,
+                "'{key}' is not a plain frontmatter key (letters, digits, - and _)"
+            ),
+            Self::Unclosed => write!(f, "the frontmatter block is not closed with ---"),
+        }
+    }
+}
+
+impl std::error::Error for FrontmatterError {}
+
+/// True for a key made of ASCII letters, digits, `-` and `_`.
+pub fn is_plain_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Lines of the note with their byte ranges, line ending included.
+fn lines(note: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for line in note.split_inclusive('\n') {
+        out.push((start, line));
+        start += line.len();
+    }
+    out
+}
+
+fn bare(line: &str) -> &str {
+    line.trim_end_matches(['\n', '\r'])
+}
+
+/// The index of the closing `---` line, when the note has frontmatter.
+fn closing(lines: &[(usize, &str)]) -> Result<Option<usize>, FrontmatterError> {
+    match lines.first() {
+        Some((_, first)) if bare(first.trim_start_matches('\u{feff}')).trim_end() == "---" => {}
+        _ => return Ok(None),
+    }
+    lines
+        .iter()
+        .skip(1)
+        .position(|(_, l)| matches!(bare(l).trim_end(), "---" | "..."))
+        .map(|i| Some(i + 1))
+        .ok_or(FrontmatterError::Unclosed)
+}
+
+/// The key's own line and how many continuation lines follow it (indented
+/// lines and `- ` list items of a block value).
+fn find(lines: &[(usize, &str)], close: usize, key: &str) -> Option<(usize, usize)> {
+    let index = (1..close).find(|&i| {
+        bare(lines[i].1)
+            .strip_prefix(key)
+            .and_then(|rest| rest.strip_prefix(':'))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+    })?;
+    let more = lines[index + 1..close]
+        .iter()
+        .take_while(|(_, l)| {
+            let l = bare(l);
+            l.starts_with([' ', '\t']) || l == "-" || l.starts_with("- ")
+        })
+        .count();
+    Some((index, more))
+}
+
+/// The value of a key as a plain string: quotes removed, a trailing
+/// comment dropped. `None` when the key is missing or its value is empty or
+/// spans several lines.
+pub fn get(note: &str, key: &str) -> Option<String> {
+    let lines = lines(note);
+    let close = closing(&lines).ok()??;
+    let (index, _) = find(&lines, close, key)?;
+    let raw = bare(lines[index].1)[key.len() + 1..].trim();
+    let value = unquote(raw);
+    (!value.is_empty()).then_some(value)
+}
+
+fn unquote(raw: &str) -> String {
+    if let Some(inner) = raw.strip_prefix('\'') {
+        let end = inner.rfind('\'').unwrap_or(inner.len());
+        return inner[..end].replace("''", "'");
+    }
+    if let Some(inner) = raw.strip_prefix('"') {
+        let mut out = String::new();
+        let mut chars = inner.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => break,
+                '\\' => match chars.next() {
+                    Some('n') => out.push('\n'),
+                    Some('t') => out.push('\t'),
+                    Some('r') => out.push('\r'),
+                    Some('u') => {
+                        let hex: String = chars.by_ref().take(4).collect();
+                        if let Some(ch) =
+                            u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32)
+                        {
+                            out.push(ch);
+                        }
+                    }
+                    Some(other) => out.push(other),
+                    None => {}
+                },
+                c => out.push(c),
+            }
+        }
+        return out;
+    }
+    // A plain scalar ends at ` #`, where a comment starts.
+    match raw.find(" #") {
+        Some(i) => raw[..i].trim_end().to_string(),
+        None => raw.to_string(),
+    }
+}
+
+/// Set `key` to an already rendered YAML scalar, or remove it with `None`.
+/// A missing key is added at the end of the block; a note without
+/// frontmatter gets a block. The note's line ending is kept.
+pub fn set(note: &str, key: &str, value: Option<&str>) -> Result<String, FrontmatterError> {
+    if !is_plain_key(key) {
+        return Err(FrontmatterError::BadKey(key.to_string()));
+    }
+    let eol = if note.contains("\r\n") { "\r\n" } else { "\n" };
+    let lines = lines(note);
+    let new_line = value.map(|v| format!("{key}: {v}{eol}"));
+    let Some(close) = closing(&lines)? else {
+        return Ok(match new_line {
+            Some(line) => format!("---{eol}{line}---{eol}{note}"),
+            None => note.to_string(),
+        });
+    };
+    let (start, end) = match find(&lines, close, key) {
+        Some((index, more)) => {
+            let last = index + more;
+            (lines[index].0, lines[last].0 + lines[last].1.len())
+        }
+        None if new_line.is_none() => return Ok(note.to_string()),
+        None => (lines[close].0, lines[close].0),
+    };
+    let mut out = String::with_capacity(note.len() + 32);
+    out.push_str(&note[..start]);
+    if let Some(line) = new_line {
+        out.push_str(&line);
+    }
+    out.push_str(&note[end..]);
+    Ok(out)
+}
+
+/// A double-quoted YAML scalar on one line.
+pub fn yaml_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOTE: &str = "---\ntype: task\nstatus: \"🔴 to-do\" # open\ntags:\n  - a\n- b\ndue: '2026-12-05'\n---\n\n# Title\nstatus: body\n";
+
+    #[test]
+    fn reads_values() {
+        assert_eq!(get(NOTE, "status").as_deref(), Some("🔴 to-do"));
+        assert_eq!(get(NOTE, "due").as_deref(), Some("2026-12-05"));
+        assert_eq!(get(NOTE, "type").as_deref(), Some("task"));
+        assert_eq!(get(NOTE, "tags"), None);
+        assert_eq!(get(NOTE, "stat"), None);
+        assert_eq!(get("# no frontmatter\nstatus: x\n", "status"), None);
+        assert_eq!(
+            get("---\na: it''s # x\n---\n", "a").as_deref(),
+            Some("it''s")
+        );
+        assert_eq!(get("---\na: 'it''s'\n---\n", "a").as_deref(), Some("it's"));
+        assert_eq!(
+            get("---\na: \"q\\\"x\\u00e9\"\n---\n", "a").as_deref(),
+            Some("q\"xé")
+        );
+    }
+
+    #[test]
+    fn replaces_one_key_only() {
+        let out = set(NOTE, "status", Some("\"🟢 done\"")).unwrap();
+        assert_eq!(out, NOTE.replace("\"🔴 to-do\" # open", "\"🟢 done\""));
+        // A block value is replaced with its items.
+        let out = set(NOTE, "tags", Some("x")).unwrap();
+        assert!(
+            out.contains("type: task\nstatus: \"🔴 to-do\" # open\ntags: x\ndue:"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn adds_and_removes_keys() {
+        let out = set(NOTE, "work_date", Some("2026-12-04")).unwrap();
+        assert!(
+            out.contains("due: '2026-12-05'\nwork_date: 2026-12-04\n---\n"),
+            "{out}"
+        );
+        let out = set(NOTE, "due", None).unwrap();
+        assert!(out.contains("- b\n---\n"), "{out}");
+        assert_eq!(set(NOTE, "missing", None).unwrap(), NOTE);
+        assert_eq!(
+            set("# T\n", "status", Some("x")).unwrap(),
+            "---\nstatus: x\n---\n# T\n"
+        );
+        assert_eq!(set("# T\n", "status", None).unwrap(), "# T\n");
+    }
+
+    #[test]
+    fn keeps_crlf_and_refuses_bad_input() {
+        let note = "---\r\na: 1\r\n---\r\nbody\r\n";
+        assert_eq!(
+            set(note, "b", Some("2")).unwrap(),
+            "---\r\na: 1\r\nb: 2\r\n---\r\nbody\r\n"
+        );
+        assert_eq!(get(note, "a").as_deref(), Some("1"));
+        assert!(matches!(
+            set(note, "a b", None),
+            Err(FrontmatterError::BadKey(_))
+        ));
+        assert_eq!(
+            set("---\na: 1\n", "a", None),
+            Err(FrontmatterError::Unclosed)
+        );
+        // Whitespace after a fence still makes it a fence.
+        assert_eq!(
+            set("--- \na: 1\n---  \nbody\n---\n", "b", Some("2")).unwrap(),
+            "--- \na: 1\nb: 2\n---  \nbody\n---\n"
+        );
+    }
+}
