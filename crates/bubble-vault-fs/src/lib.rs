@@ -291,7 +291,7 @@ pub fn describe(change: &Change) -> String {
 ///
 /// The whole plan is checked against the disk first ([`validate`]), so a
 /// stale plan writes nothing. New file contents are then written to a
-/// hidden staging folder in the vault (`.bvault-staging-…`) and moved into
+/// staging folder in the profile folder (`.bubble-vault/staging-…`) and moved into
 /// place change by change. If a step fails, every step before it is undone
 /// and the vault is left as it was. Replaced files and deleted folders are
 /// kept in the staging folder until the end, so undoing never loses data.

@@ -209,3 +209,41 @@ fn later_changes_see_the_earlier_ones() {
     assert!(!v.join("x.md").exists());
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn staging_stays_in_the_profile_folder_and_stale_runs_are_removed() {
+    let plan = WriteSet::single(Change::Create {
+        path: "inbox/new.md".into(),
+        content: "n\n".into(),
+    });
+    // Without a profile folder nothing is left behind.
+    let v = vault("staging-clean");
+    bubble_vault_fs::apply(&v, &plan).unwrap();
+    let mut names: Vec<String> = fs::read_dir(&v)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["inbox"]);
+    fs::remove_dir_all(&v).unwrap();
+
+    // Leftovers older than an hour with our prefix go; others stay.
+    let v = vault("staging-stale");
+    let dir = v.join(".bubble-vault");
+    let hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 3600);
+    for name in ["staging-1-0", "keep-me"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+        fs::write(dir.join(name).join("0"), "old").unwrap();
+        fs::File::open(dir.join(name))
+            .unwrap()
+            .set_modified(hours_ago)
+            .unwrap();
+    }
+    fs::create_dir_all(dir.join("staging-2-0")).unwrap();
+    bubble_vault_fs::apply(&v, &plan).unwrap();
+    assert!(!dir.join("staging-1-0").exists());
+    assert!(dir.join("staging-2-0").exists());
+    assert!(dir.join("keep-me").exists());
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+    fs::remove_dir_all(&v).unwrap();
+}

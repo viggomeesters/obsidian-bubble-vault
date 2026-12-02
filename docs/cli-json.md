@@ -100,9 +100,9 @@ The findings have the same shape as in `check`.
 bvault apply --vault ~/Notes --json < plan.json
 ```
 
-Runs the same check, then applies the write set as one transaction: every new content is first written to a staging folder in the vault, then moved into place. When a step fails, every earlier step is undone and the error ends with `nothing written`. When the write set would add findings, `apply` writes nothing unless you pass `--allow-findings`. `--dry-run` checks without writing.
+Runs the same check, then applies the write set as one transaction: every new content is first written to a staging folder in the profile folder (`.bubble-vault/staging-…`, on the same disk as the vault), then moved into place. When a step fails, every earlier step is undone and the error ends with `nothing written`. When the write set would add findings, `apply` writes nothing unless you pass `--allow-findings`. `--dry-run` checks without writing.
 
-Two cases fall outside "nothing written". If a file appears in a folder that the write set deletes while `apply` runs, every change is in place but the error says so and keeps that file in the staging folder (`.bvault-staging-…`). And the transaction covers failing steps, not a crash or a killed process: then a staging folder may stay behind in the vault root with the earlier content; check `git status` or your sync history and remove it by hand.
+Two cases fall outside "nothing written". If a file appears in a folder that the write set deletes while `apply` runs, every change is in place but the error says so and keeps that file in the staging folder. And the transaction covers failing steps, not a crash or a killed process: then a staging folder with the earlier content may stay behind in `.bubble-vault/`. The next `apply` removes staging folders older than an hour, so recover anything you need from one before then.
 
 ```json
 {

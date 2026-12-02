@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use bubble_vault_core::{Change, WriteSet};
 
@@ -27,10 +28,25 @@ struct Transaction<'a> {
     trash: Vec<(String, PathBuf)>,
 }
 
+/// Staging folders live in the hidden profile folder, on the same disk as
+/// the vault (so moves are renames) but outside the notes that sync tools
+/// and the rules look at.
+const STAGING_DIR: &str = ".bubble-vault";
+const STAGING_PREFIX: &str = "staging-";
+/// A staging folder this old is left over from a crash and is removed.
+const STALE_AFTER: Duration = Duration::from_secs(60 * 60);
+
 pub(crate) fn run(root: &Path, plan: &WriteSet) -> Result<()> {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
-    let staging = root.join(format!(
-        ".bvault-staging-{}-{}",
+    let parent = root.join(STAGING_DIR);
+    let made_parent = fs::symlink_metadata(&parent).is_err();
+    if made_parent {
+        fs::create_dir(&parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    } else {
+        remove_stale(&parent);
+    }
+    let staging = parent.join(format!(
+        "{STAGING_PREFIX}{}-{}",
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
@@ -42,9 +58,38 @@ pub(crate) fn run(root: &Path, plan: &WriteSet) -> Result<()> {
         trash: Vec::new(),
     };
     let result = tx.stage(plan).and_then(|()| tx.commit(plan));
-    match result {
+    let result = match result {
         Ok(()) => tx.finish(),
         Err(e) => Err(tx.rollback(e)),
+    };
+    if made_parent {
+        // Only removed when nothing was kept in it.
+        let _ = fs::remove_dir(&parent);
+    }
+    result
+}
+
+/// Remove staging folders of earlier runs that are older than
+/// [`STALE_AFTER`]. Only folders with our own prefix are touched; a folder
+/// that cannot be read or removed is left alone.
+fn remove_stale(parent: &Path) {
+    let Ok(items) = fs::read_dir(parent) else {
+        return;
+    };
+    for item in items.flatten() {
+        let ours = item
+            .file_name()
+            .to_string_lossy()
+            .starts_with(STAGING_PREFIX);
+        let Ok(meta) = item.metadata() else { continue };
+        let old = meta
+            .modified()
+            .ok()
+            .and_then(|m| m.elapsed().ok())
+            .is_some_and(|age| age > STALE_AFTER);
+        if ours && meta.is_dir() && old {
+            let _ = fs::remove_dir_all(item.path());
+        }
     }
 }
 
