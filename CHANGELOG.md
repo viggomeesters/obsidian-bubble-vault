@@ -4,7 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-02
+
 ### Added
+
+- Settings tab (M5): every profile key, from author and language to folders, naming, Activity, task fields, capture and the mode of each rule. Changes are written into `.bubble-vault/profile.toml` and keep its comments and other keys; a reset button removes a key again; wrong values show an error and are not written. "Create with comments" writes the example profile.
+- Tasks (M4): task status with a change bubble, Plan, Today and Deadline, Task from selection and Move note, in the plugin, the `obsidian://` bridge and the CLI (`bvault task …`, `bvault move`).
+- Root `manifest.json`, `versions.json` and `RELEASING.md` for the Community plugins list.
 
 - Checker (M3): the rules `folder-note-missing`, `readme-instead-of-folder-note`, `event-package-mismatch`, `name-case`, `stray-file-in-area-root`, `activity-not-last`, `bubble-malformed` and `link-style` next to `empty-folder`, each with a rule mode (`off`, `report`, `fix`) and stable finding ids.
 - `bvault check --json` and `bvault fix <id> | --all`, with `--dry-run`, planned link updates behind `--with-links`, and checked renames, creates and folder deletes.
@@ -19,3 +25,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Rust core: profile with versioned defaults, dates and localized day headers (`en`, `nl`), slugs, event package naming, Activity bubble rendering and insertion, the `empty-folder` rule, and the `WriteSet` change model.
 - `bvault` CLI: `version`, `profile check`, `check`, `event path` and `bubble` with an atomic, drift-checked write.
 - README with hero image, example profile, contributing and security guides.
+
+### Changed
+
+- Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
+
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.0.0...HEAD
+[1.0.0]: https://github.com/viggomeesters/obsidian-bubble-vault/releases/tag/1.0.0

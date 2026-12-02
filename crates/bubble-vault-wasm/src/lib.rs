@@ -330,3 +330,63 @@ pub fn check(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
     .collect();
     Ok(Value::Array(findings).to_string())
 }
+
+fn setting_json(value: &bubble_vault_core::settings::Setting) -> serde_json::Value {
+    use bubble_vault_core::settings::Setting;
+    match value {
+        Setting::Text(t) => serde_json::json!(t),
+        Setting::Flag(b) => serde_json::json!(b),
+        Setting::List(l) => serde_json::json!(l),
+    }
+}
+
+/// `{ values: {key: value}, defaults: {key: value}, rules: [id] }` for the
+/// settings tab.
+#[wasm_bindgen(js_name = profileSettings)]
+pub fn profile_settings(toml: &str) -> Result<String, JsError> {
+    use bubble_vault_core::settings::{RULE_IDS, values};
+    let p = profile(toml)?;
+    let map = |list: Vec<(String, bubble_vault_core::settings::Setting)>| {
+        list.iter()
+            .map(|(k, v)| (k.clone(), setting_json(v)))
+            .collect::<serde_json::Map<_, _>>()
+    };
+    let states: Vec<_> = p.tasks.states.iter().map(|s| s.id.clone()).collect();
+    Ok(serde_json::json!({
+        "values": map(values(&p)),
+        "defaults": map(values(&Profile::default())),
+        "rules": RULE_IDS,
+        "states": states,
+    })
+    .to_string())
+}
+
+/// Change one setting; `value_json` is a JSON string, boolean, array of
+/// strings, or `null` to reset. Returns the new profile text.
+#[wasm_bindgen(js_name = profileSet)]
+pub fn profile_set(toml: &str, key: &str, value_json: &str) -> Result<String, JsError> {
+    use bubble_vault_core::settings::{Setting, set};
+    let value: serde_json::Value = serde_json::from_str(value_json).map_err(js)?;
+    let setting = match value {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(s) => Some(Setting::Text(s)),
+        serde_json::Value::Bool(b) => Some(Setting::Flag(b)),
+        serde_json::Value::Array(items) => Some(Setting::List(
+            items
+                .into_iter()
+                .map(|i| match i {
+                    serde_json::Value::String(s) => Ok(s),
+                    _ => Err(JsError::new("a list setting takes strings")),
+                })
+                .collect::<Result<_, _>>()?,
+        )),
+        _ => return Err(JsError::new("unsupported setting value")),
+    };
+    set(toml, key, setting).map_err(js)
+}
+
+/// The commented example profile, for "Create profile file".
+#[wasm_bindgen(js_name = exampleProfile)]
+pub fn example_profile() -> String {
+    include_str!("../../../examples/profile.toml").to_string()
+}

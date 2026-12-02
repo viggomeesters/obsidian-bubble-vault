@@ -246,3 +246,7 @@
 .bv-ins {
   background: rgba(var(--color-green-rgb), 0.1);
 }
+
+.bubble-vault-setting-error {
+  color: var(--text-error);
+}

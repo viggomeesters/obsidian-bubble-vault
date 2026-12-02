@@ -212,7 +212,7 @@ Migration is gradual. A launcher entry moves to `bvault` once that action reache
 | **M2 plugin shell** | WASM build, sidebar view, commands, URI bridge (Route B), Add Bubble and Note to Bubbles in the editor, `styles.css` |
 | **M3 checker** | all rules in section 6, checker view, quick fixes with preview, `bvault fix` with `--with-links` |
 | **M4 tasks** | `type: task` detection, status with a change bubble, plan/today/deadline fields, Task from Note, Move note with link updates; CLI `bvault task …` and `bvault move`, plugin commands, sidebar Task section and URI actions |
-| **M5 release** | settings UI for the profile, documentation and screenshots, Obsidian Community submission |
+| **M5 release** | settings tab for the profile (comment-preserving writes through `toml_edit`, reset per key, inline validation), documentation and screenshots, version 1.0.0 with `versions.json` and `RELEASING.md`, Obsidian Community submission |
 
 ## 11. Open questions
 
