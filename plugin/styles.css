@@ -304,12 +304,37 @@
   gap: var(--size-4-1);
 }
 
+.bv-checks-details > summary {
+  cursor: pointer;
+}
+
 .bv-check-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--size-4-2);
+  min-height: 28px;
   font-size: var(--font-ui-small);
+}
+
+.bv-check-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The Fix per check shows on hover or keyboard focus only. */
+.bv-check-fix {
+  opacity: 0;
+}
+
+.bv-check-row:hover .bv-check-fix,
+.bv-check-fix:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .bv-check-fix { opacity: 1; }
 }
 
 .bv-more > summary {

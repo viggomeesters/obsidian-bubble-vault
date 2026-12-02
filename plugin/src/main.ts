@@ -756,6 +756,8 @@ class ActionsView extends ItemView {
 
 	private generation = 0;
 	private moreOpen = false;
+	/** Kept between notes: whether the check details are unfolded. */
+	private checksOpen = false;
 
 	async render(): Promise<void> {
 		// Load first, then draw in one go: an older render that finishes late
@@ -846,31 +848,38 @@ class ActionsView extends ItemView {
 			});
 		}
 
+		// The checks themselves, folded away below the Fix button.
 		if (checks.length > 0 || loose > 0) {
-			root.createEl("div", {
-				cls: "bv-section-title",
-				text: `Checks (${checks.length + (loose > 0 ? 1 : 0)})`,
+			const details = root.createEl("details", { cls: "bv-checks-details" });
+			details.open = this.checksOpen;
+			details.addEventListener("toggle", () => {
+				this.checksOpen = details.open;
 			});
-			const list = root.createDiv({ cls: "bv-checks" });
-			if (loose > 0 && file) {
-				const row = list.createDiv({ cls: "bv-check-row" });
-				row.createSpan({ cls: "bv-check-message", text: looseMessage(loose) });
-				const one = row.createEl("button", { text: "Fix" });
-				const path = file.path;
-				one.addEventListener("click", () => {
-					void this.plugin.noteToBubbles(path, true).then(() => this.render());
+			details.createEl("summary", {
+				cls: "bv-section-title",
+				text: `Details (${checks.length + (loose > 0 ? 1 : 0)})`,
+			});
+			const list = details.createDiv({ cls: "bv-checks" });
+			const row = (message: string, run: (() => Promise<unknown>) | null) => {
+				const line = list.createDiv({ cls: "bv-check-row", attr: { title: message } });
+				line.createSpan({ cls: "bv-check-message", text: message });
+				if (!run) return;
+				const one = line.createEl("button", {
+					cls: "bv-check-fix clickable-icon",
+					attr: { "aria-label": "Fix this one" },
 				});
+				setIcon(one, "wand-sparkles");
+				one.addEventListener("click", () => {
+					void run().then(() => this.render());
+				});
+			};
+			if (loose > 0 && file) {
+				const path = file.path;
+				row(looseMessage(loose), () => this.plugin.noteToBubbles(path, true));
 			}
 			for (const f of checks) {
-				const row = list.createDiv({ cls: "bv-check-row" });
-				row.createSpan({ cls: "bv-check-message", text: f.message });
-				if (f.fix && file) {
-					const one = row.createEl("button", { text: "Fix" });
-					const path = file.path;
-					one.addEventListener("click", () => {
-						void this.plugin.fixFinding(path, f.id).then(() => this.render());
-					});
-				}
+				const path = file?.path;
+				row(f.message, f.fix && path ? () => this.plugin.fixFinding(path, f.id) : null);
 			}
 		}
 
