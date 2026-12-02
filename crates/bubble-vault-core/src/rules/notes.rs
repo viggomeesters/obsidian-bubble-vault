@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use super::layout::{LOCATIONS, NoteKind, note_kind};
+use super::layout::LOCATIONS;
 use super::{EntryKind, Finding, Snapshot, callout_lines, finding, is_skipped};
 use crate::date::{Date, DateTime, Time};
 use crate::links::{Fences, LinkIndex, rewrite_links};
@@ -282,18 +282,15 @@ fn loose(
 }
 
 fn links(profile: &Profile, path: &str, text: &str, index: &LinkIndex<'_>, out: &mut Vec<Finding>) {
-    // The fixed buttons keep their labels: the shortcuts on every folder
-    // note and the tiles on a navigation page. Links in the locations block
-    // belong to `internal-link-in-locations`, unless that rule is off.
-    let navigation = note_kind(profile, path) == Some(NoteKind::Navigation);
+    // Navigation callouts keep their aliases: they are button labels. Links
+    // in the locations block belong to `internal-link-in-locations`, so
+    // they are checked here only while that rule is off.
     let locations_rule = profile.rule_mode(LOCATIONS) != RuleMode::Off;
     let kept: Vec<bool> = callout_lines(text)
         .into_iter()
         .map(|head| match head {
-            Some((kind, meta)) if kind == "navigation" => {
-                meta == "shortcuts"
-                    || (navigation && meta.is_empty())
-                    || (locations_rule && meta == "locations")
+            Some((kind, meta)) if kind.starts_with("navigation") => {
+                meta != "locations" || locations_rule
             }
             _ => false,
         })
@@ -505,5 +502,36 @@ mod tests {
         let loose: Vec<_> = found.iter().filter(|f| f.rule == LOOSE).collect();
         assert_eq!(loose.len(), 1);
         assert!(loose[0].fix.is_none());
+    }
+
+    #[test]
+    fn navigation_callouts_keep_their_links_in_any_note() {
+        let files = ["contacts/people/ann/ann.md", "contacts/people/people.md"];
+        // A root note, a wiki folder note and a navigation callout with other
+        // metadata: aliases and paths there are button labels.
+        let home = "# Home\n\n> [!navigation]\n> - [[contacts/people/ann/ann|Ann]]\n";
+        let wiki = "# People\n\n> [!navigation|other-meta]\n> [[contacts/people/ann/ann|Ann]]\n";
+        assert!(
+            run(
+                &[("HOME.md", home), ("contacts/people/people.md", wiki)],
+                &files
+            )
+            .iter()
+            .all(|f| f.rule != LINKS)
+        );
+        // The locations block is left to its own rule, unless that is off.
+        let loc = "# A\n\n> [!navigation|locations]\n> - [[contacts/people/ann/ann|Ann]]\n";
+        assert!(
+            run(&[("a.md", loc)], &files)
+                .iter()
+                .all(|f| f.rule != LINKS)
+        );
+        let mut p = Profile::default();
+        p.rules.insert(LOCATIONS.into(), RuleMode::Off);
+        assert!(
+            check(&p, &snap(&[("a.md", loc)], &files))
+                .iter()
+                .any(|f| f.rule == LINKS)
+        );
     }
 }

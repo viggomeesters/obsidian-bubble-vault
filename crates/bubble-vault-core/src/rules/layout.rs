@@ -333,6 +333,62 @@ fn is_empty_item(line: &str) -> bool {
         .all(|c| c.is_whitespace() || matches!(c, '>' | '-' | '*' | '+' | '·' | '|' | ','))
 }
 
+/// A Markdown heading line (`#` to `######` and a space).
+fn is_heading(line: &str) -> bool {
+    let hashes = line.len() - line.trim_start_matches('#').len();
+    (1..=6).contains(&hashes) && line[hashes..].starts_with(' ')
+}
+
+fn is_list_item(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ")
+}
+
+/// A locations item after links were taken out: the quote and list markers
+/// stay, separators left at the start, end or doubled in the middle go.
+fn tidy_item(line: &str) -> String {
+    let body = line.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+    let mut prefix_len = line.len() - body.len();
+    for marker in ["- ", "* ", "+ "] {
+        if body.starts_with(marker) {
+            prefix_len += marker.len();
+            break;
+        }
+    }
+    let (prefix, content) = line.split_at(prefix_len);
+    // Split on `·` and `|` outside brackets and parentheses.
+    let mut parts: Vec<&str> = Vec::new();
+    let mut sep: Option<char> = None;
+    let mut depth = 0i32;
+    let mut from = 0;
+    for (at, c) in content.char_indices() {
+        match c {
+            '[' | '(' => depth += 1,
+            ']' | ')' => depth -= 1,
+            '·' | '|' if depth <= 0 => {
+                sep.get_or_insert(c);
+                parts.push(&content[from..at]);
+                from = at + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    parts.push(&content[from..]);
+    let kept: Vec<&str> = parts
+        .iter()
+        .map(|p| p.trim_matches(|c: char| c.is_whitespace() || c == ','))
+        .filter(|p| !p.is_empty())
+        .collect();
+    let joint = format!(" {} ", sep.unwrap_or('·'));
+    let prefix = prefix.trim_end();
+    let body = kept.join(&joint);
+    match (prefix.is_empty(), body.is_empty()) {
+        (true, _) => body,
+        (false, true) => prefix.to_string(),
+        (false, false) => format!("{prefix} {body}"),
+    }
+}
+
 fn locations(profile: &Profile, files: &[&str], path: &str, text: &str, out: &mut Vec<Finding>) {
     let heads = callout_lines(text);
     let in_locations = |line: usize| {
@@ -372,7 +428,9 @@ fn locations(profile: &Profile, files: &[&str], path: &str, text: &str, out: &mu
         }
     }
 
-    // Take the links out of their lines; drop lines left empty.
+    // Take the links out of their lines; drop lines left empty. Lines are
+    // handled without their `\r`, which goes back on at the end.
+    let crlf = text.contains("\r\n");
     let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
     let mut offset = 0;
     let starts: Vec<usize> = text
@@ -389,18 +447,19 @@ fn locations(profile: &Profile, files: &[&str], path: &str, text: &str, out: &mu
         let to = link.end - starts[line];
         lines[line].replace_range(from..to, "");
     }
+    let cr: Vec<bool> = lines.iter().map(|l| l.ends_with('\r')).collect();
+    for line in &mut lines {
+        if line.ends_with('\r') {
+            line.pop();
+        }
+    }
     let mut drop = vec![false; lines.len()];
     for link in &links {
         let line = link.line - 1;
         if is_empty_item(&lines[line]) {
             drop[line] = true;
         } else {
-            // No separator left dangling where a link was.
-            let tidy = lines[line]
-                .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '·' | '|' | ','))
-                .replace(" ·  · ", " · ")
-                .replace("- · ", "- ");
-            lines[line] = tidy;
+            lines[line] = tidy_item(&lines[line]);
         }
     }
     // A locations block with no items left goes, with one blank line.
@@ -429,59 +488,83 @@ fn locations(profile: &Profile, files: &[&str], path: &str, text: &str, out: &mu
         }
         i = end;
     }
-    let mut new: Vec<String> = lines
+    // Each kept line with its own ending; new lines get the note's ending.
+    let mut new: Vec<(String, bool)> = lines
         .into_iter()
+        .zip(cr)
         .zip(&drop)
         .filter(|(_, d)| !**d)
         .map(|(l, _)| l)
         .collect();
+    let line = |text: String| (text, crlf);
 
     if !wanted.is_empty() {
         let heading = format!("## {}", relations_heading(profile.locale));
         let activity = format!("## {}", profile.activity.heading);
-        let items: Vec<String> = wanted.iter().map(|w| format!("- {w}")).collect();
-        match new.iter().position(|l| l.trim_end() == heading) {
+        let items: Vec<(String, bool)> = wanted.iter().map(|w| line(format!("- {w}"))).collect();
+        match new.iter().position(|(l, _)| l.trim_end() == heading) {
             Some(at) => {
-                // After the last line of the section that is not blank.
+                // At the end of the section's own text, before any heading
+                // (also a deeper subsection).
                 let end = new[at + 1..]
                     .iter()
-                    .position(|l| l.starts_with("# ") || l.starts_with("## "))
+                    .position(|(l, _)| is_heading(l))
                     .map_or(new.len(), |p| at + 1 + p);
                 let mut last = end;
-                while last > at + 1 && new[last - 1].trim().is_empty() {
+                while last > at + 1 && new[last - 1].0.trim().is_empty() {
                     last -= 1;
                 }
-                let mut insert = items;
-                if last == at + 1 {
-                    insert.insert(0, String::new());
+                let mut insert = Vec::new();
+                // A list continues; after the heading or a paragraph comes a
+                // blank line first.
+                if !is_list_item(&new[last - 1].0) {
+                    insert.push(line(String::new()));
+                }
+                insert.extend(items);
+                if last < new.len() && !new[last].0.trim().is_empty() {
+                    insert.push(line(String::new()));
                 }
                 new.splice(last..last, insert);
             }
             None => {
                 let at = new
                     .iter()
-                    .position(|l| l.trim_end() == activity)
+                    .position(|(l, _)| l.trim_end() == activity)
                     .unwrap_or(new.len());
                 // Trailing empty string = the final newline; insert before it.
-                let at = if at == new.len() && new.last().is_some_and(String::is_empty) {
+                let at = if at == new.len() && new.last().is_some_and(|(l, _)| l.is_empty()) {
                     at - 1
                 } else {
                     at
                 };
                 let mut block = Vec::new();
-                if at > 0 && !new[at - 1].trim().is_empty() {
-                    block.push(String::new());
+                if at > 0 && !new[at - 1].0.trim().is_empty() {
+                    block.push(line(String::new()));
                 }
-                block.push(heading);
-                block.push(String::new());
+                block.push(line(heading));
+                block.push(line(String::new()));
                 block.extend(items);
-                if at < new.len() && !new[at].is_empty() {
-                    block.push(String::new());
+                if at < new.len() && !new[at].0.is_empty() {
+                    block.push(line(String::new()));
+                }
+                // Appended to a note without a final newline: the old last
+                // line now ends in one, the new last line does not.
+                if at == new.len() {
+                    if let Some(prev) = new.last_mut() {
+                        prev.1 = crlf;
+                    }
+                    if let Some(last) = block.last_mut() {
+                        last.1 = false;
+                    }
                 }
                 new.splice(at..at, block);
             }
         }
     }
+    let after: Vec<String> = new
+        .into_iter()
+        .map(|(l, cr)| if cr { format!("{l}\r") } else { l })
+        .collect();
     let count = links.len();
     out.extend(finding(
         profile,
@@ -495,7 +578,7 @@ fn locations(profile: &Profile, files: &[&str], path: &str, text: &str, out: &mu
         Some(WriteSet::single(Change::Replace {
             path: path.to_string(),
             before: text.to_string(),
-            after: new.join("\n"),
+            after: after.join("\n"),
         })),
     ));
 }
@@ -765,6 +848,74 @@ mod tests {
         assert_eq!(
             fixed(&f[0]),
             "# A\n\n> [!info|project-meta] Project\n> **Start** October 2026 · **Status** active\n\nBody.\n"
+        );
+    }
+
+    fn locations_fix(text: &str) -> String {
+        let p = Profile::default();
+        let mut s = snap("dossiers/a/a.md", text, None);
+        s.entries.push(Entry {
+            path: "dossiers/house/house.md".into(),
+            kind: EntryKind::File,
+        });
+        let f: Vec<_> = check(&p, &s)
+            .into_iter()
+            .filter(|f| f.rule == LOCATIONS)
+            .collect();
+        fixed(&f[0])
+    }
+
+    #[test]
+    fn locations_separators_are_tidied_anywhere() {
+        let fix = |item: &str| {
+            let text = format!(
+                "# A\n\n> [!navigation|locations]\n> - {item}\n\nBody.\n\n## Relations\n\n- [[house]]\n"
+            );
+            locations_fix(&text).lines().nth(3).unwrap().to_string()
+        };
+        assert_eq!(
+            fix("[[house]] · [Finder](file:///x)"),
+            "> - [Finder](file:///x)"
+        );
+        assert_eq!(
+            fix("[Finder](file:///x) · [[house]] · [Web](https://x.org)"),
+            "> - [Finder](file:///x) · [Web](https://x.org)"
+        );
+        assert_eq!(
+            fix("[Finder](file:///x) · [[house]]"),
+            "> - [Finder](file:///x)"
+        );
+        assert_eq!(
+            fix("[[house]] | [Finder](file:///x)"),
+            "> - [Finder](file:///x)"
+        );
+    }
+
+    #[test]
+    fn locations_keep_crlf() {
+        let text = "# A\r\n\r\n> [!navigation|locations]\r\n> - [[house]] · [Finder](file:///x)\r\n\r\nBody.\r\n";
+        assert_eq!(
+            locations_fix(text),
+            "# A\r\n\r\n> [!navigation|locations]\r\n> - [Finder](file:///x)\r\n\r\nBody.\r\n\r\n## Relations\r\n\r\n- [[house]]\r\n"
+        );
+        let open = "# A\r\n\r\n> [!navigation|locations]\r\n> - [[house]] · [Finder](file:///x)";
+        assert_eq!(
+            locations_fix(open),
+            "# A\r\n\r\n> [!navigation|locations]\r\n> - [Finder](file:///x)\r\n\r\n## Relations\r\n\r\n- [[house]]"
+        );
+    }
+
+    #[test]
+    fn locations_go_before_a_relations_subsection() {
+        let text = "# A\n\n> [!navigation|locations]\n> - [[house]] · [Finder](file:///x)\n\n## Relations\n\nSome words.\n\n### Family\n\n- [[ann]]\n";
+        assert_eq!(
+            locations_fix(text),
+            "# A\n\n> [!navigation|locations]\n> - [Finder](file:///x)\n\n## Relations\n\nSome words.\n\n- [[house]]\n\n### Family\n\n- [[ann]]\n"
+        );
+        let list = "# A\n\n> [!navigation|locations]\n> - [[house]] · [Finder](file:///x)\n\n## Relations\n- [[ann]]\n### Family\n";
+        assert_eq!(
+            locations_fix(list),
+            "# A\n\n> [!navigation|locations]\n> - [Finder](file:///x)\n\n## Relations\n- [[ann]]\n- [[house]]\n\n### Family\n"
         );
     }
 }
