@@ -110,6 +110,17 @@ pub struct Layout {
     pub navigation: Vec<String>,
     /// Blocks every wiki must contain.
     pub wiki_blocks: Vec<WikiBlock>,
+    /// Frontmatter for a new wiki made with Add, per folder.
+    pub add: Vec<AddTemplate>,
+}
+
+/// The frontmatter lines (without `---`) of a new wiki under `folder` or a
+/// subfolder of it. May use `{title}`, `{date}` and `{id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AddTemplate {
+    pub folder: String,
+    pub frontmatter: String,
 }
 
 /// A wiki block: present when the note contains `find`; otherwise `text` is
@@ -128,6 +139,7 @@ impl Default for Layout {
             back: "Back".into(),
             navigation: Vec::new(),
             wiki_blocks: Vec::new(),
+            add: Vec::new(),
         }
     }
 }

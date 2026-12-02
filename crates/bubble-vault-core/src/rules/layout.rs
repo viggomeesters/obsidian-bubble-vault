@@ -57,10 +57,11 @@ pub fn note_kind(profile: &Profile, path: &str) -> Option<NoteKind> {
         .navigation
         .iter()
         .any(|n| n.trim_matches('/') == folder);
-    Some(if !folder.contains('/') || navigation {
-        NoteKind::Navigation
-    } else if dated(name).is_some() {
+    // A dated name is an event wherever it lives, also at the root.
+    Some(if dated(name).is_some() {
         NoteKind::Event
+    } else if !folder.contains('/') || navigation {
+        NoteKind::Navigation
     } else {
         NoteKind::Wiki
     })
@@ -316,6 +317,7 @@ mod tests {
         );
         assert_eq!(note_kind(&p, "dossiers/x/other.md"), None);
         assert_eq!(note_kind(&p, "HOME.md"), None);
+        assert_eq!(note_kind(&p, "20261202-a/20261202-a.md"), Some(NoteKind::Event));
         assert_eq!(note_kind(&p, "system/system.md"), None);
         let mut p = Profile::default();
         p.layout.navigation = vec!["contacts/people".into()];

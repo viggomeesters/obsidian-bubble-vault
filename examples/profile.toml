@@ -54,6 +54,15 @@ navigation = []                   # more navigation folders, e.g. ["contacts/peo
 # >
 # > ![[vault-events.base#Event notes]]
 # """
+# Frontmatter of a new wiki made with Add, per folder (the longest match
+# wins; default "type: reference"). May use {title}, {date} and {id}.
+# [[layout.add]]
+# folder = "contacts/people"
+# frontmatter = """
+# id: {id}
+# contact_kind: person
+# created: {date}
+# """
 
 [rules]                           # off | report | fix
 empty-folder = "fix"

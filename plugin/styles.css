@@ -281,7 +281,8 @@
   font-weight: var(--font-semibold);
 }
 
-.bv-fix {
+.bv-fix,
+.bv-add {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -292,7 +293,10 @@
   font-weight: var(--font-semibold);
 }
 
-.bv-fix .bv-action-icon { color: inherit; }
+.bv-fix .bv-action-icon,
+.bv-add .bv-action-icon { color: inherit; }
+
+.bv-add { margin-top: var(--size-4-2); }
 
 .bv-checks {
   display: flex;

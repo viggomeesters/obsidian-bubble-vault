@@ -8,6 +8,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Sidebar: the kind of the open note (navigation, wiki or event, from folder and name), a **Fix** button that applies every fix for that note at once, and a **Checks** list with a Fix per finding. The other actions sit under **More**.
 - Rules `shortcuts` (Back and Finder buttons of folder notes) and `wiki-blocks` (blocks from `layout.wiki_blocks`), with the new profile section `[layout]`.
+- **Add** in the sidebar and the command "Add to this note": a navigation page gets a new wiki in its folder (the inbox gets an event), a wiki gets a new event, an event gets a new bubble. New notes get their buttons and blocks at once; `[[layout.add]]` sets the frontmatter of a new wiki per folder.
 
 ### Changed
 

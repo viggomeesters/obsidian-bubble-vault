@@ -113,6 +113,17 @@ test("noteKind reads folder and name", () => {
   assert.equal(wasm.noteKind("", "dossiers/x/note.md"), "");
 });
 
+test("planAdd picks the next item by note kind", () => {
+  assert.equal(wasm.addTarget("", "dossiers/dossiers.md"), "wiki");
+  assert.equal(wasm.addTarget("", "inbox/inbox.md"), "event");
+  assert.equal(wasm.addTarget("", "dossiers/x/x.md"), "event");
+  assert.equal(wasm.addTarget("", "dossiers/x/20261202-a/20261202-a.md"), "bubble");
+  const wiki = JSON.parse(
+    wasm.planAdd("", "dossiers/dossiers.md", "Garden", "2026-12-02T14:05", "id-1", ["dossiers/garden"]),
+  );
+  assert.equal(wiki.path, "dossiers/garden-2/garden-2.md");
+});
+
 test("check fixes a wrong Back button with the vault's Finder link", () => {
   const note = "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers]]\n";
   const found = JSON.parse(wasm.check("", JSON.stringify({

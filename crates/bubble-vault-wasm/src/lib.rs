@@ -258,6 +258,35 @@ pub fn note_kind(toml: &str, path: &str) -> Result<String, JsError> {
         .to_string())
 }
 
+/// What Add makes for the note at `path`: "wiki", "event", "bubble" or "".
+#[wasm_bindgen(js_name = addTarget)]
+pub fn add_target(toml: &str, path: &str) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    Ok(bubble_vault_core::add::target(&p, path).unwrap_or("").to_string())
+}
+
+/// `{ "bubble": true }` or `{ "path": …, "content": … }` for Add on the note
+/// at `path`. `taken` lists the vault-relative folders that already exist.
+#[wasm_bindgen(js_name = planAdd)]
+pub fn plan_add(
+    toml: &str,
+    path: &str,
+    text: &str,
+    at_text: &str,
+    id: &str,
+    taken: Vec<String>,
+) -> Result<String, JsError> {
+    use bubble_vault_core::add::{self, Plan};
+    let p = profile(toml)?;
+    let plan = add::plan(&p, path, text, at(at_text)?, id, |f| taken.iter().any(|t| t == f))
+        .map_err(js)?;
+    Ok(match plan {
+        Plan::Bubble => serde_json::json!({ "bubble": true }),
+        Plan::Create { path, content } => serde_json::json!({ "path": path, "content": content }),
+    }
+    .to_string())
+}
+
 /// Run every rule over a snapshot and return the findings as JSON.
 ///
 /// The snapshot is `{ "entries": [{ "path", "kind": "file" | "folder" }],

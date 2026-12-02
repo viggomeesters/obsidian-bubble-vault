@@ -25,7 +25,7 @@ import {
 	findings,
 	fixNote,
 } from "./checker.ts";
-import { type Finding, type NoteKind, core, type ProfileInfo } from "./core.ts";
+import { type AddTarget, type Finding, type NoteKind, core, type ProfileInfo } from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
 import { BubbleVaultSettingTab, PROFILE_PATH } from "./settings.ts";
 
@@ -34,6 +34,11 @@ const KIND_LABEL: Record<NoteKind, string> = {
 	navigation: "Navigation",
 	wiki: "Wiki",
 	event: "Event",
+};
+const ADD_LABEL: Record<AddTarget, string> = {
+	wiki: "New wiki",
+	event: "New event",
+	bubble: "New bubble",
 };
 const SOURCE_ADD = "Add Bubble";
 const SOURCE_TO_BUBBLES = "Note to Bubbles";
@@ -79,6 +84,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			name: "Fix this note",
 			icon: "wand-sparkles",
 			callback: () => void this.fixNote(),
+		});
+		this.addCommand({
+			id: "note.add",
+			name: "Add to this note",
+			icon: "plus",
+			callback: () => void this.add(),
 		});
 		this.addCommand({
 			id: "bubble.add",
@@ -230,6 +241,71 @@ export default class BubbleVaultPlugin extends Plugin {
 				...skipped.map((s) => `Skipped: ${s}`),
 			];
 			new Notice(lines.join("\n"), skipped.length > 0 ? 10000 : 4000);
+		} catch (error) {
+			fail(error);
+		}
+	}
+
+	/**
+	 * Add the next item for the note: a wiki on a navigation page (an event
+	 * in the inbox), an event in a wiki, a bubble in an event.
+	 */
+	async add(path?: string): Promise<void> {
+		const file = path
+			? this.app.vault.getFileByPath(path)
+			: this.app.workspace.getActiveFile();
+		if (!file || file.extension !== "md") {
+			new Notice("Bubble Vault: open a note first.");
+			return;
+		}
+		const profile = await this.profile();
+		if (!profile) return;
+		let what: AddTarget | null;
+		try {
+			what = core.addTarget(profile.toml, file.path);
+		} catch (error) {
+			fail(error);
+			return;
+		}
+		if (!what) {
+			new Notice("Bubble Vault: Add works on a navigation page, wiki or event.");
+			return;
+		}
+		if (what === "bubble") {
+			await this.addBubble(undefined, file.path);
+			return;
+		}
+		const text = await askText(
+			this.app,
+			ADD_LABEL[what],
+			what === "wiki" ? "Name" : "What happened?",
+		);
+		if (!text?.trim()) return;
+		try {
+			const here = file.parent;
+			const taken =
+				here?.children.filter((c) => c instanceof TFolder).map((c) => c.path) ?? [];
+			const plan = core.planAdd(
+				profile.toml,
+				file.path,
+				text,
+				stamp(new Date()),
+				crypto.randomUUID(),
+				taken,
+			);
+			if ("bubble" in plan) {
+				await this.addBubble(text, file.path);
+				return;
+			}
+			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
+			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
+				await this.app.vault.createFolder(folder);
+			}
+			const made = await this.app.vault.create(plan.path, plan.content);
+			// Give the new note its buttons and blocks straight away.
+			await fixNote(this.app, profile.toml, made.path);
+			new Notice(`${ADD_LABEL[what]}: ${made.basename}`);
+			await this.app.workspace.getLeaf(false).openFile(made);
 		} catch (error) {
 			fail(error);
 		}
@@ -663,10 +739,12 @@ class ActionsView extends ItemView {
 			}
 		}
 		let kind: NoteKind | null = null;
+		let adds: AddTarget | null = null;
 		let checks: Finding[] = [];
 		if (profile && file?.extension === "md") {
 			try {
 				kind = core.noteKind(profile.toml, file.path);
+				adds = core.addTarget(profile.toml, file.path);
 				checks = await findings(this.app, profile.toml, {
 					kind: "note",
 					path: file.path,
@@ -713,14 +791,35 @@ class ActionsView extends ItemView {
 			cls: `bv-fix${fixable.length > 0 ? " mod-cta" : ""}`,
 			attr: { "aria-label": "Apply every fix for this note" },
 		});
-		setIcon(fix.createSpan({ cls: "bv-action-icon" }), fixable.length > 0 ? "wand-sparkles" : "check");
+		const clean = checks.length === 0;
+		setIcon(
+			fix.createSpan({ cls: "bv-action-icon" }),
+			fixable.length > 0 ? "wand-sparkles" : clean ? "check" : "info",
+		);
 		fix.createSpan({
-			text: fixable.length > 0 ? `Fix (${fixable.length})` : "In order",
+			text:
+				fixable.length > 0
+					? `Fix (${fixable.length})`
+					: clean
+						? "In order"
+						: "No auto-fix: see Checks",
 		});
 		fix.disabled = fixable.length === 0;
 		fix.addEventListener("click", () => {
 			void this.plugin.fixNote(file?.path).then(() => this.render());
 		});
+		if (adds && file) {
+			const path = file.path;
+			const add = root.createEl("button", {
+				cls: "bv-add",
+				attr: { "aria-label": ADD_LABEL[adds] },
+			});
+			setIcon(add.createSpan({ cls: "bv-action-icon" }), "plus");
+			add.createSpan({ text: ADD_LABEL[adds] });
+			add.addEventListener("click", () => {
+				void this.plugin.add(path).then(() => this.render());
+			});
+		}
 
 		if (checks.length > 0) {
 			root.createEl("div", { cls: "bv-section-title", text: `Checks (${checks.length})` });
