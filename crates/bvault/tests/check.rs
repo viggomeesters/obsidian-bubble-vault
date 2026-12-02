@@ -91,3 +91,35 @@ fn json_lists_findings_with_fixes() {
     );
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn folder_rename_updates_attachment_links() {
+    let v = vault("attach");
+    write(&v, "dossiers/Plan-C/Plan-C.md", "# P\n");
+    write(&v, "dossiers/Plan-C/map.png", "png");
+    write(
+        &v,
+        "inbox/inbox.md",
+        "![[dossiers/Plan-C/map.png]] [[plan-c]]\n",
+    );
+    let out = bvault(&v, &["fix", "name-case:dossiers/Plan-C", "--with-links"]);
+    assert!(out.status.success(), "{out:?}");
+    let inbox = fs::read_to_string(v.join("inbox/inbox.md")).unwrap();
+    assert_eq!(inbox, "![[dossiers/plan-c/map.png]] [[plan-c]]\n");
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_notes_are_not_read_or_written() {
+    let v = vault("symlink");
+    let outside = vault("symlink-outside");
+    write(&outside, "secret.md", "[[a|b]]\n");
+    fs::create_dir_all(v.join("dossiers/x")).unwrap();
+    write(&v, "dossiers/x/x.md", "# X\n");
+    std::os::unix::fs::symlink(outside.join("secret.md"), v.join("dossiers/x/link.md")).unwrap();
+    let check = stdout(&bvault(&v, &["check"]));
+    assert!(!check.contains("link-style:dossiers/x/link.md"), "{check}");
+    fs::remove_dir_all(&v).unwrap();
+    fs::remove_dir_all(&outside).unwrap();
+}

@@ -121,11 +121,14 @@ fn today(flags: &Flags) -> Result<Date, String> {
 /// The tree below the vault and the text of every note the rules may read.
 fn snapshot(vault: &Path, profile: &Profile, today: Date) -> Result<Snapshot, String> {
     let mut entries = Vec::new();
-    walk(vault, vault, &mut entries).map_err(|e| e.to_string())?;
+    let mut links = BTreeSet::new();
+    walk(vault, vault, &mut entries, &mut links).map_err(|e| e.to_string())?;
     let mut notes = BTreeMap::new();
     for entry in &entries {
+        // A symlinked note is never read: we could not write it back.
         if entry.kind == EntryKind::File
             && entry.path.ends_with(".md")
+            && !links.contains(&entry.path)
             && !is_skipped(&entry.path, &profile.folders.ignore)
         {
             match fs::read_to_string(vault.join(&entry.path)) {
@@ -144,8 +147,14 @@ fn snapshot(vault: &Path, profile: &Profile, today: Date) -> Result<Snapshot, St
 }
 
 /// Collect every file and folder below `dir`, without entering hidden
-/// folders or following symbolic links.
-fn walk(root: &Path, dir: &Path, out: &mut Vec<Entry>) -> std::io::Result<()> {
+/// folders or following symbolic links. Symbolic links are listed as files
+/// and also collected in `links`.
+fn walk(
+    root: &Path,
+    dir: &Path,
+    out: &mut Vec<Entry>,
+    links: &mut BTreeSet<String>,
+) -> std::io::Result<()> {
     for item in fs::read_dir(dir)? {
         let item = item?;
         let path = item.path();
@@ -164,9 +173,12 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<Entry>) -> std::io::Result<()> {
                 kind: EntryKind::Folder,
             });
             if !hidden {
-                walk(root, &path, out)?;
+                walk(root, &path, out, links)?;
             }
         } else {
+            if kind.is_symlink() {
+                links.insert(rel.clone());
+            }
             out.push(Entry {
                 path: rel,
                 kind: EntryKind::File,
@@ -176,64 +188,58 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<Entry>) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The fix plus the link updates its renames need. Renaming a note that
-/// other notes link to is refused unless the caller allows link updates.
+/// The fix plus the link updates its renames need. Renaming something other
+/// notes link to is refused unless the caller allows link updates.
 fn with_link_updates(
     snapshot: &Snapshot,
     fix: &WriteSet,
     with_links: bool,
 ) -> Result<WriteSet, String> {
-    // Current path → note text, and current path → path in the snapshot.
-    let mut notes = snapshot.notes.clone();
-    let mut origin: BTreeMap<String, String> =
-        notes.keys().map(|k| (k.clone(), k.clone())).collect();
+    let files: Vec<&str> = snapshot
+        .entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::File)
+        .map(|e| e.path.as_str())
+        .collect();
+    // Every file's path before the fix → its path after the fix's renames.
+    let mut current: Vec<(&str, String)> = files.iter().map(|f| (*f, f.to_string())).collect();
     for change in &fix.changes {
         let Change::Rename { from, to } = change else {
             continue;
         };
         let prefix = format!("{from}/");
-        let moves: Vec<(String, String)> = if notes.contains_key(from) {
-            vec![(from.clone(), to.clone())]
-        } else {
-            notes
-                .keys()
-                .filter_map(|k| {
-                    k.strip_prefix(&prefix)
-                        .map(|rest| (k.clone(), format!("{to}/{rest}")))
-                })
-                .collect()
-        };
-        for (old, new) in moves {
-            for update in rename_updates(&notes, &old, &new) {
-                if let Change::Replace { path, after, .. } = update {
-                    let key = if path == new { old.clone() } else { path };
-                    notes.insert(key, after);
-                }
-            }
-            if let Some(text) = notes.remove(&old) {
-                notes.insert(new.clone(), text);
-            }
-            if let Some(first) = origin.remove(&old) {
-                origin.insert(new, first);
+        // Files in hidden folders are not in the snapshot, so links to them
+        // could not be checked.
+        if let Some(hidden) = snapshot.entries.iter().find(|e| {
+            e.path
+                .strip_prefix(&prefix)
+                .is_some_and(|rest| rest.split('/').any(|p| p.starts_with('.')))
+                && e.kind == EntryKind::Folder
+        }) {
+            return Err(format!(
+                "{from} holds the hidden folder {}; move it by hand",
+                hidden.path
+            ));
+        }
+        for (_, path) in &mut current {
+            if path == from {
+                *path = to.clone();
+            } else if let Some(rest) = path.strip_prefix(&prefix) {
+                *path = format!("{to}/{rest}");
             }
         }
     }
-    let mut updates = Vec::new();
-    for (path, after) in notes {
-        let before = &snapshot.notes[&origin[&path]];
-        if &after != before {
-            updates.push(Change::Replace {
-                path,
-                before: before.clone(),
-                after,
-            });
-        }
-    }
-    let renames_note = fix
-        .changes
-        .iter()
-        .any(|c| matches!(c, Change::Rename { .. }));
-    if renames_note && !updates.is_empty() && !with_links {
+    let moves: BTreeMap<String, String> = current
+        .into_iter()
+        .filter(|(old, new)| old != new)
+        .map(|(old, new)| (old.to_string(), new))
+        .collect();
+    let updates = if moves.is_empty() {
+        Vec::new()
+    } else {
+        rename_updates(&files, &snapshot.notes, &moves)
+    };
+    if !updates.is_empty() && !with_links {
         return Err(format!(
             "this rename changes links in {} note(s); run again with --with-links",
             updates.len()
@@ -287,14 +293,84 @@ fn change_json(change: &Change) -> Value {
     }
 }
 
-/// Apply changes in order; stop at the first one that no longer fits.
+/// Apply changes in order. Every change is checked against the disk
+/// first, so a stale plan writes nothing; if a later step still fails, the
+/// error says which changes were already applied.
 fn apply(root: &Path, plan: &WriteSet) -> Result<(), String> {
+    validate(root, plan)?;
+    for (done, change) in plan.changes.iter().enumerate() {
+        let step = match change {
+            Change::Create { path, content } => create(root, path, content),
+            Change::Replace { path, .. } => {
+                inside(root, path).and_then(|file| apply_replace(&file, change))
+            }
+            Change::Rename { from, to } => rename(root, from, to),
+            Change::DeleteEmptyFolder { path } => delete_empty(root, path),
+        };
+        if let Err(e) = step {
+            if done == 0 {
+                return Err(e);
+            }
+            let applied: Vec<String> = plan.changes[..done].iter().map(describe).collect();
+            return Err(format!(
+                "{e}; already applied: {}. Check these by hand.",
+                applied.join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Check the whole plan against the disk before writing anything: renamed
+/// sources exist and targets are free, created files are free, and every
+/// edited note still holds the text the plan was made from (an edit planned
+/// at a renamed path is checked at the path it has now).
+fn validate(root: &Path, plan: &WriteSet) -> Result<(), String> {
+    let renames: Vec<(&str, &str)> = plan
+        .changes
+        .iter()
+        .filter_map(|c| match c {
+            Change::Rename { from, to } => Some((from.as_str(), to.as_str())),
+            _ => None,
+        })
+        .collect();
+    let before_renames = |path: &str| -> String {
+        let mut path = path.to_string();
+        for (from, to) in renames.iter().rev() {
+            if path == *to {
+                path = from.to_string();
+            } else if let Some(rest) = path.strip_prefix(&format!("{to}/")) {
+                path = format!("{from}/{rest}");
+            }
+        }
+        path
+    };
+    let exists = |rel: &str| -> Result<bool, String> {
+        Ok(fs::symlink_metadata(inside(root, rel)?).is_ok())
+    };
     for change in &plan.changes {
         match change {
-            Change::Create { path, content } => create(root, path, content)?,
-            Change::Replace { path, .. } => apply_replace(&inside(root, path)?, change)?,
-            Change::Rename { from, to } => rename(root, from, to)?,
-            Change::DeleteEmptyFolder { path } => delete_empty(root, path)?,
+            Change::Create { path, .. } if exists(path)? => {
+                return Err(format!("{path} already exists; nothing written"));
+            }
+            Change::Replace { path, before, .. } => {
+                let now = before_renames(path);
+                let text = fs::read_to_string(inside(root, &now)?)
+                    .map_err(|e| format!("{now}: {e}; nothing written"))?;
+                if &text != before {
+                    return Err(format!("{now} changed since planning; nothing written"));
+                }
+            }
+            Change::Rename { from, to } => {
+                if !exists(from)? {
+                    return Err(format!("{from} no longer exists; nothing written"));
+                }
+                let case_only = from.to_lowercase() == to.to_lowercase();
+                if exists(to)? && !case_only {
+                    return Err(format!("{to} already exists; nothing written"));
+                }
+            }
+            _ => {}
         }
     }
     Ok(())
@@ -385,13 +461,22 @@ fn verify_empty(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Remove a folder verified empty: only folders and system files go; any
+/// other file that appeared since is an error, not a deletion.
 fn remove_empty(dir: &Path) -> std::io::Result<()> {
     for item in fs::read_dir(dir)? {
         let item = item?;
-        if item.file_type()?.is_dir() {
+        let kind = item.file_type()?;
+        let name = item.file_name();
+        if kind.is_dir() {
             remove_empty(&item.path())?;
-        } else {
+        } else if kind.is_file() && SYSTEM_FILES.iter().any(|s| name == *s) {
             fs::remove_file(item.path())?;
+        } else {
+            return Err(std::io::Error::other(format!(
+                "{} appeared; nothing more deleted",
+                name.to_string_lossy()
+            )));
         }
     }
     fs::remove_dir(dir)

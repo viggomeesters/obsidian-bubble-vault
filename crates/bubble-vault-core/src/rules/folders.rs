@@ -158,19 +158,31 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             continue;
         }
         if (event || (dossier && profile.naming.folder_notes)) && tree.used.contains(folder) {
-            let slug = dated(name).map_or(name, |(_, rest)| rest);
-            let content = format!("# {}\n", title_from_slug(slug));
-            out.extend(finding(
-                profile,
-                MISSING,
-                folder,
-                None,
-                format!("Folder has no note; expected {own_note}."),
-                Some(WriteSet::single(Change::Create {
-                    path: join(folder, &own_note),
-                    content,
-                })),
-            ));
+            let target = join(folder, &own_note);
+            // On a case-insensitive disk `Plan.md` is the folder note under
+            // another case: rename it instead of creating a second one.
+            let (message, fix) = match notes.iter().find(|n| n.eq_ignore_ascii_case(&own_note)) {
+                Some(other) => (
+                    format!("Folder note is {other}; expected {own_note}."),
+                    rename(join(folder, other), target),
+                ),
+                None if tree.has(&target) => (
+                    format!("Folder has no note; {own_note} is taken by another entry."),
+                    None,
+                ),
+                None => {
+                    let slug = dated(name).map_or(name, |(_, rest)| rest);
+                    let content = format!("# {}\n", title_from_slug(slug));
+                    (
+                        format!("Folder has no note; expected {own_note}."),
+                        Some(WriteSet::single(Change::Create {
+                            path: target,
+                            content,
+                        })),
+                    )
+                }
+            };
+            out.extend(finding(profile, MISSING, folder, None, message, fix));
         }
     }
 
@@ -400,6 +412,20 @@ mod tests {
             &missing[1].fix.as_ref().unwrap().changes[0],
             Change::Create { content, .. } if content == "# Trip north\n"
         ));
+    }
+
+    #[test]
+    fn missing_note_in_another_case_is_renamed() {
+        let found = run(&["dossiers/", "dossiers/plan/", "dossiers/plan/Plan.md"]);
+        let missing: Vec<_> = found.iter().filter(|f| f.rule == MISSING).collect();
+        assert_eq!(missing.len(), 1, "{found:?}");
+        assert_eq!(
+            renames(missing[0]),
+            [(
+                "dossiers/plan/Plan.md".into(),
+                "dossiers/plan/plan.md".into()
+            )]
+        );
     }
 
     #[test]

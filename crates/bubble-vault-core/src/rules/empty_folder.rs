@@ -22,11 +22,14 @@ pub fn check(profile: &Profile, entries: &[Entry]) -> Vec<Finding> {
     let mut used: BTreeSet<&str> = BTreeSet::new();
     for entry in entries {
         let name = entry.path.rsplit('/').next().unwrap_or("");
-        // A hidden folder (such as `.git`) is content we never look inside:
-        // it keeps its parents, so we never plan to delete it with them.
+        // A hidden folder (such as `.git`) or an ignored one is content we
+        // never look inside: it keeps its parents, so we never plan to
+        // delete it with them.
         let counts = match entry.kind {
             EntryKind::File => !SYSTEM_FILES.contains(&name),
-            EntryKind::Folder => name.starts_with('.'),
+            EntryKind::Folder => {
+                name.starts_with('.') || profile.folders.ignore.iter().any(|i| i == name)
+            }
         };
         if !counts {
             continue;
@@ -119,12 +122,14 @@ mod tests {
             folder("x"),
             folder("x/.git"),
             folder("y"),
+            folder("z"),
+            folder("z/archive"),
         ];
         let paths: Vec<_> = check(&Profile::default(), &entries)
             .into_iter()
             .map(|f| f.path)
             .collect();
-        // `x` holds a hidden folder, so it is not empty.
+        // `x` holds a hidden folder and `z` an ignored one: not empty.
         assert_eq!(paths, ["y"]);
     }
 

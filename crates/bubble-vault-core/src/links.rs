@@ -38,32 +38,52 @@ impl Link<'_> {
 /// Every wikilink outside fenced code and inline code.
 pub fn wikilinks(text: &str) -> Vec<Link<'_>> {
     let mut out = Vec::new();
-    let mut fence: Option<(u8, usize)> = None;
+    let mut fences = Fences::default();
     let mut offset = 0;
     for (index, line) in text.split('\n').enumerate() {
         let start_of_line = offset;
         offset += line.len() + 1;
-        let trimmed = line.trim_start();
-        if let Some((ch, len)) = fence_marker(trimmed) {
-            match fence {
-                None => fence = Some((ch, len)),
-                Some((open, open_len))
-                    if open == ch
-                        && len >= open_len
-                        && trimmed.trim_end().bytes().all(|b| b == ch) =>
-                {
-                    fence = None
-                }
-                Some(_) => {}
-            }
-            continue;
+        if !fences.is_code(line) {
+            scan_line(line, start_of_line, index + 1, &mut out);
         }
-        if fence.is_some() {
-            continue;
-        }
-        scan_line(line, start_of_line, index + 1, &mut out);
     }
     out
+}
+
+/// Tracks fenced code blocks line by line, also inside quotes and callouts
+/// (`> ````).
+#[derive(Default)]
+pub(crate) struct Fences {
+    open: Option<(u8, usize)>,
+}
+
+impl Fences {
+    /// True when `line` is a fence marker or sits inside a fence.
+    pub(crate) fn is_code(&mut self, line: &str) -> bool {
+        let body = strip_quotes(line);
+        let Some((ch, len)) = fence_marker(body) else {
+            return self.open.is_some();
+        };
+        match self.open {
+            None => self.open = Some((ch, len)),
+            Some((open, open_len))
+                if open == ch && len >= open_len && body.trim_end().bytes().all(|b| b == ch) =>
+            {
+                self.open = None
+            }
+            Some(_) => {}
+        }
+        true
+    }
+}
+
+/// A line without its indent and its `>` quote markers.
+fn strip_quotes(line: &str) -> &str {
+    let mut rest = line.trim_start();
+    while let Some(inner) = rest.strip_prefix('>') {
+        rest = inner.trim_start();
+    }
+    rest
 }
 
 fn scan_line<'a>(line: &'a str, base: usize, number: usize, out: &mut Vec<Link<'a>>) {
@@ -130,7 +150,7 @@ fn scan_line<'a>(line: &'a str, base: usize, number: usize, out: &mut Vec<Link<'
     }
 }
 
-pub(crate) fn fence_marker(line: &str) -> Option<(u8, usize)> {
+fn fence_marker(line: &str) -> Option<(u8, usize)> {
     let ch = *line.as_bytes().first()?;
     if ch != b'`' && ch != b'~' {
         return None;
@@ -165,45 +185,120 @@ pub fn stem(path: &str) -> &str {
     without_md(path.rsplit('/').next().unwrap_or(path))
 }
 
-/// The link updates a note rename needs, as `Replace` changes on the notes
-/// after the rename (a note that links to itself is planned at its new path).
-///
-/// A bare `[[stem]]` is only updated when no other note has that stem, so a
-/// link that pointed elsewhere is never redirected. `notes` maps vault paths
-/// to note text.
-pub fn rename_updates(notes: &BTreeMap<String, String>, from: &str, to: &str) -> Vec<Change> {
-    let old_stem = stem(from);
-    let old_path = without_md(from);
-    let new_stem = stem(to);
-    let new_path = without_md(to);
-    if old_path == new_path {
-        return Vec::new();
+/// Finds the file a link points to. Like Obsidian it ignores case, makes
+/// `.md` optional and accepts the tail of a path (`[[b/note]]` for
+/// `a/b/note.md`). A link that could mean more than one file resolves to
+/// nothing, so we never guess.
+pub struct LinkIndex<'a> {
+    /// Lowercased file name → paths with that name.
+    by_name: BTreeMap<String, Vec<&'a str>>,
+}
+
+impl<'a> LinkIndex<'a> {
+    pub fn new(files: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut by_name: BTreeMap<String, Vec<&'a str>> = BTreeMap::new();
+        for path in files {
+            let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+            by_name.entry(name).or_default().push(path);
+        }
+        LinkIndex { by_name }
     }
-    let unique = notes.keys().filter(|p| stem(p) == old_stem).count() <= 1;
+
+    pub fn resolve(&self, target: &str) -> Option<&'a str> {
+        let wanted = target.trim_start_matches('/').to_lowercase();
+        let name = wanted.rsplit('/').next().unwrap_or(&wanted);
+        if name.is_empty() {
+            return None;
+        }
+        let as_note = format!("{name}.md");
+        let mut candidates: Vec<&'a str> = [name, as_note.as_str()]
+            .iter()
+            .filter_map(|n| self.by_name.get(*n))
+            .flatten()
+            .copied()
+            .collect();
+        if wanted.contains('/') {
+            let note = format!("{wanted}.md");
+            let lower = |p: &str| p.to_lowercase();
+            let exact: Vec<&'a str> = candidates
+                .iter()
+                .copied()
+                .filter(|p| lower(p) == wanted || lower(p) == note)
+                .collect();
+            if exact.len() == 1 {
+                return Some(exact[0]);
+            }
+            let (tail, tail_note) = (format!("/{wanted}"), format!("/{note}"));
+            candidates.retain(|p| {
+                let p = lower(p);
+                p == wanted || p == note || p.ends_with(&tail) || p.ends_with(&tail_note)
+            });
+        }
+        (candidates.len() == 1).then(|| candidates[0])
+    }
+}
+
+/// The link updates a set of moves needs (`moves` maps old file paths to new
+/// ones; a folder rename moves every file below it). Returns `Replace`
+/// changes at each note's path after the moves.
+///
+/// A link is updated when it resolved to a file that moved, or to a file
+/// that stays but is now ambiguous. The new link
+/// keeps the old form where it can: as many path parts, `.md` or not; it
+/// falls back to the full path when the short form would be ambiguous. Links
+/// that never resolved are left alone. `files` lists every file in the vault
+/// before the moves; `notes` maps note paths to their text.
+pub fn rename_updates(
+    files: &[&str],
+    notes: &BTreeMap<String, String>,
+    moves: &BTreeMap<String, String>,
+) -> Vec<Change> {
+    let moved = |p: &str| -> String { moves.get(p).cloned().unwrap_or_else(|| p.to_string()) };
+    let after_moves: Vec<String> = files.iter().map(|f| moved(f)).collect();
+    let old = LinkIndex::new(files.iter().copied());
+    let new = LinkIndex::new(after_moves.iter().map(String::as_str));
     let mut out = Vec::new();
     for (path, text) in notes {
         let after = rewrite_links(text, |link| {
-            let target = without_md(link.target);
-            let new_target = if target.contains('/') {
-                (target.trim_start_matches('/') == old_path).then_some(new_path)
-            } else {
-                (unique && target == old_stem).then_some(new_stem)
-            }?;
-            Some(link.render(new_target, link.alias))
+            let source = old.resolve(link.target)?;
+            let dest = moved(source);
+            // A link to a file that stays put only changes when it no
+            // longer resolves; a link to a moved file is written anew, so a
+            // case-only rename shows in the link too.
+            if dest == source && new.resolve(link.target) == Some(source) {
+                return None;
+            }
+            Some(link.render(&new_target(&new, link.target, &dest), link.alias))
         });
         if &after != text {
             out.push(Change::Replace {
-                path: if path == from {
-                    to.to_string()
-                } else {
-                    path.clone()
-                },
+                path: moved(path),
                 before: text.clone(),
                 after,
             });
         }
     }
     out
+}
+
+/// The shortest form of `dest` that keeps the shape of `old_target`.
+fn new_target(index: &LinkIndex<'_>, old_target: &str, dest: &str) -> String {
+    let base = if old_target.to_lowercase().ends_with(".md") {
+        dest
+    } else {
+        without_md(dest)
+    };
+    if old_target.starts_with('/') {
+        return format!("/{base}");
+    }
+    let depth = old_target.split('/').count();
+    let parts: Vec<&str> = base.split('/').collect();
+    let short = parts[parts.len().saturating_sub(depth)..].join("/");
+    if index.resolve(&short) == Some(dest) {
+        short
+    } else {
+        base.to_string()
+    }
 }
 
 #[cfg(test)]
@@ -225,41 +320,123 @@ mod tests {
     }
 
     #[test]
-    fn rename_updates_bare_and_path_links() {
-        let mut notes = BTreeMap::new();
-        notes.insert("x/old.md".to_string(), "self [[old]]\n".to_string());
-        notes.insert(
-            "y.md".to_string(),
-            "[[old]] [[x/old#H|label]] [[other]]\n".to_string(),
+    fn fences_inside_quotes_hide_links() {
+        let text = "> ```\n> [[code]]\n> ```\n> [[real]]\n";
+        let targets: Vec<_> = wikilinks(text).iter().map(|l| l.target).collect();
+        assert_eq!(targets, ["real"]);
+    }
+
+    fn notes(list: &[(&str, &str)]) -> BTreeMap<String, String> {
+        list.iter()
+            .map(|(p, t)| (p.to_string(), t.to_string()))
+            .collect()
+    }
+
+    fn moves(list: &[(&str, &str)]) -> BTreeMap<String, String> {
+        notes(list)
+    }
+
+    fn afters(changes: &[Change]) -> Vec<(String, String)> {
+        changes
+            .iter()
+            .map(|c| match c {
+                Change::Replace { path, after, .. } => (path.clone(), after.clone()),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn resolves_case_partial_paths_and_ambiguity() {
+        let index = LinkIndex::new(["a/b/Note.md", "x/dup.md", "y/dup.md", "img/p.png"]);
+        assert_eq!(index.resolve("note"), Some("a/b/Note.md"));
+        assert_eq!(index.resolve("B/NOTE"), Some("a/b/Note.md"));
+        assert_eq!(index.resolve("/a/b/note.md"), Some("a/b/Note.md"));
+        assert_eq!(index.resolve("dup"), None);
+        assert_eq!(index.resolve("x/dup"), Some("x/dup.md"));
+        assert_eq!(index.resolve("p.png"), Some("img/p.png"));
+        assert_eq!(index.resolve("c/note"), None);
+    }
+
+    #[test]
+    fn rename_updates_bare_partial_and_path_links() {
+        let n = notes(&[
+            ("x/old.md", "self [[old]]\n"),
+            (
+                "y.md",
+                "[[Old]] [[x/old#H|label]] [[X/OLD.md]] [[other]] [[gone]]\n",
+            ),
+        ]);
+        let changes = rename_updates(
+            &["x/old.md", "y.md"],
+            &n,
+            &moves(&[("x/old.md", "x/new.md")]),
         );
-        let changes = rename_updates(&notes, "x/old.md", "x/new.md");
         assert_eq!(
-            changes,
-            vec![
-                Change::Replace {
-                    path: "x/new.md".into(),
-                    before: "self [[old]]\n".into(),
-                    after: "self [[new]]\n".into(),
-                },
-                Change::Replace {
-                    path: "y.md".into(),
-                    before: "[[old]] [[x/old#H|label]] [[other]]\n".into(),
-                    after: "[[new]] [[x/new#H|label]] [[other]]\n".into(),
-                },
+            afters(&changes),
+            [
+                ("x/new.md".into(), "self [[new]]\n".into()),
+                (
+                    "y.md".into(),
+                    "[[new]] [[x/new#H|label]] [[x/new.md]] [[other]] [[gone]]\n".into()
+                ),
             ]
         );
     }
 
     #[test]
     fn ambiguous_bare_links_stay() {
-        let mut notes = BTreeMap::new();
-        notes.insert("a/old.md".to_string(), String::new());
-        notes.insert("b/old.md".to_string(), String::new());
-        notes.insert("c.md".to_string(), "[[old]] [[a/old]]".to_string());
-        let changes = rename_updates(&notes, "a/old.md", "a/new.md");
-        assert_eq!(changes.len(), 1);
-        assert!(
-            matches!(&changes[0], Change::Replace { after, .. } if after == "[[old]] [[a/new]]")
+        let n = notes(&[("c.md", "[[old]] [[a/old]]")]);
+        let files = ["a/old.md", "b/old.md", "c.md"];
+        let changes = rename_updates(&files, &n, &moves(&[("a/old.md", "a/new.md")]));
+        assert_eq!(
+            afters(&changes),
+            [("c.md".into(), "[[old]] [[a/new]]".into())]
+        );
+    }
+
+    #[test]
+    fn rename_into_a_taken_name_writes_full_paths() {
+        // Renaming a/old to a/dup makes [[dup]] ambiguous: both the moved
+        // note and the existing b/dup get their full path.
+        let n = notes(&[("c.md", "[[old]] [[dup]]")]);
+        let files = ["a/old.md", "b/dup.md", "c.md"];
+        let changes = rename_updates(&files, &n, &moves(&[("a/old.md", "a/dup.md")]));
+        assert_eq!(
+            afters(&changes),
+            [("c.md".into(), "[[a/dup]] [[b/dup]]".into())]
+        );
+    }
+
+    #[test]
+    fn case_only_rename_updates_links() {
+        let n = notes(&[("c.md", "[[Plan-B]] [[d/Plan-B|p]]")]);
+        let changes = rename_updates(
+            &["d/Plan-B.md", "c.md"],
+            &n,
+            &moves(&[("d/Plan-B.md", "d/plan-b.md")]),
+        );
+        assert_eq!(
+            afters(&changes),
+            [("c.md".into(), "[[plan-b]] [[d/plan-b|p]]".into())]
+        );
+    }
+
+    #[test]
+    fn folder_moves_update_attachments_and_embeds() {
+        let n = notes(&[("n.md", "![[f/img.png]] [[f/sub/a]] [[a]] ![[img.png]]")]);
+        let files = ["f/img.png", "f/sub/a.md", "n.md"];
+        let changes = rename_updates(
+            &files,
+            &n,
+            &moves(&[("f/img.png", "g/img.png"), ("f/sub/a.md", "g/sub/a.md")]),
+        );
+        assert_eq!(
+            afters(&changes),
+            [(
+                "n.md".into(),
+                "![[g/img.png]] [[g/sub/a]] [[a]] ![[img.png]]".into()
+            )]
         );
     }
 }

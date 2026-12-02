@@ -9,9 +9,9 @@
 
 use std::collections::BTreeMap;
 
-use super::{EntryKind, Finding, Snapshot, finding, is_skipped, split};
+use super::{EntryKind, Finding, Snapshot, finding, is_skipped};
 use crate::date::Date;
-use crate::links::{fence_marker, rewrite_links, without_md};
+use crate::links::{Fences, LinkIndex, rewrite_links};
 use crate::profile::Profile;
 use crate::writeset::{Change, WriteSet};
 
@@ -20,15 +20,13 @@ pub const BUBBLE: &str = "bubble-malformed";
 pub const LINKS: &str = "link-style";
 
 pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
-    // File names in the vault, lowercased, with how often each occurs.
-    let mut names: BTreeMap<String, usize> = BTreeMap::new();
-    for entry in &snapshot.entries {
-        if entry.kind == EntryKind::File {
-            *names
-                .entry(split(&entry.path).1.to_lowercase())
-                .or_default() += 1;
-        }
-    }
+    let index = LinkIndex::new(
+        snapshot
+            .entries
+            .iter()
+            .filter(|e| e.kind == EntryKind::File)
+            .map(|e| e.path.as_str()),
+    );
     let system = profile.folders.system.trim_matches('/');
     let mut out = Vec::new();
     for (path, text) in &snapshot.notes {
@@ -39,7 +37,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             continue;
         }
         activity(profile, path, text, &mut out);
-        links(profile, path, text, &names, &mut out);
+        links(profile, path, text, &index, &mut out);
     }
     out
 }
@@ -47,7 +45,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
 /// Lines outside front matter and code fences, as (line number, text).
 fn prose_lines(text: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
-    let mut fence: Option<(u8, usize)> = None;
+    let mut fences = Fences::default();
     let mut front_matter = false;
     for (index, line) in text.lines().enumerate() {
         if index == 0 && line.trim_end() == "---" {
@@ -60,22 +58,7 @@ fn prose_lines(text: &str) -> Vec<(usize, &str)> {
             }
             continue;
         }
-        let trimmed = line.trim_start();
-        if let Some((ch, len)) = fence_marker(trimmed) {
-            match fence {
-                None => fence = Some((ch, len)),
-                Some((open, open_len))
-                    if open == ch
-                        && len >= open_len
-                        && trimmed.trim_end().bytes().all(|b| b == ch) =>
-                {
-                    fence = None
-                }
-                Some(_) => {}
-            }
-            continue;
-        }
-        if fence.is_none() {
+        if !fences.is_code(line) {
             out.push((index + 1, line));
         }
     }
@@ -123,6 +106,8 @@ fn activity(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
     let day_prefix = format!("> [!{}|", profile.activity.day_callout);
     let message_prefix = format!("> [!{}|", profile.activity.message_callout);
     let mut glued = Vec::new();
+    // Problems per line, so each line gets one finding (and one id).
+    let mut problems: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     let mut last_day: Option<Date> = None;
     for (i, (number, line)) in section.iter().enumerate() {
         if !line.starts_with("> [!") {
@@ -146,18 +131,14 @@ fn activity(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
             };
             last_day = date.or(last_day);
             if let Some(message) = problem {
-                out.extend(finding(profile, BUBBLE, path, Some(*number), message, None));
+                problems.entry(*number).or_default().push(message);
             }
         } else if line.starts_with(&message_prefix) {
             if last_day.is_none() {
-                out.extend(finding(
-                    profile,
-                    BUBBLE,
-                    path,
-                    Some(*number),
-                    "Bubble comes before the first day header.",
-                    None,
-                ));
+                problems
+                    .entry(*number)
+                    .or_default()
+                    .push("Bubble comes before the first day header.".into());
             }
             // The bubble's last line: the end of the run of quote lines,
             // stopping at the next callout.
@@ -171,16 +152,22 @@ fn activity(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
                 expect += 1;
             }
             if !is_footer(last) {
-                out.extend(finding(
-                    profile,
-                    BUBBLE,
-                    path,
-                    Some(*number),
-                    "Bubble has no footer line (> *time · author · source*).",
-                    None,
-                ));
+                problems
+                    .entry(*number)
+                    .or_default()
+                    .push("Bubble has no footer line (> *time · author · source*).".into());
             }
         }
+    }
+    for (line, messages) in problems {
+        out.extend(finding(
+            profile,
+            BUBBLE,
+            path,
+            Some(line),
+            messages.join(" "),
+            None,
+        ));
     }
     if !glued.is_empty() {
         let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -210,13 +197,7 @@ fn activity(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
     }
 }
 
-fn links(
-    profile: &Profile,
-    path: &str,
-    text: &str,
-    names: &BTreeMap<String, usize>,
-    out: &mut Vec<Finding>,
-) {
+fn links(profile: &Profile, path: &str, text: &str, index: &LinkIndex<'_>, out: &mut Vec<Finding>) {
     let mut first: Option<usize> = None;
     let mut count = 0;
     let after = rewrite_links(text, |link| {
@@ -224,15 +205,13 @@ fn links(
             return None;
         }
         let mut target = link.target;
-        if let Some((_, name)) = target.rsplit_once('/') {
-            let note = format!("{}.md", without_md(name)).to_lowercase();
-            let matches = match names.get(&note) {
-                Some(n) => *n,
-                None => names.get(&name.to_lowercase()).copied().unwrap_or(0),
-            };
-            if matches == 1 {
-                target = name;
-            }
+        // Drop the folder only when the path points at an existing file and
+        // the name alone points at that same file.
+        if let Some((_, name)) = target.rsplit_once('/')
+            && let Some(file) = index.resolve(target)
+            && index.resolve(name) == Some(file)
+        {
+            target = name;
         }
         if target == link.target && link.alias.is_none() {
             return None;
@@ -342,19 +321,29 @@ mod tests {
     }
 
     #[test]
+    fn one_finding_per_line() {
+        let note = "## Activity\n\n> [!activity-message|human] A\n> no day, no footer\n";
+        let found = run(&[("n.md", note)], &[]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].message.contains("before the first day"));
+        assert!(found[0].message.contains("footer"));
+    }
+
+    #[test]
     fn fenced_activity_examples_are_ignored() {
-        let note = "---\ntitle: x\n---\n```\n## Activity\n> [!activity-message|human] A\n```\n";
+        let note = "---\ntitle: x\n---\n```\n## Activity\n> [!activity-message|human] A\n```\n> ```\n> ## Activity\n> ```\n";
         assert!(run(&[("n.md", note)], &[]).is_empty());
     }
 
     #[test]
     fn link_style_drops_aliases_and_unique_paths() {
-        let note = "[[a/garden|Garden]] [[b/plan]] [[x/dup]] ![[img/p.png|200]] | [[a/garden\\|G]] |\n[[ok]]\n";
+        let note = "[[a/garden|Garden]] [[b/plan]] [[x/dup]] [[gone/plan2]] ![[img/p.png|200]] | [[a/garden\\|G]] |\n[[ok]]\n";
         let found = run(
             &[("n.md", note)],
             &[
                 "a/garden.md",
                 "b/plan.md",
+                "c/plan2.md",
                 "x/dup.md",
                 "y/dup.md",
                 "img/p.png",
@@ -368,7 +357,7 @@ mod tests {
         };
         assert_eq!(
             after,
-            "[[garden]] [[plan]] [[x/dup]] ![[img/p.png|200]] | [[garden]] |\n[[ok]]\n"
+            "[[garden]] [[plan]] [[x/dup]] [[gone/plan2]] ![[img/p.png|200]] | [[garden]] |\n[[ok]]\n"
         );
     }
 

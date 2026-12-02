@@ -106,6 +106,14 @@ function parent(path: string): string {
 	return slash < 0 ? "" : path.slice(0, slash);
 }
 
+/** A file or folder at this path in any case (disks may ignore case). */
+function taken(app: App, path: string): boolean {
+	const wanted = path.toLowerCase();
+	return app.vault
+		.getAllLoadedFiles()
+		.some((item) => item.path.toLowerCase() === wanted);
+}
+
 async function ensureFolder(app: App, path: string): Promise<void> {
 	if (path === "" || app.vault.getAbstractFileByPath(path) instanceof TFolder)
 		return;
@@ -134,10 +142,10 @@ async function verifyEmpty(app: App, path: string): Promise<void> {
  * Obsidian's "Automatically update internal links" setting.
  */
 export async function applyFix(app: App, changes: Change[]): Promise<void> {
-	for (const change of changes) {
+	for (const [index, change] of changes.entries()) {
 		switch (change.op) {
 			case "create": {
-				if (app.vault.getAbstractFileByPath(change.path))
+				if (taken(app, change.path))
 					throw new Error(`${change.path} already exists; nothing created`);
 				await ensureFolder(app, parent(change.path));
 				await app.vault.create(change.path, change.content);
@@ -163,13 +171,13 @@ export async function applyFix(app: App, changes: Change[]): Promise<void> {
 			case "rename": {
 				const source = app.vault.getAbstractFileByPath(change.from);
 				if (!source) {
-					// Another plugin may have done it already: folder-note plugins
-					// rename the folder together with its folder note.
-					if (app.vault.getAbstractFileByPath(change.to)) continue;
+					// An earlier change of this fix may have done it already:
+					// folder-note plugins rename the folder with its folder note.
+					if (index > 0 && app.vault.getAbstractFileByPath(change.to)) continue;
 					throw new Error(`${change.from} no longer exists`);
 				}
 				const caseOnly = change.from.toLowerCase() === change.to.toLowerCase();
-				if (!caseOnly && app.vault.getAbstractFileByPath(change.to))
+				if (!caseOnly && taken(app, change.to))
 					throw new Error(`${change.to} already exists; nothing renamed`);
 				await ensureFolder(app, parent(change.to));
 				await app.fileManager.renameFile(source, change.to);
@@ -193,6 +201,8 @@ export class CheckerView extends ItemView {
 	private list: Finding[] = [];
 	private preview = false;
 	private busy = false;
+	/** Counts runs, so a slow run never draws over a newer one. */
+	private runs = 0;
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -232,14 +242,17 @@ export class CheckerView extends ItemView {
 	/** Check a new scope (or the current one again) and redraw. */
 	async run(scope?: Scope): Promise<void> {
 		if (scope) this.target = scope;
+		const run = ++this.runs;
 		const toml = await this.profile();
-		if (toml === null) return;
+		if (toml === null || run !== this.runs) return;
+		let list: Finding[] = [];
 		try {
-			this.list = await findings(this.app, toml, this.target);
+			list = await findings(this.app, toml, this.target);
 		} catch (error) {
 			fail(error);
-			this.list = [];
 		}
+		if (run !== this.runs) return;
+		this.list = list;
 		this.render();
 	}
 
@@ -337,11 +350,21 @@ export class CheckerView extends ItemView {
 		});
 	}
 
+	/** Plan the finding afresh and apply it; the shown plan may be stale. */
 	private async fixOne(f: Finding): Promise<void> {
 		if (!f.fix || this.busy) return;
 		this.busy = true;
 		try {
-			await applyFix(this.app, f.fix);
+			const toml = await this.profile();
+			if (toml === null) return;
+			const fresh = (await findings(this.app, toml, this.target)).find(
+				(g) => g.id === f.id,
+			);
+			if (!fresh?.fix) {
+				new Notice(`Bubble Vault: ${f.id} no longer applies.`);
+				return;
+			}
+			await applyFix(this.app, fresh.fix);
 			new Notice(`Fixed ${f.id}`);
 		} catch (error) {
 			fail(error);
@@ -351,20 +374,24 @@ export class CheckerView extends ItemView {
 		await this.run();
 	}
 
-	/** Apply every automatic fix, planning each one afresh. */
+	/**
+	 * Apply the confirmed automatic fixes, planning each one afresh. Only
+	 * findings that were shown in the confirmation run.
+	 */
 	private async fixAll(current: Finding[]): Promise<void> {
 		if (this.busy) return;
-		const ok = await confirm(this.app, current);
-		const toml = ok ? await this.profile() : null;
-		if (toml === null) return;
 		this.busy = true;
+		const confirmed = new Set(current.map((f) => f.id));
 		const tried = new Set<string>();
 		const skipped: string[] = [];
 		let done = 0;
 		try {
+			const ok = await confirm(this.app, current);
+			const toml = ok ? await this.profile() : null;
+			if (toml === null) return;
 			while (done + skipped.length < MAX_FIXES) {
 				const next = (await findings(this.app, toml, this.target)).find(
-					(f) => f.auto && f.fix && !tried.has(f.id),
+					(f) => f.auto && f.fix && confirmed.has(f.id) && !tried.has(f.id),
 				);
 				if (!next?.fix) break;
 				tried.add(next.id);
