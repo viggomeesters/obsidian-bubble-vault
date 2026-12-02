@@ -28,7 +28,7 @@ import {
 } from "./checker.ts";
 import { type AddTarget, type Finding, type NoteKind, core, type ProfileInfo } from "./core.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
-import { submitOnEnter } from "./keys.ts";
+import { hotkeyLabel, submitOnEnter } from "./keys.ts";
 import { fixState, looseMessage } from "./state.ts";
 import { BubbleVaultSettingTab, PROFILE_PATH } from "./settings.ts";
 
@@ -242,13 +242,16 @@ export default class BubbleVaultPlugin extends Plugin {
 		try {
 			const { done, skipped } = await fixNote(this.app, profile.toml, file.path);
 			// On disk, like the fixes before it: an editor may not show them yet.
+			// A fix may have deleted the note (a moved note keeps its TFile).
 			let moved = 0;
-			await this.app.vault.process(file, (note) => {
-				moved = looseCount(profile.toml, note);
-				if (moved === 0) return note;
-				return core.noteToBubbles(profile.toml, note, stamp(new Date()), SOURCE_TO_BUBBLES, null)
-					.note;
-			});
+			if (this.app.vault.getFileByPath(file.path)) {
+				await this.app.vault.process(file, (note) => {
+					moved = looseCount(profile.toml, note);
+					if (moved === 0) return note;
+					return core.noteToBubbles(profile.toml, note, stamp(new Date()), SOURCE_TO_BUBBLES, null)
+						.note;
+				});
+			}
 			if (moved > 0)
 				done.push(`Moved ${moved} ${moved === 1 ? "paragraph" : "paragraphs"} into bubbles`);
 			const lines = [
@@ -487,7 +490,9 @@ export default class BubbleVaultPlugin extends Plugin {
 			value = asked;
 		}
 		let why = reason ?? "";
-		if (value !== "" && value === current && reason === undefined) {
+		// The core reads values without quotes; trim, and drop any quotes left.
+		const same = current?.trim().replace(/^(['"])(.*)\1$/, "$2") ?? null;
+		if (value !== "" && value === same && reason === undefined) {
 			const asked = await askText(this.app, "Reason", "Why? (optional)", true);
 			if (asked === null) return;
 			why = asked;
@@ -724,15 +729,12 @@ function fail(error: unknown, duration = 8000): void {
 	console.error("Bubble Vault", error);
 }
 
-/** How many loose paragraphs Note to Bubbles would move; 0 when none. */
+/**
+ * How many loose paragraphs Note to Bubbles would move; 0 when none. Throws
+ * when Note to Bubbles cannot run on the note, so that is not "in order".
+ */
 function looseCount(toml: string, note: string): number {
-	try {
-		return core.noteToBubbles(toml, note, stamp(new Date()), SOURCE_TO_BUBBLES, null)
-			.count;
-	} catch {
-		// The core refuses a note without loose text.
-		return 0;
-	}
+	return core.looseCount(toml, note, stamp(new Date()), SOURCE_TO_BUBBLES);
 }
 
 // ---- Sidebar -------------------------------------------------------------
@@ -793,7 +795,6 @@ class ActionsView extends ItemView {
 		let loose = 0;
 		if (profile && file?.extension === "md") {
 			try {
-				loose = looseCount(profile.toml, await this.app.vault.cachedRead(file));
 				kind = core.noteKind(profile.toml, file.path);
 				adds = core.addTarget(profile.toml, file.path);
 				checks = await findings(this.app, profile.toml, {
@@ -802,6 +803,25 @@ class ActionsView extends ItemView {
 				});
 			} catch (error) {
 				console.error("Bubble Vault", error);
+			}
+			// Note to Bubbles that cannot run shows as a check without a fix,
+			// so the note is not "In order" and the reason is visible.
+			try {
+				loose = looseCount(profile.toml, await this.app.vault.cachedRead(file));
+			} catch (error) {
+				console.error("Bubble Vault", error);
+				checks = [
+					{
+						id: "note-to-bubbles",
+						rule: "note-to-bubbles",
+						path: file.path,
+						line: null,
+						message: `Note to Bubbles: ${error instanceof Error ? error.message : String(error)}`,
+						auto: false,
+						fix: null,
+					},
+					...checks,
+				];
 			}
 		}
 		if (generation !== this.generation) return;
@@ -1045,10 +1065,7 @@ function hotkeys(app: App, id: string): string | null {
 	const manager = (app as unknown as AppInternals).hotkeyManager;
 	const keys = manager?.getHotkeys?.(id) ?? manager?.getDefaultHotkeys?.(id) ?? [];
 	const first = keys[0];
-	if (!first) return null;
-	const mod = Platform.isMacOS ? "Cmd" : "Ctrl";
-	const parts = first.modifiers.map((m) => (m === "Mod" ? mod : m === "Meta" ? "Cmd" : m));
-	return [...parts, first.key.length === 1 ? first.key.toUpperCase() : first.key].join("+");
+	return first ? hotkeyLabel(first.modifiers, first.key, Platform.isMacOS) : null;
 }
 
 // ---- Text input ----------------------------------------------------------

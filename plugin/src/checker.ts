@@ -603,12 +603,19 @@ class ConfirmModal extends Modal {
 			this.resolve(true);
 			this.close();
 		};
+		let fixButton: HTMLElement | null = null;
 		new Setting(this.contentEl)
 			.setDesc("Enter to fix")
 			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
-			.addButton((b) => b.setButtonText("Fix all").setCta().onClick(ok));
+			.addButton((b) => {
+				b.setButtonText("Fix all").setCta().onClick(ok);
+				fixButton = b.buttonEl;
+			});
 		this.scope.register([], "Enter", (event) => {
 			if (!isSubmitKey(event)) return;
+			// Enter on a focused Cancel (or other button) presses that button.
+			const active = activeDocument.activeElement;
+			if (active instanceof HTMLButtonElement && active !== fixButton) return;
 			ok();
 			return false;
 		});

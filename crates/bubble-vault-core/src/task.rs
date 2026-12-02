@@ -185,16 +185,17 @@ fn log(
     add_bubble(profile, note, &bubble).map_err(TaskError::Activity)
 }
 
-/// Set an existing `updated` field to `at`, as a date or a date and time
-/// like the value it had. A note without `updated` stays as it is.
+/// Set an existing `updated` field to `at`: a date when the old value (its
+/// quotes removed) is a plain date, a date and time otherwise. A note
+/// without `updated` stays as it is.
 fn touch_updated(note: &str, at: DateTime) -> Result<String, TaskError> {
     let Some(old) = frontmatter::get(note, "updated") else {
         return Ok(note.to_string());
     };
-    let value = if old.trim().len() > 10 {
-        format!("{}T{}", at.date, at.time)
-    } else {
+    let value = if Date::parse(old.trim()).is_ok() {
         at.date.to_string()
+    } else {
+        format!("{}T{}", at.date, at.time)
     };
     Ok(frontmatter::set(note, "updated", Some(&value))?)
 }
@@ -237,7 +238,9 @@ pub fn set_or_confirm_date(
         return Err(TaskError::NotATask);
     }
     let value = date.to_string();
-    if frontmatter::get(note, field.key(profile)).as_deref() != Some(value.as_str()) {
+    // `get` drops quotes, so `due: '2026-12-05'` counts as the same date.
+    let current = frontmatter::get(note, field.key(profile));
+    if current.as_deref().map(str::trim) != Some(value.as_str()) {
         return set_date(profile, note, field, Some(date));
     }
     let name = match field {
@@ -486,6 +489,14 @@ mod tests {
         let out = set_or_confirm_date(&p, note, DateField::Deadline, Some(d), None, at(), "Alex")
             .unwrap();
         assert!(out.contains("> Deadline stays 2026-12-05\n"), "{out}");
+        // Quoted values: the date still counts as the same, and a quoted
+        // plain `updated` date stays a plain date.
+        let quoted =
+            "---\ntype: task\ndue: '2026-12-05'\nupdated: \"2026-11-01\"\n---\n\n# Fix it\n";
+        let out = set_or_confirm_date(&p, quoted, DateField::Deadline, Some(d), None, at(), "Alex")
+            .unwrap();
+        assert!(out.contains("> Deadline stays 2026-12-05\n"), "{out}");
+        assert!(out.contains("updated: 2026-12-02\n"), "{out}");
         // A different date or a clear behaves as before: no bubble.
         let other = Date::new(2026, 12, 6).unwrap();
         assert_eq!(

@@ -71,6 +71,25 @@ pub fn add_bubble(
     activity::add_bubble(&p, note, &bubble).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// How many loose paragraphs Note to Bubbles would move below the title:
+/// 0 when there are none. Other errors (such as an Activity section it
+/// cannot write to) are errors, not 0.
+#[wasm_bindgen(js_name = looseCount)]
+pub fn loose_count(toml: &str, note: &str, at_text: &str, source: &str) -> Result<u32, JsError> {
+    let p = profile(toml)?;
+    let request = Request {
+        at: at(at_text)?,
+        author: &p.author,
+        source,
+        lines: None,
+    };
+    match to_bubbles::note_to_bubbles(&p, note, &request) {
+        Ok(moved) => Ok(u32::try_from(moved.count).unwrap_or(u32::MAX)),
+        Err(to_bubbles::ToBubblesError::NothingToMove) => Ok(0),
+        Err(e) => Err(JsError::new(&e.to_string())),
+    }
+}
+
 /// `{ "note": …, "count": n }`. `from`/`to` are zero-based lines of a
 /// selection; pass -1 for both to move the loose text below the title.
 #[wasm_bindgen(js_name = noteToBubbles)]

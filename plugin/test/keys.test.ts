@@ -1,7 +1,7 @@
 // Enter saves an input dialog, Shift+Enter makes a new line.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { type KeyPress, submitOnEnter } from "../src/keys.ts";
+import { type KeyPress, hotkeyLabel, submitOnEnter } from "../src/keys.ts";
 
 function press(key: string, extra: Partial<KeyPress> = {}): KeyPress & { prevented: boolean } {
 	const event = {
@@ -36,4 +36,10 @@ test("Enter submits, Shift+Enter and IME composition do not", () => {
 
 	handler(press("a"));
 	assert.equal(submitted, 1);
+});
+
+test("hotkeys read as the platform names them", () => {
+	assert.equal(hotkeyLabel(["Mod", "Alt"], "f", true), "Cmd+Option+F");
+	assert.equal(hotkeyLabel(["Mod", "Alt"], "f", false), "Ctrl+Alt+F");
+	assert.equal(hotkeyLabel(["Shift"], "Enter", true), "Shift+Enter");
 });

@@ -27,6 +27,11 @@ test("note to bubbles, whole note and selection", () => {
   assert.equal(one.count, 1);
   assert.ok(one.note.startsWith("# N\n\nOne.\n\n## Activity"));
   assert.throws(() => wasm.noteToBubbles("", "# N\n", "2026-12-02T14:05", "x", -1, -1), /no loose paragraph/);
+  assert.equal(wasm.looseCount("", note, "2026-12-02T14:05", "Note to Bubbles"), 2);
+  assert.equal(wasm.looseCount("", "# N\n", "2026-12-02T14:05", "Note to Bubbles"), 0);
+  // Another heading after Activity: Note to Bubbles cannot run, which is
+  // an error rather than "nothing to move".
+  assert.throws(() => wasm.looseCount("", "# N\n\nText.\n\n## Activity\n\n## After\n", "2026-12-02T14:05", "Note to Bubbles"), /Activity|heading/i);
 });
 
 test("plan capture avoids taken folders", () => {

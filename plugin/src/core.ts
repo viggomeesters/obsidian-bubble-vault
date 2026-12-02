@@ -112,6 +112,9 @@ export const core = {
   addBubble(toml: string, note: string, at: string, text: string, source: string): string {
     return init().addBubble(toml, note, at, text, source, false);
   },
+  looseCount(toml: string, note: string, at: string, source: string): number {
+    return init().looseCount(toml, note, at, source);
+  },
   noteToBubbles(
     toml: string,
     note: string,
