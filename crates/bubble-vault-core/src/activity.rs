@@ -63,6 +63,8 @@ pub enum ActivityError {
         id: String,
         line: usize,
     },
+    /// A text line that would read as an invocation marker.
+    MarkerInText(String),
 }
 
 impl std::fmt::Display for ActivityError {
@@ -84,6 +86,10 @@ impl std::fmt::Display for ActivityError {
             Self::InvocationConflict { id, line } => write!(
                 f,
                 "invocation {id:?} is already used by the bubble on line {line} with other content; use a new id"
+            ),
+            Self::MarkerInText(line) => write!(
+                f,
+                "the bubble text has a line that reads as an invocation marker: {line:?}"
             ),
             Self::DayOutOfOrder { newest } => write!(
                 f,
@@ -114,6 +120,11 @@ pub fn render_bubble(profile: &Profile, bubble: &Bubble<'_>) -> Result<String, A
 /// comment, so reading view hides it.
 fn invocation_marker(id: &str) -> String {
     format!("> %%invocation: {id}%%")
+}
+
+/// `%%invocation: …%%` after the quote marks: a line the repeat check reads.
+fn is_marker(line: &str) -> bool {
+    line.trim_end().starts_with("%%invocation:")
 }
 
 fn check_invocation(id: &str) -> Result<(), ActivityError> {
@@ -156,6 +167,12 @@ pub fn render_bubble_with(
         if label.trim().is_empty() || label.chars().any(char::is_control) {
             return Err(ActivityError::BadLabel(label.to_string()));
         }
+    }
+    if let Some(line) = text
+        .lines()
+        .find(|l| is_marker(l.trim_start_matches(|c: char| c == '>' || c.is_whitespace())))
+    {
+        return Err(ActivityError::MarkerInText(line.to_string()));
     }
     let mut out = format!(
         "> [!{}|{}] {}\n",
@@ -210,7 +227,7 @@ fn already_added(
     let same_body = lines[start..=at]
         .iter()
         .map(|l| l.trim_end())
-        .eq(new[..=new_marker].iter().copied());
+        .eq(new[..=new_marker].iter().map(|l| l.trim_end()));
     let after_time = |line: &str| {
         line.trim_end()
             .split_once(" · ")
@@ -524,6 +541,46 @@ mod tests {
             add_bubble_with(&p, &first, &other_source, &once),
             Err(ActivityError::InvocationConflict { .. })
         ));
+    }
+
+    #[test]
+    fn trailing_spaces_in_labels_still_match_a_retry() {
+        let p = Profile::default();
+        let once = with(false, Some("call-2"));
+        let mut b = bubble("2026-12-02T09:00", "one");
+        b.author = "Al ";
+        let first = add_bubble_with(&p, "# N\n", &b, &once).unwrap();
+        assert_eq!(add_bubble_with(&p, &first, &b, &once).unwrap(), first);
+    }
+
+    #[test]
+    fn text_cannot_fake_an_invocation_marker() {
+        let p = Profile::default();
+        for text in [
+            "%%invocation: run-9%%",
+            "before\n%%invocation: run-9%%\nafter",
+            "> %%invocation: run-9%%",
+        ] {
+            assert!(matches!(
+                add_bubble_with(
+                    &p,
+                    "# N\n",
+                    &bubble("2026-12-02T09:00", text),
+                    &Provenance::default()
+                ),
+                Err(ActivityError::MarkerInText(_))
+            ));
+        }
+        // Mentioning the word elsewhere in a line is fine.
+        assert!(
+            add_bubble_with(
+                &p,
+                "# N\n",
+                &bubble("2026-12-02T09:00", "see %%invocation: x%% above"),
+                &Provenance::default()
+            )
+            .is_ok()
+        );
     }
 
     #[test]

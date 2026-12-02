@@ -709,6 +709,8 @@ mod tests {
         assert_eq!(Profile::default().zone(), crate::zone::Zone::Local);
         let bad = Profile::from_toml("[activity]\ntimezone = \"Region/City\"\n").unwrap_err();
         assert!(matches!(bad, ProfileError::Invalid(_)), "{bad}");
+        let accent = Profile::from_toml("[activity]\ntimezone = \"+1é1\"\n").unwrap_err();
+        assert!(matches!(accent, ProfileError::Invalid(_)), "{accent}");
     }
 
     #[test]
