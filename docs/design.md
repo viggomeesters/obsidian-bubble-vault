@@ -100,6 +100,14 @@ wiki = ""                         # e.g. "wiki"
 raw_id_pattern = "{code}-R{nn}"   # id of `bvault raw adopt`
 adopt_bubble = false              # adopting adds a bubble to the topic note
 
+[mail]                            # `bvault raw adopt` of an .eml with a Message-ID
+manifest = "manifest.toml"        # the manifest in the package (rule mail-manifest)
+attachments = ""                  # subfolder for attachments; "" = next to the mail
+inbox_code = "INBOX"              # {code} of a mail adopted into the inbox
+message_id_field = "message_id"   # folder-note fields
+date_field = "mail_date"
+subject_field = "subject"
+
 [ai]                              # what AI prompt copies; placeholders {note} {wiki} {events} {today}
 # wiki_prompt = """
 # Wiki: {wiki}
@@ -181,6 +189,21 @@ Task details, as built in M4:
 - AI prompt builds a ready-made instruction from `[ai] wiki_prompt` or `event_prompt` and copies it; nothing runs an agent, calls a network or starts a process. On a wiki it lists the unprocessed events (no `processed` value) whose nearest wiki is this one, as absolute paths with their links; on an event it covers that event and the nearest wiki above it. Placeholders: `{note}`, `{wiki}`, `{events}`, `{today}`; other `{name}`s are refused when the profile loads. With nothing unprocessed, or an event without a wiki above it, no prompt is built and a notice says why. The toast reads "Prompt copied (n events)" ("Prompt gekopieerd (n events)" with `locale = "nl"`).
 - Stage task (needs `[layers] raw`) puts a file in a new raw package `<topic>/<raw>/<slug>/<slug>.md`. The folder note gets `id` (the next free one from `tasks.id_pattern`, counted over every note in the vault, ignored folders included), `type: task`, the status of `capture.task_state`, `source` (the file's vault path, its absolute path when it came from outside, or `--source`) and `created`. A file in the vault is moved and its links are updated; a file from outside is copied byte for byte: a text file as a new note or attachment, any other file with a `copy` change that checks its size and SHA-256 before and after (see `docs/cli-json.md`). A note keeps its text as `<slug>-original.md`. The write set is checked like `bvault apply` before anything is written. `id` and `source` are never rewritten, so a moved package keeps both and `resolve` finds it, also after `bvault move <folder> <target>` (`move_note::plan_folder_move`).
 - Adopt source works like Stage task, with an id from `layers.raw_id_pattern` and a folder note holding only `id`, `source` and `adopted`. With `layers.adopt_bubble` the topic's folder note gets a bubble `Adopted [[package]]` (`Opgenomen: [[package]]` with `locale = "nl"`) whose source is the original path or `--source` URI. The original is moved or copied unchanged, byte for byte; a binary file from outside the vault is copied with a verified `copy` change and stays where it was.
+- Adopt source of a mail export (an `.eml` file with a `Message-ID` header; `--plain` adopts it as a plain file) also puts the attachments in the package (in `mail.attachments` when set), decoded from base64 or quoted-printable, and writes a manifest named `mail.manifest`. The folder note gets the message id, the date with its offset and the subject under the `mail.*_field` names, and links to each attachment and the manifest. Adopted into the inbox (`--into` the `folders.inbox` folder), a topic without a `code`, the id uses `mail.inbox_code` as `{code}`. Adopting the same message id with the same bytes again changes nothing (`"unchanged": true`); the same message id with other bytes is refused. The manifest is TOML:
+
+  ```toml
+  schema = "bubble-vault.mail-manifest.v1"
+  message_id = "<id@example.test>"
+  date = "2026-11-30T14:05:00+01:00"   # the Date header with its offset
+  subject = "Offer"
+  [[files]]                            # exactly one original, then the attachments
+  name = "offer.eml"                   # path inside the package
+  role = "original"                    # original | attachment
+  size = 2048
+  sha256 = "…"                         # 64 lowercase hex characters
+  ```
+
+  The core reads and validates it (`mail::read_manifest`, `mail::validate`) as a library for other tools.
 - Move note on an event or task moves its package into another dossier or contact wiki (`move_note::plan_owner_move`): the list holds every owner wiki except the current one, under **+ New dossier…**. The note's own edit (Back, Finder, frontmatter links that point at the old wiki, an automatic task `category`, a "Moved from [[old]] to [[new]]" bubble) is one replace at its old path, followed by the renames; a taken name gets `-2`, `-3` …. Bases select by folder, so the move itself puts the note in the new wiki's Bases; no new frontmatter key is added.
 - Move note moves a package note or folder note together with its folder; any other note moves alone. It refuses a target with `..`, a hidden or ignored folder, the folder it is already in, a folder inside itself and a name that is taken. The plugin moves through Obsidian, so its own link-update setting applies; the CLI always updates links.
 
@@ -247,6 +270,7 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `navigation-tile-style` | a CSS rule in an active snippet that styles one navigation tile (`a[data-href…]` under `.vault-dashboard`/`.vault-navigation`), on the page with the tile; rules for notes that no longer exist on the snippet | back up the snippet and remove only those rules |
 | `raw-package` | with `[layers] raw` set: a loose file directly in a raw folder, or a raw package without its folder note | move the file into its own package with a folder note; create the missing folder note |
 | `wiki-raw-link` | with `[layers]` set: a note in a wiki layer that links to a file inside a raw package (embeds are left alone) | link to the package note instead |
+| `mail-manifest` | with `[layers] raw` set: a mail manifest (`mail.manifest` in a raw package) with a wrong shape, or a listed file that is missing or whose size or SHA-256 differs. Checked by `bvault check` only, since it reads every file's bytes | report only |
 
 ## 7. Architecture
 

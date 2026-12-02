@@ -218,6 +218,9 @@ pub struct Request<'a> {
     pub purpose: Purpose,
     pub at: DateTime,
     pub author: &'a str,
+    /// `{code}` for the id when the topic note has none (a mail adopted
+    /// into the inbox uses `mail.inbox_code`).
+    pub code: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,7 +264,8 @@ pub fn plan(
             .notes
             .get(&topic_note)
             .and_then(|text| frontmatter::get(text, "code"))
-            .filter(|c| c.chars().all(id_char))
+            .or_else(|| request.code.map(str::to_string))
+            .filter(|c| !c.is_empty() && c.chars().all(id_char))
             .ok_or_else(|| RawError::NoCode(topic_note.clone()))?
     } else {
         String::new()
@@ -520,6 +524,7 @@ mod tests {
             purpose: Purpose::Task,
             at: at(),
             author: "Me",
+            code: None,
         };
         let planned = plan(&layered(""), &s, &all_ids, &req).unwrap();
         assert_eq!(planned.id, "HOUSE-T08");
@@ -579,6 +584,7 @@ mod tests {
             purpose: Purpose::Adopt,
             at: at(),
             author: "Me",
+            code: None,
         };
         let profile = layered("adopt_bubble = true\n");
         let planned = plan(&profile, &s, &[], &req).unwrap();
@@ -626,6 +632,7 @@ mod tests {
             purpose: Purpose::Adopt,
             at: at(),
             author: "Me",
+            code: None,
         };
         let profile = layered("adopt_bubble = true\n");
         let nl = Profile::from_toml(
@@ -672,6 +679,7 @@ mod tests {
             purpose: Purpose::Adopt,
             at: at(),
             author: "Me",
+            code: None,
         };
         let planned = plan(&layered(""), &s, &[], &req).unwrap();
         assert_eq!(
@@ -699,6 +707,7 @@ mod tests {
             purpose: Purpose::Task,
             at: at(),
             author: "Me",
+            code: None,
         };
         assert_eq!(
             plan(&Profile::default(), &s, &[], &req),

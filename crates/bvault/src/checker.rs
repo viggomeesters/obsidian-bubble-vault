@@ -36,10 +36,10 @@ pub(crate) fn check(flags: &Flags) -> Result<Exit, String> {
         }),
     };
     let snapshot = snapshot(&vault, &profile, today(flags)?)?;
-    let findings: Vec<Finding> = check_all(&profile, &snapshot)
-        .into_iter()
-        .filter(|f| in_scope(&f.path))
-        .collect();
+    let mut all = check_all(&profile, &snapshot);
+    all.extend(crate::mail::check(&vault, &profile, &snapshot));
+    all.sort_by(|a, b| (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule)));
+    let findings: Vec<Finding> = all.into_iter().filter(|f| in_scope(&f.path)).collect();
     if flags.has("json") {
         let checked = snapshot
             .entries

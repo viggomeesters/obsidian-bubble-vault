@@ -15,6 +15,7 @@ pub mod event;
 pub mod find;
 pub mod frontmatter;
 pub mod links;
+pub mod mail;
 pub mod markdown_links;
 pub mod move_note;
 pub mod profile;

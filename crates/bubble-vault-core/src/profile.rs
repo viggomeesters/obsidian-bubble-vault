@@ -28,6 +28,7 @@ pub struct Profile {
     pub capture: Capture,
     pub layout: Layout,
     pub layers: Layers,
+    pub mail: Mail,
     pub ai: Ai,
     pub templates: Templates,
     pub rules: BTreeMap<String, RuleMode>,
@@ -211,10 +212,99 @@ impl Default for Layers {
     }
 }
 
+impl Mail {
+    fn validate(&self) -> Result<(), String> {
+        let visible_name = |name: &str| {
+            !name.is_empty()
+                && !name.contains(['/', '\\'])
+                && !name.starts_with('.')
+                && name.trim() == name
+        };
+        if !visible_name(&self.manifest) || self.manifest.to_ascii_lowercase().ends_with(".md") {
+            return Err(format!(
+                "mail.manifest = {:?}: use one visible file name that is not a note",
+                self.manifest
+            ));
+        }
+        if !self.attachments.is_empty() && !visible_name(&self.attachments) {
+            return Err(format!(
+                "mail.attachments = {:?}: use one visible folder name, without /",
+                self.attachments
+            ));
+        }
+        if self.inbox_code.is_empty()
+            || !self
+                .inbox_code
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        {
+            return Err(format!(
+                "mail.inbox_code = {:?}: use letters, digits, -, _ and .",
+                self.inbox_code
+            ));
+        }
+        let fields = [
+            ("message_id_field", &self.message_id_field),
+            ("date_field", &self.date_field),
+            ("subject_field", &self.subject_field),
+        ];
+        for (key, field) in fields {
+            if !crate::frontmatter::is_plain_key(field) {
+                return Err(format!(
+                    "mail.{key} = {field:?}: use a frontmatter key (letters, digits, - and _)"
+                ));
+            }
+            if ["id", "source", "adopted"].contains(&field.as_str()) {
+                return Err(format!(
+                    "mail.{key} = {field:?}: the package note already uses that field"
+                ));
+            }
+        }
+        if fields[0].1 == fields[1].1 || fields[0].1 == fields[2].1 || fields[1].1 == fields[2].1 {
+            return Err("mail.message_id_field, date_field and subject_field must differ".into());
+        }
+        Ok(())
+    }
+}
+
 impl Layers {
     /// The raw layer folder of `topic`, when the profile has a raw layer.
     pub fn raw_of(&self, topic: &str) -> Option<String> {
         (!self.raw.is_empty()).then(|| crate::rules::join(topic, &self.raw))
+    }
+}
+
+/// Mail exports (`.eml`) adopted with `bvault raw adopt`: where the parts
+/// go and which frontmatter fields the package note gets.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Mail {
+    /// File name of the manifest in a mail package.
+    pub manifest: String,
+    /// Folder inside the package for the attachments; empty: next to the
+    /// original.
+    pub attachments: String,
+    /// `{code}` of the id for a mail adopted into the inbox when the inbox
+    /// note has no `code`.
+    pub inbox_code: String,
+    /// Frontmatter field of the package note for the Message-ID.
+    pub message_id_field: String,
+    /// Frontmatter field for the sent date with its offset.
+    pub date_field: String,
+    /// Frontmatter field for the subject.
+    pub subject_field: String,
+}
+
+impl Default for Mail {
+    fn default() -> Self {
+        Self {
+            manifest: "manifest.toml".into(),
+            attachments: String::new(),
+            inbox_code: "INBOX".into(),
+            message_id_field: "message_id".into(),
+            date_field: "mail_date".into(),
+            subject_field: "subject".into(),
+        }
     }
 }
 
@@ -496,6 +586,7 @@ impl Profile {
             .map_err(|e| format!("tasks.id_pattern: {e}"))?;
         crate::raw::IdPattern::parse(&self.layers.raw_id_pattern)
             .map_err(|e| format!("layers.raw_id_pattern: {e}"))?;
+        self.mail.validate()?;
         for field in &self.templates.project_meta {
             if !crate::frontmatter::is_plain_key(field) {
                 return Err(format!(
@@ -600,6 +691,7 @@ impl Default for Profile {
             capture: Capture::default(),
             layout: Layout::default(),
             layers: Layers::default(),
+            mail: Mail::default(),
             ai: Ai::default(),
             templates: Templates::default(),
             rules: BTreeMap::new(),
@@ -788,5 +880,31 @@ mod tests {
     fn task_labels_come_from_the_profile() {
         assert_eq!(Profile::default().task_label("done"), Some("🟢 done"));
         assert_eq!(Profile::default().task_label("nope"), None);
+    }
+
+    #[test]
+    fn mail_settings_are_checked() {
+        let p = Profile::from_toml(
+            "[mail]\nmanifest = \"mail.toml\"\nattachments = \"files\"\nsubject_field = \"onderwerp\"\n",
+        )
+        .unwrap();
+        assert_eq!(p.mail.manifest, "mail.toml");
+        assert_eq!(p.mail.attachments, "files");
+        assert_eq!(p.mail.subject_field, "onderwerp");
+        assert_eq!(p.mail.inbox_code, "INBOX");
+        for bad in [
+            "[mail]\nmanifest = \"\"",
+            "[mail]\nmanifest = \"a/b.toml\"",
+            "[mail]\nmanifest = \"mail.md\"",
+            "[mail]\nattachments = \".files\"",
+            "[mail]\ninbox_code = \"\"",
+            "[mail]\ninbox_code = \"IN BOX\"",
+            "[mail]\nsubject_field = \"two words\"",
+            "[mail]\ndate_field = \"id\"",
+            "[mail]\ndate_field = \"subject\"",
+            "[mail]\nunknown = 1",
+        ] {
+            assert!(Profile::from_toml(bad).is_err(), "{bad}");
+        }
     }
 }
