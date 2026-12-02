@@ -626,17 +626,23 @@ fn list_item(text: &str) -> Option<&str> {
 }
 
 /// The frontmatter field a bar part such as `**Status** active` shows,
-/// when its label is the label (or the name) of a `templates.project_meta`
-/// field.
+/// when its label is the label of a `templates.project_meta` field (the
+/// profile's or locale's label, a built-in label of another locale, the
+/// label from its name, or the name).
 fn meta_field<'a>(profile: &'a Profile, part: &str) -> Option<&'a str> {
     let label = part.strip_prefix("**")?.split_once("**")?.0.trim();
-    profile
-        .templates
-        .project_meta
+    let fields = &profile.templates.project_meta;
+    // The label the bar renders wins; then an older label of the field: a
+    // built-in one of any locale, the one from its name, or the name.
+    fields
         .iter()
-        .find(|f| {
-            crate::template::meta_label(f).eq_ignore_ascii_case(label)
-                || f.eq_ignore_ascii_case(label)
+        .find(|f| crate::template::project_meta_label(profile, f).eq_ignore_ascii_case(label))
+        .or_else(|| {
+            fields.iter().find(|f| {
+                crate::template::known_labels(f).any(|l| l.eq_ignore_ascii_case(label))
+                    || crate::template::meta_label(f).eq_ignore_ascii_case(label)
+                    || f.eq_ignore_ascii_case(label)
+            })
         })
         .map(String::as_str)
 }
@@ -1006,6 +1012,120 @@ mod tests {
         assert!(
             meta_findings("# A\n\n> [!info|project-meta] Project\n> **Client** Acme\n").is_empty()
         );
+    }
+
+    fn meta_findings_with(p: &Profile, text: &str) -> Vec<Finding> {
+        check(p, &snap("dossiers/a/a.md", text, None))
+            .into_iter()
+            .filter(|f| f.rule == PROJECT_META)
+            .collect()
+    }
+
+    #[test]
+    fn project_meta_uses_the_labels_of_the_locale() {
+        let p = Profile::from_toml(
+            "locale = \"nl\"\n[templates]\nproject_meta = [\"status\", \"client\", \"project-code\", \"owner\", \"end\", \"phase\"]",
+        )
+        .unwrap();
+        let fm = "---\nstatus: active\nclient: Acme\nproject-code: AC-1\nowner: Sam\nend: 2027-01\nphase: two\n---\n";
+        let want = format!(
+            "{fm}# A\n\n> [!info|project-meta] Project\n> **Status** active · **Klant** Acme · **Projectcode** AC-1 · **Eigenaar** Sam · **Einde** 2027-01 · **Phase** two\n"
+        );
+        assert!(meta_findings_with(&p, &want).is_empty());
+        // English labels of the same fields: rendered in the locale.
+        let text = format!(
+            "{fm}# A\n\n> [!info|project-meta] Project\n> **Status** active · **Client** Acme · **Project code** AC-1 · **Owner** Sam · **End** 2027-01 · **Phase** two\n"
+        );
+        let f = meta_findings_with(&p, &text);
+        assert_eq!(f.len(), 1);
+        assert_eq!(fixed(&f[0]), want);
+        // English keeps the labels from the field names.
+        let en = Profile::from_toml(
+            "[templates]\nproject_meta = [\"status\", \"client\", \"project-code\"]",
+        )
+        .unwrap();
+        assert_eq!(
+            crate::template::project_meta_line(&en, fm).unwrap(),
+            "**Status** active · **Client** Acme · **Project code** AC-1"
+        );
+    }
+
+    #[test]
+    fn project_meta_uses_the_labels_and_values_of_the_profile() {
+        let p = Profile::from_toml(
+            "locale = \"nl\"\n[templates.project_meta_labels]\nstart = \"Gestart\"\n[templates.project_meta_values]\nactive = \"actief\"",
+        )
+        .unwrap();
+        let fm = "---\nstatus: active\nstart: 2026-12\n---\n";
+        // The mapped label and value are accepted.
+        let ok = format!(
+            "{fm}# A\n\n> [!info|project-meta] Project\n> **Status** actief · **Gestart** 2026-12\n"
+        );
+        assert!(meta_findings_with(&p, &ok).is_empty());
+        let ok = String::from(
+            "---\nstatus: active\n---\n# A\n\n> [!info|project-meta] Project\n> **Status** actief\n",
+        );
+        assert!(meta_findings_with(&p, &ok).is_empty());
+        // The raw value, or the label from the name: rendered, not kept.
+        for bar in [
+            "**Status** active · **Gestart** 2026-12",
+            "**Status** actief · **Start** 2026-12",
+        ] {
+            let text = format!("{fm}# A\n\n> [!info|project-meta] Project\n> {bar}\n");
+            let f = meta_findings_with(&p, &text);
+            assert_eq!(f.len(), 1, "{bar}");
+            assert_eq!(fixed(&f[0]), ok_bar(fm), "{bar}");
+        }
+        // The frontmatter stays the source.
+        let f = meta_findings_with(
+            &p,
+            &format!("{fm}# A\n\n> [!info|project-meta] Project\n> **Status** klaar\n"),
+        );
+        assert!(fixed(&f[0]).starts_with(fm));
+    }
+
+    fn ok_bar(fm: &str) -> String {
+        format!(
+            "{fm}# A\n\n> [!info|project-meta] Project\n> **Status** actief · **Gestart** 2026-12\n"
+        )
+    }
+
+    #[test]
+    fn project_meta_fixes_a_built_in_label_after_a_profile_label() {
+        let p = Profile::from_toml(
+            "locale = \"nl\"\n[templates]\nproject_meta = [\"status\", \"client\"]\n[templates.project_meta_labels]\nclient = \"Opdrachtgever\"",
+        )
+        .unwrap();
+        let fm = "---\nstatus: active\nclient: Acme\n---\n";
+        let want = format!(
+            "{fm}# A\n\n> [!info|project-meta] Project\n> **Status** active · **Opdrachtgever** Acme\n"
+        );
+        assert!(meta_findings_with(&p, &want).is_empty());
+        // The nl and en built-in labels still map to the field, so they get a fix.
+        for old in ["Klant", "Client"] {
+            let text = format!(
+                "{fm}# A\n\n> [!info|project-meta] Project\n> **Status** active · **{old}** Acme\n"
+            );
+            let f = meta_findings_with(&p, &text);
+            assert_eq!(f.len(), 1, "{old}");
+            assert_eq!(fixed(&f[0]), want, "{old}");
+        }
+    }
+
+    #[test]
+    fn project_meta_labels_and_values_are_checked_on_load() {
+        for bad in [
+            "[templates.project_meta_labels]\n\"a b\" = \"X\"",
+            "[templates.project_meta_labels]\nstatus = \"\"",
+            "[templates.project_meta_labels]\nstatus = \"A · B\"",
+            "[templates.project_meta_values]\nactive = \"**x**\"",
+            "[templates.project_meta_labels]\nstatus = \"Foo*\"",
+            "[templates.project_meta_values]\n\" active\" = \"actief\"",
+            // Two fields with one label.
+            "locale = \"nl\"\n[templates]\nproject_meta = [\"status\", \"client\", \"owner\"]\n[templates.project_meta_labels]\nowner = \"Klant\"",
+        ] {
+            assert!(Profile::from_toml(bad).is_err(), "{bad}");
+        }
     }
 
     fn locations_fix(text: &str) -> String {
