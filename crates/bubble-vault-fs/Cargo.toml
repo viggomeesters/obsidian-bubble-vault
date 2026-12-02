@@ -1,0 +1,12 @@
+[package]
+name = "bubble-vault-fs"
+description = "File-system adapter for the Bubble Vault core: read a vault snapshot and apply write sets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+bubble-vault-core = { path = "../bubble-vault-core" }

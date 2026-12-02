@@ -12,6 +12,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bubble-vault-fs"
+version = "1.1.0"
+dependencies = [
+ "bubble-vault-core",
+]
+
+[[package]]
 name = "bubble-vault-wasm"
 version = "1.1.0"
 dependencies = [
@@ -31,6 +38,7 @@ name = "bvault"
 version = "1.1.0"
 dependencies = [
  "bubble-vault-core",
+ "bubble-vault-fs",
  "serde_json",
 ]
 

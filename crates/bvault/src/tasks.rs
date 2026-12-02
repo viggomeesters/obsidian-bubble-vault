@@ -11,7 +11,9 @@ use bubble_vault_core::rules::EntryKind;
 use bubble_vault_core::task::{self, DateField, FromNote};
 
 use crate::checker::{apply, describe, snapshot, today, with_link_updates};
-use crate::{CreateError, Flags, apply_create, apply_replace, handoff, inside, load, now};
+use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
+
+use crate::{Flags, handoff, load, now};
 
 fn at(flags: &Flags) -> Result<DateTime, String> {
     match flags.get("at") {
@@ -182,7 +184,7 @@ pub(crate) fn from_note(flags: &Flags) -> Result<(), String> {
         Err(CreateError::Taken) => {
             return Err(format!("{path} appeared while planning; try again"));
         }
-        Err(CreateError::Other(message)) => return Err(message),
+        Err(CreateError::Other(message)) => return Err(message.into()),
     }
     apply_replace(&source_file, replace)
         .map_err(|e| format!("created {path}, but could not add the bubble to {rel}: {e}"))?;

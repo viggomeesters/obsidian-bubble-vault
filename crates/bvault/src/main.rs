@@ -2,7 +2,7 @@
 //! call it to act on a vault while Obsidian is closed or in the background.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use bubble_vault_core::activity::{Bubble, Speaker, add_bubble};
@@ -12,6 +12,7 @@ use bubble_vault_core::event::package_note_path;
 use bubble_vault_core::profile::PROFILE_PATH;
 use bubble_vault_core::uri;
 use bubble_vault_core::{Change, Profile};
+use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 
 mod checker;
 mod tasks;
@@ -274,134 +275,10 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
                 return Ok(());
             }
             Err(CreateError::Taken) => continue,
-            Err(CreateError::Other(message)) => return Err(message),
+            Err(CreateError::Other(message)) => return Err(message.into()),
         }
     }
     Err("the package name kept being taken while planning; nothing written".into())
-}
-
-pub(crate) enum CreateError {
-    /// The package folder appeared between planning and creating.
-    Taken,
-    Other(String),
-}
-
-impl From<String> for CreateError {
-    fn from(message: String) -> Self {
-        Self::Other(message)
-    }
-}
-
-/// Create `<package>/<name>.md` atomically in a package folder that must not
-/// exist yet. Missing parent folders (the inbox) are created inside the vault.
-pub(crate) fn apply_create(root: &Path, rel: &str, content: &str) -> Result<(), CreateError> {
-    let (package_rel, _) = rel
-        .rsplit_once('/')
-        .ok_or_else(|| format!("internal: {rel} has no package folder"))?;
-    let parent_rel = package_rel.rsplit_once('/').map_or("", |(p, _)| p);
-    check_relative(rel)?;
-    let parent = root.join(parent_rel);
-    // Check the nearest existing ancestor before creating anything, so a
-    // symbolic link never makes us create folders outside the vault.
-    let mut existing = parent.as_path();
-    while fs::symlink_metadata(existing).is_err() {
-        existing = existing.parent().unwrap_or(root);
-    }
-    let real_existing = existing
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", existing.display()))?;
-    if !real_existing.starts_with(root) {
-        return Err(format!("path must stay inside the vault: {rel}").into());
-    }
-    fs::create_dir_all(&parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    let real_parent = parent
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", parent.display()))?;
-    if !real_parent.starts_with(root) {
-        return Err(format!("path must stay inside the vault: {rel}").into());
-    }
-    let package = real_parent.join(package_rel.rsplit('/').next().unwrap_or(package_rel));
-    fs::create_dir(&package).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::AlreadyExists {
-            CreateError::Taken
-        } else {
-            CreateError::Other(format!("{}: {e}", package.display()))
-        }
-    })?;
-    let file = package.join(rel.rsplit('/').next().unwrap_or(rel));
-    let name = file
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let tmp = package.join(format!(".{name}.bvault-tmp"));
-    let result = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, &file));
-    result.map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        let _ = fs::remove_dir(&package);
-        CreateError::Other(format!("{}: {e}", file.display()))
-    })
-}
-
-/// Refuse absolute paths and `..` in a vault-relative path.
-pub(crate) fn check_relative(rel: &str) -> Result<(), String> {
-    let path = Path::new(rel);
-    if path.is_absolute()
-        || path
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return Err(format!("path must stay inside the vault: {rel}"));
-    }
-    Ok(())
-}
-
-/// Resolve a vault-relative path and refuse anything that leaves the vault,
-/// including through symbolic links. A symlinked note itself is refused too,
-/// because an atomic rename would replace the link with a plain file.
-pub(crate) fn inside(vault: &Path, rel: &str) -> Result<PathBuf, String> {
-    let rel_path = Path::new(rel);
-    let escape = || format!("path must stay inside the vault: {rel}");
-    check_relative(rel)?;
-    let root = vault.canonicalize().map_err(|e| e.to_string())?;
-    let joined = root.join(rel_path);
-    if fs::symlink_metadata(&joined).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(format!("refusing to write through a symbolic link: {rel}"));
-    }
-    let parent = joined.parent().ok_or_else(escape)?;
-    let real_parent = parent
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", parent.display()))?;
-    if !real_parent.starts_with(&root) {
-        return Err(escape());
-    }
-    Ok(joined)
-}
-
-/// Write `after` atomically, but only when the file still holds `before`.
-pub(crate) fn apply_replace(path: &Path, change: &Change) -> Result<(), String> {
-    let Change::Replace { before, after, .. } = change else {
-        return Err("internal: expected a Replace change".into());
-    };
-    let current = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    if &current == after {
-        return Ok(()); // already applied
-    }
-    if &current != before {
-        return Err(format!(
-            "{} changed while planning; nothing written",
-            path.display()
-        ));
-    }
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let tmp = path.with_file_name(format!(".{name}.bvault-tmp"));
-    fs::write(&tmp, after).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        e.to_string()
-    })
 }
 
 /// Route B: hand an action to the plugin through an `obsidian://` link,

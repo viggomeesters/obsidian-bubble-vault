@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `crates/bubble-vault-fs`: the snapshot reader and the write-set applier as a public library (`snapshot`, `validate`, `apply`), so other Rust tools can use the engine without the CLI. `bvault` uses it itself.
+
 ### Changed
 
 - Input dialogs: Enter saves and Shift+Enter starts a new line (Cmd/Ctrl+Enter still saves; Enter during IME composition does not). Enter confirms "Fix all".
