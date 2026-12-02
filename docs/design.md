@@ -160,6 +160,7 @@ Every action has one id. The same id is used as the Obsidian command, the sideba
 | Stage task | `task stage <file>` (CLI only) | no (`--project`) | new raw package with a task folder note; the file moved in or copied |
 | Adopt source | `raw adopt <file>` (CLI only) | no (`--into`) | new raw package with `id`, `source`, `adopted`; a bubble on the topic note with `layers.adopt_bubble` |
 | Resolve id | `resolve <id>` (CLI only) | no | none |
+| Find | `find <question>` (CLI only) | no (`--scope`) | none; ranked notes with path, heading and quote, or `no_evidence` |
 | AI prompt | `note.ai-prompt` (CLI: `prompt <note>`) | yes (a wiki or an event) | none; the prompt goes to the clipboard |
 | Check | `check.note`, `check.folder`, `check.vault` | scope | none |
 | Fix | `fix <finding>` / `fix --all` | scope | as planned by the rule |

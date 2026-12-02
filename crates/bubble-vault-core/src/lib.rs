@@ -11,6 +11,7 @@ pub mod capture;
 pub mod clean;
 pub mod date;
 pub mod event;
+pub mod find;
 pub mod frontmatter;
 pub mod links;
 pub mod markdown_links;
