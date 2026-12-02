@@ -112,6 +112,9 @@ fn parse_offset(text: &str) -> Option<i32> {
         b'-' => (-1, &text[1..]),
         _ => return None,
     };
+    if !digits.is_ascii() {
+        return None;
+    }
     let (h, m) = match digits.len() {
         2 => (digits, "00"),
         4 => (&digits[..2], &digits[2..]),
@@ -506,6 +509,10 @@ mod tests {
             "2026-12-02 14:05",
             "2026-12-02T24:00",
             "2026-12-02T14:05+1",
+            "2026-12-02T14:05+1é1",
+            "2026-12-02T14:05+é",
+            "2026-12-02T14:05+01:é",
+            "2026-12-0é",
             "2026-12-02T14:05:3",
             "2026-12-02T14:05 CET",
             "soon",
@@ -605,6 +612,21 @@ mod tests {
         assert!(named.0.contains("POSIX"), "{named}");
         assert!(Zone::parse("CET-1CEST,J60,M10.5.0").is_err());
         assert!(Zone::parse("nonsense!").is_err());
+        // Non-ASCII input is refused, never sliced inside a character.
+        for bad in [
+            "+1é1",
+            "+é",
+            "+01:é",
+            "é",
+            "CET-1é",
+            "CET-1CEST,M3.5.é",
+            "<é>-1",
+            "UTC+1é",
+            "CET-1CEST,M3.5.0/é,M10.5.0",
+            "CET-1CEST,M3.5.0,M10.5.0/3é",
+        ] {
+            assert!(Zone::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
