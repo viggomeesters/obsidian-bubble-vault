@@ -276,8 +276,11 @@ impl WikiTemplate {
 const TOPIC: &str =
     "status: active\nlayer: wiki\ncreated: {date}\ntitle: {title}\nobsidianUIMode: preview";
 
-/// The blocks of a dossier or project wiki.
+/// The blocks of a dossier wiki.
 const TOPIC_BLOCKS: &[&str] = &["events", "tasks", "locations", "toc"];
+
+/// The blocks of a project wiki: as a dossier, with the project-meta bar first.
+const PROJECT_BLOCKS: &[&str] = &["project-meta", "events", "tasks", "locations", "toc"];
 
 /// The blocks of a contact wiki: as a dossier, without locations.
 const CONTACT_BLOCKS: &[&str] = &["events", "tasks", "toc"];
@@ -319,7 +322,7 @@ impl Default for Templates {
                     task_category: "dossier-task".into(),
                     ..WikiTemplate::new("dossier", "collection", "", TOPIC, TOPIC_BLOCKS)
                 },
-                WikiTemplate::new("project", "project", "", TOPIC, TOPIC_BLOCKS),
+                WikiTemplate::new("project", "project", "", TOPIC, PROJECT_BLOCKS),
                 WikiTemplate::new(
                     "person",
                     "entity",

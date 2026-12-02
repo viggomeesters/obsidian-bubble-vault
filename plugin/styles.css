@@ -67,6 +67,37 @@
   font-size: var(--font-ui-smaller);
 }
 
+/* ---- Project meta: one compact bar ----------------------------------- */
+
+.callout[data-callout-metadata="project-meta"] {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-3);
+}
+
+.callout[data-callout-metadata="project-meta"] .callout-title {
+  padding: 0;
+  white-space: nowrap;
+}
+
+.callout[data-callout-metadata="project-meta"] .callout-content {
+  padding: 0;
+}
+
+.callout[data-callout-metadata="project-meta"] .callout-content p,
+.callout[data-callout-metadata="project-meta"] .callout-content ul,
+.callout[data-callout-metadata="project-meta"] .callout-content li {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.callout[data-callout-metadata="project-meta"] .list-bullet {
+  display: none;
+}
+
 /* ---- Sidebar ---------------------------------------------------------- */
 
 .bv-sidebar {

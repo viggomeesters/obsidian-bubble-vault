@@ -119,7 +119,7 @@ layer: wiki
 created: {date}
 title: {title}
 obsidianUIMode: preview"""
-blocks = ["events", "tasks", "locations", "toc"]
+blocks = ["project-meta", "events", "tasks", "locations", "toc"]
 
 [[templates.wiki]]
 category = "person"

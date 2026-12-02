@@ -299,6 +299,38 @@ mod tests {
     }
 
     #[test]
+    fn a_new_project_gets_its_meta_bar_and_passes_every_check() {
+        let mut p = Profile::default();
+        let project = p
+            .templates
+            .wiki
+            .iter_mut()
+            .find(|t| t.category == "project");
+        project.unwrap().folder = "projects".into();
+        let made = files(
+            plan(
+                &p,
+                "projects/projects.md",
+                "App",
+                at(),
+                "c-1",
+                Some("/v"),
+                |_| false,
+            )
+            .unwrap(),
+        );
+        let (path, content) = &made[0];
+        assert_eq!(path, "projects/app/app.md");
+        assert!(
+            content.contains("> - [[app-taken.base#All tasks|Tasks →]]\n\n> [!info|project-meta] Project\n> **Status** active\n\n> [!info|event-summary]"),
+            "{content}"
+        );
+        let all: Vec<(&str, &str)> = made.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+        let found = crate::rules::findings_for(&p, &all, Some("/v"));
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
+    #[test]
     fn a_new_wiki_gets_one_tile_on_its_navigation_page() {
         use crate::rules::navigation::add_tile;
         let p = Profile::from_toml("[layout]\nnavigation = [\"contacts/people\"]").unwrap();

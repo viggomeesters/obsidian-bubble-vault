@@ -217,6 +217,8 @@ struct Words {
     action_date: &'static str,
     yes: &'static str,
     no: &'static str,
+    project: &'static str,
+    active: &'static str,
 }
 
 fn words(locale: Locale) -> Words {
@@ -237,6 +239,8 @@ fn words(locale: Locale) -> Words {
             action_date: "Action date",
             yes: "🟢 Yes",
             no: "🔴 No",
+            project: "Project",
+            active: "active",
         },
         Locale::Nl => Words {
             event_notes: "Eventnotes",
@@ -254,6 +258,8 @@ fn words(locale: Locale) -> Words {
             action_date: "Actiedatum",
             yes: "🟢 Ja",
             no: "🔴 Nee",
+            project: "Project",
+            active: "actief",
         },
     }
 }
@@ -286,6 +292,11 @@ pub fn block_text(profile: &Profile, kind: &str, folder: &str) -> Option<String>
         ),
         "locations" => "> [!navigation|locations]".to_string(),
         "toc" => "```wiki-toc\n```".to_string(),
+        // One line of fields, separated by ` · ` (see `project-meta-format`).
+        "project-meta" => format!(
+            "> [!info|project-meta] {}\n> **{}** {}",
+            w.project, w.status, w.active
+        ),
         _ => return None,
     })
 }
@@ -320,6 +331,14 @@ pub fn block_span(lines: &[&str], kind: &str, folder: &str) -> Option<(usize, us
                 l.trim_start()
                     .to_ascii_lowercase()
                     .starts_with("> [!navigation|locations]")
+            })
+            .map(callout),
+        "project-meta" => lines
+            .iter()
+            .position(|l| {
+                l.trim_start()
+                    .to_ascii_lowercase()
+                    .starts_with("> [!info|project-meta]")
             })
             .map(callout),
         "toc" => {
