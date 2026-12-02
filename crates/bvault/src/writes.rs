@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use bubble_vault_core::date::Date;
-use bubble_vault_core::rules::{Finding, check_all};
+use bubble_vault_core::links::plan_scope_updates;
+use bubble_vault_core::rules::{Finding, Snapshot, check_all};
 use bubble_vault_core::writeset::{WRITE_SET_SCHEMA, apply_to_snapshot};
 use bubble_vault_core::{Change, Profile, WriteSet};
 use serde_json::{Value, json};
@@ -133,7 +134,28 @@ pub(crate) fn apply(flags: &Flags) -> Result<Exit, String> {
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let plan = parse_write_set(&read_stdin()?)?;
-    apply_plan(flags, &root, &profile, &plan)
+    apply_plan(flags, &root, &profile, &plan, &[])
+}
+
+/// Add the link updates the renames in `plan` need in `.base` and `.canvas`
+/// files and, with `--include-ignored`, in ignored folders. Returns the
+/// files in ignored folders whose links were left as they are.
+pub(crate) fn add_scope_links(
+    flags: &Flags,
+    root: &Path,
+    profile: &Profile,
+    snap: &Snapshot,
+    plan: &mut WriteSet,
+) -> Result<Vec<String>, String> {
+    let scope = bubble_vault_fs::link_scope(root, profile, snap, flags.has("include-ignored"));
+    let extra = plan_scope_updates(snap, plan, &scope)?;
+    plan.changes.extend(extra.changes);
+    Ok(extra.skipped)
+}
+
+/// The note for links left in ignored folders.
+pub(crate) fn skipped_note(path: &str) -> String {
+    format!("links left in {path} (ignored folder; --include-ignored updates them)")
 }
 
 /// Check `plan` like `write-check`, then apply it as one transaction unless
@@ -144,6 +166,7 @@ pub(crate) fn apply_plan(
     root: &Path,
     profile: &Profile,
     plan: &WriteSet,
+    skipped: &[String],
 ) -> Result<Exit, String> {
     let new = new_findings(root, profile, plan, today(flags)?)?;
     let dry = flags.has("dry-run");
@@ -159,10 +182,14 @@ pub(crate) fn apply_plan(
             "dry_run": dry,
             "changes": plan.changes.iter().map(change_summary).collect::<Vec<_>>(),
             "findings": new.iter().map(|f| finding_json(profile, f)).collect::<Vec<_>>(),
+            "skipped_links": skipped,
         });
         println!("{out}");
     } else {
         print_findings(&new);
+        for path in skipped {
+            println!("{}", skipped_note(path));
+        }
         if refused {
             println!(
                 "{} new finding(s); nothing written (use --allow-findings to apply anyway)",

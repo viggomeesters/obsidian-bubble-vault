@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use bubble_vault_core::adopt::{fingerprint, inverse, plan};
+use bubble_vault_core::links::plan_scope_updates;
 use bubble_vault_core::writeset::WRITE_SET_SCHEMA;
 use bubble_vault_core::{Change, WriteSet};
 use serde_json::{Value, json};
@@ -26,7 +27,9 @@ pub(crate) fn plan_cmd(flags: &Flags) -> Result<Exit, String> {
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
-    let adopt = plan(&profile, &snap)?;
+    let include_ignored = flags.has("include-ignored");
+    let mut adopt = plan(&profile, &snap)?;
+    let skipped = add_scope_links(&root, &profile, &snap, &mut adopt.changes, include_ignored)?;
     let links: Vec<&str> = adopt
         .changes
         .changes
@@ -46,6 +49,8 @@ pub(crate) fn plan_cmd(flags: &Flags) -> Result<Exit, String> {
             "target": c.target,
             "reason": c.reason,
         })).collect::<Vec<_>>(),
+        "include_ignored": include_ignored,
+        "skipped_links": skipped,
         "write_set": write_set_json(&adopt.changes),
     });
     println!("{out}");
@@ -83,7 +88,10 @@ pub(crate) fn apply_cmd(flags: &Flags, file: &str) -> Result<Exit, String> {
             "the vault changed since the plan; nothing written (run adopt plan again)".into(),
         );
     }
-    let adopt = plan(&profile, &snap)?;
+    // The plan's own choice, so apply rebuilds the same write set.
+    let include_ignored = doc.get("include_ignored").and_then(Value::as_bool) == Some(true);
+    let mut adopt = plan(&profile, &snap)?;
+    let skipped = add_scope_links(&root, &profile, &snap, &mut adopt.changes, include_ignored)?;
     if adopt.changes != saved {
         return Err(
             "the plan no longer matches the profile; nothing written (run adopt plan again)".into(),
@@ -98,7 +106,22 @@ pub(crate) fn apply_cmd(flags: &Flags, file: &str) -> Result<Exit, String> {
         path: RECOVERY_PATH.to_string(),
         content: format!("{:#}\n", write_set_json(&undo)),
     });
-    apply_plan(flags, &root, &profile, &changes)
+    apply_plan(flags, &root, &profile, &changes, &skipped)
+}
+
+/// The adopt plan's link updates in `.base`, `.canvas` and (when asked)
+/// ignored files; returns the ignored files left as they are.
+fn add_scope_links(
+    root: &Path,
+    profile: &bubble_vault_core::Profile,
+    snap: &bubble_vault_core::rules::Snapshot,
+    changes: &mut WriteSet,
+    include_ignored: bool,
+) -> Result<Vec<String>, String> {
+    let scope = bubble_vault_fs::link_scope(root, profile, snap, include_ignored);
+    let extra = plan_scope_updates(snap, changes, &scope)?;
+    changes.changes.extend(extra.changes);
+    Ok(extra.skipped)
 }
 
 /// `bvault adopt recover`: undo the last `adopt apply` with its recovery

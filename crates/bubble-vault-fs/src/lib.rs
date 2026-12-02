@@ -30,6 +30,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use bubble_vault_core::date::Date;
+use bubble_vault_core::links::LinkScope;
 use bubble_vault_core::rules::empty_folder::SYSTEM_FILES;
 use bubble_vault_core::rules::{Entry, EntryKind, Snapshot, is_skipped};
 use bubble_vault_core::{Change, Profile, WriteSet};
@@ -108,6 +109,50 @@ pub fn snapshot_with(
             .and_then(|p| p.to_str().map(str::to_string)),
         snippets: snippets(vault),
     })
+}
+
+/// The files besides the snapshot's notes whose links a move may update
+/// (see [`bubble_vault_core::links::plan_scope_updates`]): every `.base`
+/// and `.canvas` file, and the notes in ignored folders. Hidden folders
+/// such as `.obsidian` are never read, nor are symbolic links. Files that
+/// cannot be read are left out.
+pub fn link_scope(
+    vault: &Path,
+    profile: &Profile,
+    snapshot: &Snapshot,
+    include_ignored: bool,
+) -> LinkScope {
+    let mut scope = LinkScope {
+        include_ignored,
+        ..LinkScope::default()
+    };
+    for entry in &snapshot.entries {
+        let path = &entry.path;
+        let other = path.ends_with(".base") || path.ends_with(".canvas");
+        if entry.kind != EntryKind::File
+            || is_skipped(path, &[])
+            || !(other || path.ends_with(".md"))
+        {
+            continue;
+        }
+        let ignored = is_skipped(path, &profile.folders.ignore);
+        if !ignored && !other {
+            continue;
+        }
+        let file = vault.join(path);
+        if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
+            continue;
+        }
+        if let Ok(text) = fs::read_to_string(&file) {
+            let map = if ignored {
+                &mut scope.ignored
+            } else {
+                &mut scope.others
+            };
+            map.insert(path.clone(), text);
+        }
+    }
+    scope
 }
 
 /// The CSS snippets enabled in `.obsidian/appearance.json`, by vault path.

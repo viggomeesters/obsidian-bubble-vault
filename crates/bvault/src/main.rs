@@ -52,10 +52,10 @@ USAGE:
   bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD> | --clear) [--dry-run]
   bvault task today --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--dry-run]
   bvault task from-note --vault <dir> [--note <path> --lines <first>-<last>] [--title <title>] [--dry-run]
-  bvault move --vault <dir> --to <folder> [--note <path>] [--dry-run]
-  bvault move <folder> <target> --vault <dir> [--dry-run] [--allow-findings] [--json]
-  bvault package <note> --vault <dir> [--dry-run] [--allow-findings] [--json]
-  bvault adopt plan --vault <dir>
+  bvault move --vault <dir> --to <folder> [--note <path>] [--include-ignored] [--dry-run]
+  bvault move <folder> <target> --vault <dir> [--include-ignored] [--dry-run] [--allow-findings] [--json]
+  bvault package <note> --vault <dir> [--include-ignored] [--dry-run] [--allow-findings] [--json]
+  bvault adopt plan --vault <dir> [--include-ignored]
   bvault adopt apply <plan.json> --vault <dir> [--dry-run] [--allow-findings] [--json]
   bvault adopt recover --vault <dir> [--dry-run] [--json]
   bvault task stage <file> --vault <dir> --project <folder> [--source <uri>]
@@ -79,8 +79,10 @@ the same for the note open in Obsidian (from-note uses its selection).
 move takes a package or folder note's whole folder and updates links.
 move <folder> <target> moves a whole folder into <target> when that is a
 folder, else renames it to <target>; its folder note is renamed along.
-package turns a loose note into <slug>/<slug>.md. Both update every link in the notes
-and write like apply: one transaction, refused on new findings.
+package turns a loose note into <slug>/<slug>.md. Both update every link in the notes,
+.base and .canvas files (paths and inFolder filters too) and write like apply:
+one transaction, refused on new findings. Links in ignored folders are only
+listed, unless --include-ignored is given; .obsidian is never touched.
 adopt plan prints, as JSON, how the vault's folders would be renamed to the
 profile's folders (00-inbox -> inbox), the links that change and the
 folders left alone (conflicts); it writes nothing. adopt apply applies a
@@ -249,8 +251,9 @@ fn run(args: &[String]) -> Result<Exit, String> {
 pub(crate) struct Flags(Vec<(String, Option<String>)>);
 
 impl Flags {
-    const SWITCHES: [&'static str; 8] = [
+    const SWITCHES: [&'static str; 9] = [
         "allow-findings",
+        "include-ignored",
         "dry-run",
         "print",
         "stdin",

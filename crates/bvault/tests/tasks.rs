@@ -271,6 +271,80 @@ fn move_folder_renames_it_and_updates_links() {
 }
 
 #[test]
+fn move_folder_updates_bases_canvases_and_asks_for_ignored_folders() {
+    let files = [
+        ("dossiers/house/house.md", "# House\n"),
+        (
+            "dossiers/house/tasks.base",
+            "filters:\n  and:\n    - file.inFolder(\"dossiers/house\")\n",
+        ),
+        (
+            "boards/house.canvas",
+            r#"{"nodes":[{"id":"1","type":"file","file":"dossiers/house/house.md"}]}"#,
+        ),
+        ("archive/old.md", "[[dossiers/house/house]]\n"),
+        (
+            ".obsidian/workspace.json",
+            r#"{"file":"dossiers/house/house.md"}"#,
+        ),
+        ("inbox/inbox.md", "# Inbox\n"),
+    ];
+    let v = vault("move-scope", &files);
+    let dry = ok(&bvault(
+        &v,
+        &[
+            "move",
+            "dossiers/house",
+            "dossiers/home",
+            "--dry-run",
+            "--json",
+            "--allow-findings",
+        ],
+    ));
+    let json: serde_json::Value = serde_json::from_str(&dry).unwrap();
+    assert_eq!(json["skipped_links"], serde_json::json!(["archive/old.md"]));
+    let out = ok(&bvault(
+        &v,
+        &[
+            "move",
+            "dossiers/house",
+            "dossiers/home",
+            "--allow-findings",
+        ],
+    ));
+    assert!(out.contains("links left in archive/old.md"), "{out}");
+    assert_eq!(
+        read(&v, "dossiers/home/tasks.base"),
+        "filters:\n  and:\n    - file.inFolder(\"dossiers/home\")\n"
+    );
+    assert_eq!(
+        read(&v, "boards/house.canvas"),
+        r#"{"nodes":[{"id":"1","type":"file","file":"dossiers/home/home.md"}]}"#
+    );
+    assert_eq!(read(&v, "archive/old.md"), "[[dossiers/house/house]]\n");
+    // Obsidian's own settings are never touched.
+    assert_eq!(
+        read(&v, ".obsidian/workspace.json"),
+        r#"{"file":"dossiers/house/house.md"}"#
+    );
+    fs::remove_dir_all(&v).unwrap();
+
+    let v = vault("move-scope-ignored", &files);
+    ok(&bvault(
+        &v,
+        &[
+            "move",
+            "dossiers/house",
+            "dossiers/home",
+            "--include-ignored",
+            "--allow-findings",
+        ],
+    ));
+    assert_eq!(read(&v, "archive/old.md"), "[[dossiers/home/home]]\n");
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
 fn package_turns_a_loose_note_into_a_folder() {
     let v = vault(
         "package",

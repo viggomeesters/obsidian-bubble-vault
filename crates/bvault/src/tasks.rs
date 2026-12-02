@@ -226,10 +226,14 @@ pub(crate) fn move_note(flags: &Flags) -> Result<(), String> {
     inside(&root, rel)?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
     let change = plan_move(&profile, rel, to, &snap.entries).map_err(|e| e.to_string())?;
-    let plan = with_link_updates(&snap, &bubble_vault_core::WriteSet::single(change), true)?;
+    let mut plan = with_link_updates(&snap, &bubble_vault_core::WriteSet::single(change), true)?;
+    let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
     let dry = flags.has("dry-run");
     if !dry {
         apply(&root, &plan)?;
+    }
+    for path in &skipped {
+        eprintln!("{}", writes::skipped_note(path));
     }
     if report::result(flags, !dry, Some(rel), &plan.changes) {
         return Ok(());
@@ -249,8 +253,9 @@ pub(crate) fn move_folder(flags: &Flags, from: &str, to: &str) -> Result<Exit, S
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
-    let plan = plan_folder_move(&profile, &snap, from, to).map_err(|e| e.to_string())?;
-    writes::apply_plan(flags, &root, &profile, &plan)
+    let mut plan = plan_folder_move(&profile, &snap, from, to).map_err(|e| e.to_string())?;
+    let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
+    writes::apply_plan(flags, &root, &profile, &plan, &skipped)
 }
 
 /// `bvault package <note>`: turn a loose note into `<slug>/<slug>.md` and
@@ -260,6 +265,7 @@ pub(crate) fn package(flags: &Flags, note: &str) -> Result<Exit, String> {
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     inside(&root, note)?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
-    let plan = plan_package(&profile, &snap, note).map_err(|e| e.to_string())?;
-    writes::apply_plan(flags, &root, &profile, &plan)
+    let mut plan = plan_package(&profile, &snap, note).map_err(|e| e.to_string())?;
+    let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
+    writes::apply_plan(flags, &root, &profile, &plan, &skipped)
 }
