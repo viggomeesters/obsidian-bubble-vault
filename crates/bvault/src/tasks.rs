@@ -6,8 +6,12 @@ use std::fs;
 
 use bubble_vault_core::Change;
 use bubble_vault_core::date::{Date, DateTime};
-use bubble_vault_core::move_note::{plan_folder_move, plan_move, plan_package};
+use bubble_vault_core::move_note::{
+    MoveError, OwnerAction, OwnerMove, plan_folder_move, plan_move, plan_owner_move_links,
+    plan_package,
+};
 use bubble_vault_core::rules::EntryKind;
+use bubble_vault_core::rules::layout::{NoteKind, note_kind};
 use bubble_vault_core::task::{self, DateField, FromNote};
 
 use crate::checker::{apply, describe, snapshot, today, with_link_updates};
@@ -215,16 +219,28 @@ pub(crate) fn from_note(flags: &Flags) -> Result<(), String> {
     Ok(())
 }
 
-/// `move --note <path> --to <folder>`: link updates are always included.
-pub(crate) fn move_note(flags: &Flags) -> Result<(), String> {
+/// `bvault move --note <note> --to <folder>`. An event or task goes into
+/// the wiki `--to` through the owner route (Back, Finder, owner links, task
+/// category, a bubble), written like `apply`; a folder that is no dossier or
+/// contact wiki is refused unless `--plain` moves the package as it is.
+/// Other notes move their folder (or themselves) and update links.
+pub(crate) fn move_note(flags: &Flags) -> Result<Exit, String> {
     let to = flags.required("to")?;
     let Some(rel) = flags.get("note") else {
-        return handoff(flags, "note.move", &[("to", to)]);
+        if flags.has("plain") {
+            return Err("--plain needs --note".into());
+        }
+        handoff(flags, "note.move", &[("to", to)])?;
+        return Ok(Exit::Clean);
     };
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    let rel = rel.trim_start_matches("./").trim_matches('/');
     inside(&root, rel)?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
+    if !flags.has("plain") && note_kind(&profile, rel) == Some(NoteKind::Event) {
+        return move_to_owner(flags, &root, &profile, &snap, rel, to);
+    }
     let change = plan_move(&profile, rel, to, &snap.entries).map_err(|e| e.to_string())?;
     let mut plan = with_link_updates(&snap, &bubble_vault_core::WriteSet::single(change), true)?;
     let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
@@ -236,12 +252,52 @@ pub(crate) fn move_note(flags: &Flags) -> Result<(), String> {
         eprintln!("{}", writes::skipped_note(path));
     }
     if report::result(flags, !dry, Some(rel), &plan.changes) {
-        return Ok(());
+        return Ok(Exit::Clean);
     }
     for change in &plan.changes {
         println!("{} {}", if dry { "would" } else { "did" }, describe(change));
     }
-    Ok(())
+    Ok(Exit::Clean)
+}
+
+/// Move the event or task `note` into the wiki `to` (its folder or its
+/// note), as Move note in the plugin does.
+fn move_to_owner(
+    flags: &Flags,
+    root: &std::path::Path,
+    profile: &bubble_vault_core::Profile,
+    snap: &bubble_vault_core::rules::Snapshot,
+    note: &str,
+    to: &str,
+) -> Result<Exit, String> {
+    let to = to.trim_matches('/');
+    // The wiki note names its folder too.
+    let owner = match to.strip_suffix(".md").and_then(|o| o.rsplit_once('/')) {
+        Some((folder, _)) => folder,
+        None => to,
+    };
+    let text = snap
+        .notes
+        .get(note)
+        .ok_or_else(|| format!("not a note file: {note}"))?;
+    let m = OwnerMove {
+        note,
+        text,
+        owner,
+        action: OwnerAction::Move,
+        at: at(flags)?,
+        base: root.to_str(),
+        old_category: None,
+        new_category: None,
+    };
+    let mut plan = plan_owner_move_links(profile, snap, &m).map_err(|e| match e {
+        MoveError::NotAnOwner(folder) => format!(
+            "'{folder}' is not a dossier or contact wiki; an event or task moves into a wiki (its owner). Use --plain to move the package into that folder as it is"
+        ),
+        other => other.to_string(),
+    })?;
+    let skipped = writes::add_scope_links(flags, root, profile, snap, &mut plan)?;
+    writes::apply_plan(flags, root, profile, &plan, &skipped)
 }
 
 /// `bvault move <folder> <target>`: move or rename a whole folder and

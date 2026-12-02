@@ -155,6 +155,10 @@ pub fn wiki(profile: &Profile, w: &Wiki<'_>) -> String {
         .lines()
         .map(|l| {
             l.replace("{date}", &w.at.date.to_string())
+                .replace(
+                    "{month}",
+                    &format!("{:04}-{:02}", w.at.date.year, w.at.date.month),
+                )
                 .replace("{id}", w.id)
                 // Last, so a title that contains a placeholder stays as typed.
                 .replace("{title}", &yaml_string(w.title))
@@ -271,8 +275,8 @@ pub fn tasks_base(folder: &str) -> String {
     format!("{}-taken.base", crate::rules::split(folder).1)
 }
 
-/// The label of a project-meta field: its name with `-` and `_` as spaces
-/// and a capital first letter (`start_date` → `Start date`).
+/// The label of a project-meta field from its name alone: `-` and `_` as
+/// spaces and a capital first letter (`start_date` → `Start date`).
 pub fn meta_label(field: &str) -> String {
     let words = field.replace(['-', '_'], " ");
     let mut chars = words.chars();
@@ -282,9 +286,59 @@ pub fn meta_label(field: &str) -> String {
     }
 }
 
+/// The built-in label of a known project-meta field in this locale.
+fn known_label(locale: Locale, field: &str) -> Option<&'static str> {
+    Some(match (locale, field) {
+        (Locale::En, "status") => "Status",
+        (Locale::En, "start") => "Start",
+        (Locale::En, "end") => "End",
+        (Locale::En, "project-code" | "project_code") => "Project code",
+        (Locale::En, "client") => "Client",
+        (Locale::En, "owner") => "Owner",
+        (Locale::Nl, "status") => "Status",
+        (Locale::Nl, "start") => "Start",
+        (Locale::Nl, "end") => "Einde",
+        (Locale::Nl, "project-code" | "project_code") => "Projectcode",
+        (Locale::Nl, "client") => "Klant",
+        (Locale::Nl, "owner") => "Eigenaar",
+        _ => return None,
+    })
+}
+
+/// The built-in labels of `field` in every locale.
+pub(crate) fn known_labels(field: &str) -> impl Iterator<Item = &'static str> + '_ {
+    [Locale::En, Locale::Nl]
+        .into_iter()
+        .filter_map(move |l| known_label(l, field))
+}
+
+/// The label the project-meta bar shows for `field`: the profile's
+/// `templates.project_meta_labels`, else the built-in label of the locale,
+/// else the field's name as a label (see [`meta_label`]).
+pub fn project_meta_label(profile: &Profile, field: &str) -> String {
+    if let Some(label) = profile.templates.project_meta_labels.get(field) {
+        return label.trim().to_string();
+    }
+    known_label(profile.locale, field).map_or_else(|| meta_label(field), str::to_string)
+}
+
+/// The value the project-meta bar shows for a frontmatter value: its entry
+/// in `templates.project_meta_values`, else the value itself.
+pub fn project_meta_value(profile: &Profile, value: &str) -> String {
+    let value = value.replace(['\n', '\r'], " ");
+    let value = value.trim();
+    profile
+        .templates
+        .project_meta_values
+        .get(value)
+        .map_or(value, |v| v.trim())
+        .to_string()
+}
+
 /// The line of the `[!info|project-meta]` bar from the note's frontmatter:
 /// `**Label** value` for each field of `templates.project_meta` the note
-/// has, separated by ` · `. `None` when it has none of them.
+/// has, separated by ` · `, with the labels and values of the profile's
+/// locale. `None` when it has none of them.
 pub fn project_meta_line(profile: &Profile, note: &str) -> Option<String> {
     let parts: Vec<String> = profile
         .templates
@@ -292,8 +346,11 @@ pub fn project_meta_line(profile: &Profile, note: &str) -> Option<String> {
         .iter()
         .filter_map(|field| {
             let value = crate::frontmatter::get(note, field)?;
-            let value = value.replace(['\n', '\r'], " ");
-            Some(format!("**{}** {}", meta_label(field), value.trim()))
+            Some(format!(
+                "**{}** {}",
+                project_meta_label(profile, field),
+                project_meta_value(profile, &value)
+            ))
         })
         .collect();
     (!parts.is_empty()).then(|| parts.join(" · "))

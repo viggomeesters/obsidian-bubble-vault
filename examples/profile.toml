@@ -59,7 +59,7 @@ navigation_tile_icon = "folder"   # the one icon of every navigation tile
 # > ![[vault-events.base#Event notes]]
 # """
 # Frontmatter of a new wiki made with Add, per folder (the longest match
-# wins; default "type: reference"). May use {title}, {date} and {id}.
+# wins; default "type: reference"). May use {title}, {date}, {month} and {id}.
 # [[layout.add]]
 # folder = "contacts/people"
 # frontmatter = """
@@ -93,10 +93,20 @@ wiki_cssclasses = ["folder-note", "vault-navigation", "vault-dashboard", "vault-
 # in order, as `**Label** value` separated by ` · `; a field the note lacks
 # is left out. The project-meta-format fix renders the bar from them.
 project_meta = ["status", "start"]
+# Labels: these per field, else the built-in labels of the locale (nl:
+# status → Status, start → Start, project-code → Projectcode, client →
+# Klant, owner → Eigenaar, end → Einde), else the field name; each field
+# needs its own label, without *. Values: the shown value per frontmatter
+# value, for every field of the bar. The frontmatter stays the source.
+# These maps are edited here, not in the settings tab.
+# [templates.project_meta_labels]
+# client = "Opdrachtgever"
+# [templates.project_meta_values]
+# active = "actief"
 
 # One wiki template per category; the first is the fallback. A new wiki
 # under `folder` gets that template; otherwise it goes to folders.dossiers.
-# `frontmatter` may use {title}, {date} and {id}. layout.add, when it
+# `frontmatter` may use {title}, {date}, {month} (YYYY-MM) and {id}. layout.add, when it
 # matches the folder, replaces these lines. `blocks` lists the wiki's blocks
 # in order below the buttons: events and tasks (the wiki's own
 # <name>-events.base and <name>-taken.base, embedded, with buttons to their
@@ -119,6 +129,7 @@ category = "project"
 type = "project"
 frontmatter = """
 status: active
+start: {month}
 layer: wiki
 created: {date}
 title: {title}

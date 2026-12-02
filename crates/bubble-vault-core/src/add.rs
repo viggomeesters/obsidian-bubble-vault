@@ -322,7 +322,11 @@ mod tests {
         let (path, content) = &made[0];
         assert_eq!(path, "projects/app/app.md");
         assert!(
-            content.contains("> - [[app-taken.base#All tasks|Tasks →]]\n\n> [!info|project-meta] Project\n> **Status** active\n\n> [!info|event-summary]"),
+            content.contains("> - [[app-taken.base#All tasks|Tasks →]]\n\n> [!info|project-meta] Project\n> **Status** active · **Start** 2026-12\n\n> [!info|event-summary]"),
+            "{content}"
+        );
+        assert!(
+            content.contains("\nstatus: active\nstart: 2026-12\n"),
             "{content}"
         );
         let all: Vec<(&str, &str)> = made.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
@@ -335,10 +339,10 @@ mod tests {
             .wiki
             .iter_mut()
             .find(|t| t.category == "project");
-        project
-            .unwrap()
+        let project = project.unwrap();
+        project.frontmatter = project
             .frontmatter
-            .push_str("\nstart: {date}\nkick_off: soon");
+            .replace("start: {month}", "start: {date}\nkick_off: soon");
         p.templates.project_meta = vec!["start".into(), "client".into(), "kick_off".into()];
         let made = files(
             plan(

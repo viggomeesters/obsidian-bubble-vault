@@ -53,7 +53,8 @@ USAGE:
   bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD> | --clear) [--dry-run]
   bvault task today --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--dry-run]
   bvault task from-note --vault <dir> [--note <path> --lines <first>-<last>] [--title <title>] [--dry-run]
-  bvault move --vault <dir> --to <folder> [--note <path>] [--include-ignored] [--dry-run]
+  bvault move --vault <dir> --to <folder> [--note <path>] [--plain] [--at <YYYY-MM-DDTHH:MM>]
+                [--include-ignored] [--dry-run] [--allow-findings] [--json]
   bvault move <folder> <target> --vault <dir> [--include-ignored] [--dry-run] [--allow-findings] [--json]
   bvault package <note> --vault <dir> [--include-ignored] [--dry-run] [--allow-findings] [--json]
   bvault assign <note> <owner> --vault <dir> [--new] [--at <YYYY-MM-DDTHH:MM>]
@@ -79,7 +80,11 @@ Without --at, bubbles use the local time from the system clock
 open hands the action to the Obsidian plugin in the background (Route B);
 --print only prints the obsidian:// link. task and move without --note do
 the same for the note open in Obsidian (from-note uses its selection).
-move takes a package or folder note's whole folder and updates links.
+move takes a package or folder note's whole folder and updates links. An
+event or task goes into the dossier or contact wiki --to like Move note in
+the plugin (Back, Finder, owner links, task category, a Moved from bubble)
+and writes like package; a --to that is no such wiki is refused, unless
+--plain moves the package into that folder as it is.
 move <folder> <target> moves a whole folder into <target> when that is a
 folder, else renames it to <target>; its folder note is renamed along.
 package turns a loose note into <slug>/<slug>.md. Both update every link in the notes,
@@ -148,6 +153,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["write-check"] => return writes::write_check(&flags),
         ["apply"] => return writes::apply(&flags),
         ["check"] => return checker::check(&flags),
+        ["move"] => return tasks::move_note(&flags),
         ["move", from, to] => return tasks::move_folder(&flags, from, to),
         ["package", note] => return tasks::package(&flags, note),
         ["assign", note, owner] => return assign::assign(&flags, note, owner),
@@ -244,7 +250,6 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["task", "status", state] => tasks::status(&flags, state),
         ["task", which @ ("plan" | "today" | "deadline")] => tasks::date(&flags, which),
         ["task", "from-note"] => tasks::from_note(&flags),
-        ["move"] => tasks::move_note(&flags),
         ["resolve", id] => raw::resolve(&flags, id),
         ["prompt", note] => raw::prompt(&flags, note),
         [] | ["help"] => {
@@ -259,9 +264,10 @@ fn run(args: &[String]) -> Result<Exit, String> {
 pub(crate) struct Flags(Vec<(String, Option<String>)>);
 
 impl Flags {
-    const SWITCHES: [&'static str; 10] = [
+    const SWITCHES: [&'static str; 11] = [
         "allow-findings",
         "new",
+        "plain",
         "include-ignored",
         "dry-run",
         "print",

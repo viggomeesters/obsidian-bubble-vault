@@ -176,14 +176,27 @@ fn move_takes_the_package_folder_and_updates_links() {
     );
     let dry = ok(&bvault(
         &v,
-        &["move", "--note", pkg, "--to", "dossiers/house", "--dry-run"],
+        &[
+            "move",
+            "--note",
+            pkg,
+            "--to",
+            "dossiers/house",
+            "--plain",
+            "--dry-run",
+        ],
     ));
     assert!(dry.contains("would"), "{dry}");
     assert!(v.join(pkg).exists());
     ok(&bvault(
         &v,
-        &["move", "--note", pkg, "--to", "dossiers/house"],
+        &["move", "--note", pkg, "--to", "dossiers/house", "--plain"],
     ));
+    // --plain moves the folder as it is: no bubble.
+    assert_eq!(
+        read(&v, "dossiers/house/20261201-call/20261201-call.md"),
+        "# Call\n"
+    );
     assert!(v.join("dossiers/house/20261201-call/scan.pdf").exists());
     assert!(!v.join("inbox/20261201-call").exists());
     let house = read(&v, "dossiers/house/house.md");
@@ -196,6 +209,7 @@ fn move_takes_the_package_folder_and_updates_links() {
             "dossiers/house/20261201-call/20261201-call.md",
             "--to",
             "dossiers/house",
+            "--plain",
         ],
     );
     assert!(!back.status.success());
@@ -447,5 +461,129 @@ fn assign_with_new_makes_the_dossier_and_a_taken_name_gets_a_suffix() {
             .is_file()
     );
     assert_eq!(read(&v, taken), note, "the first one is untouched");
+    fs::remove_dir_all(&v).unwrap();
+}
+
+const GARDEN: (&str, &str) = (
+    "dossiers/garden/garden.md",
+    "---\ncategory: dossier\n---\n\n# Garden\n",
+);
+
+#[test]
+fn move_note_on_an_event_goes_into_the_wiki_like_the_plugin() {
+    let v = vault(
+        "move-owner",
+        &[(TASK_PATH, TASK), HOUSE, GARDEN, DOSSIERS, LINKS],
+    );
+    let args = [
+        "move",
+        "--note",
+        TASK_PATH,
+        "--to",
+        "dossiers/house",
+        "--at",
+        "2026-12-02T10:00",
+        "--allow-findings",
+    ];
+    // A dry run writes nothing.
+    let mut dry = args.to_vec();
+    dry.push("--dry-run");
+    let out = ok(&bvault(&v, &dry));
+    assert!(out.contains("would"), "{out}");
+    assert!(v.join(TASK_PATH).exists());
+
+    let out = ok(&bvault(&v, &args));
+    assert!(out.contains("did"), "{out}");
+    let moved = "dossiers/house/20261201-roof/20261201-roof.md";
+    let note = read(&v, moved);
+    assert!(
+        note.contains("> Moved from [[inbox]] to [[house]]\n"),
+        "{note}"
+    );
+    assert!(note.contains("· Move note*"), "{note}");
+    assert!(note.contains("category: \"dossier-task\"\n"), "{note}");
+    assert!(note.contains("[[dossiers/house/house|Back]]"), "{note}");
+    assert!(!v.join("inbox/20261201-roof").exists());
+    assert_eq!(read(&v, LINKS.0), LINKS.1, "a short link still resolves");
+
+    // On to another wiki, named by its note, with JSON.
+    let out = ok(&bvault(
+        &v,
+        &[
+            "move",
+            "--note",
+            moved,
+            "--to",
+            "dossiers/garden/garden.md",
+            "--at",
+            "2026-12-02T11:00",
+            "--allow-findings",
+            "--json",
+        ],
+    ));
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(json["applied"], true, "{out}");
+    let note = read(&v, "dossiers/garden/20261201-roof/20261201-roof.md");
+    assert!(
+        note.contains("> Moved from [[house]] to [[garden]]\n"),
+        "{note}"
+    );
+    // Into the wiki it is in already: refused.
+    let out = bvault(
+        &v,
+        &[
+            "move",
+            "--note",
+            "dossiers/garden/20261201-roof/20261201-roof.md",
+            "--to",
+            "dossiers/garden",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn move_note_on_an_event_refuses_a_folder_that_is_no_wiki() {
+    let v = vault(
+        "move-no-wiki",
+        &[(TASK_PATH, TASK), HOUSE, ("areas/misc/misc.md", "# Misc\n")],
+    );
+    let out = bvault(&v, &["move", "--note", TASK_PATH, "--to", "areas/misc"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("is not a dossier or contact wiki"), "{err}");
+    assert!(err.contains("--plain"), "{err}");
+    assert!(v.join(TASK_PATH).exists(), "nothing moved");
+    // --plain only goes with --note.
+    let out = bvault(&v, &["move", "--to", "areas/misc", "--plain"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--plain needs --note"));
+    // --plain keeps the plain folder move.
+    ok(&bvault(
+        &v,
+        &["move", "--note", TASK_PATH, "--to", "areas/misc", "--plain"],
+    ));
+    assert_eq!(read(&v, "areas/misc/20261201-roof/20261201-roof.md"), TASK);
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn move_note_on_another_note_keeps_the_folder_move() {
+    let v = vault(
+        "move-other",
+        &[("dossiers/house/notes.md", "# Notes\n"), HOUSE, GARDEN],
+    );
+    ok(&bvault(
+        &v,
+        &[
+            "move",
+            "--note",
+            "dossiers/house/notes.md",
+            "--to",
+            "dossiers/garden",
+        ],
+    ));
+    assert_eq!(read(&v, "dossiers/garden/notes.md"), "# Notes\n");
     fs::remove_dir_all(&v).unwrap();
 }

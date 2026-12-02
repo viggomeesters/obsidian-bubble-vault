@@ -129,7 +129,7 @@ pub struct Layout {
 }
 
 /// The frontmatter lines (without `---`) of a new wiki under `folder` or a
-/// subfolder of it. May use `{title}`, `{date}` and `{id}`.
+/// subfolder of it. May use `{title}`, `{date}`, `{month}` and `{id}`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AddTemplate {
@@ -232,6 +232,12 @@ pub struct Templates {
     /// The frontmatter fields the `[!info|project-meta]` bar shows, in
     /// order, as `**Label** value` separated by ` · `.
     pub project_meta: Vec<String>,
+    /// The label a project-meta field shows (field → label), before the
+    /// built-in labels of the locale.
+    pub project_meta_labels: BTreeMap<String, String>,
+    /// The value a project-meta field shows for a frontmatter value (raw
+    /// value → shown value, such as `active` → `actief`).
+    pub project_meta_values: BTreeMap<String, String>,
 }
 
 /// The shape of a wiki of one `category`.
@@ -248,7 +254,7 @@ pub struct WikiTemplate {
     #[serde(default)]
     pub folder: String,
     /// More frontmatter lines (without `---`) of a new wiki. May use
-    /// `{title}`, `{date}` and `{id}`.
+    /// `{title}`, `{date}`, `{month}` (`YYYY-MM`) and `{id}`.
     #[serde(default)]
     pub frontmatter: String,
     /// The blocks of the wiki, in order, below the navigation buttons:
@@ -275,9 +281,13 @@ impl WikiTemplate {
     }
 }
 
-/// The extra frontmatter of a dossier or project wiki.
+/// The extra frontmatter of a dossier wiki.
 const TOPIC: &str =
     "status: active\nlayer: wiki\ncreated: {date}\ntitle: {title}\nobsidianUIMode: preview";
+
+/// The extra frontmatter of a project wiki: as a dossier, with the month it
+/// starts (for the project-meta bar).
+const PROJECT: &str = "status: active\nstart: {month}\nlayer: wiki\ncreated: {date}\ntitle: {title}\nobsidianUIMode: preview";
 
 /// The blocks of a dossier wiki.
 const TOPIC_BLOCKS: &[&str] = &["events", "tasks", "locations", "toc"];
@@ -321,12 +331,14 @@ impl Default for Templates {
             .map(String::from)
             .to_vec(),
             project_meta: vec!["status".into(), "start".into()],
+            project_meta_labels: BTreeMap::new(),
+            project_meta_values: BTreeMap::new(),
             wiki: vec![
                 WikiTemplate {
                     task_category: "dossier-task".into(),
                     ..WikiTemplate::new("dossier", "collection", "", TOPIC, TOPIC_BLOCKS)
                 },
-                WikiTemplate::new("project", "project", "", TOPIC, PROJECT_BLOCKS),
+                WikiTemplate::new("project", "project", "", PROJECT, PROJECT_BLOCKS),
                 WikiTemplate::new(
                     "person",
                     "entity",
@@ -457,6 +469,46 @@ impl Profile {
                     "templates.project_meta: {field:?} is not a frontmatter key (letters, digits, - and _)"
                 ));
             }
+        }
+        // A label or value with ` · ` or `**` would not read back from the bar.
+        let shown = |key: &str, text: &str| {
+            let t = text.trim();
+            if t.is_empty() || t.contains(['\n', '\r']) || t.contains("**") || t.contains(" · ") {
+                Err(format!(
+                    "{key}: {text:?} must be one line of text, without ** or \" · \""
+                ))
+            } else if key.ends_with("labels") && t.contains('*') {
+                Err(format!("{key}: {text:?} must not contain *"))
+            } else {
+                Ok(())
+            }
+        };
+        for (field, label) in &self.templates.project_meta_labels {
+            if !crate::frontmatter::is_plain_key(field) {
+                return Err(format!(
+                    "templates.project_meta_labels: {field:?} is not a frontmatter key (letters, digits, - and _)"
+                ));
+            }
+            shown("templates.project_meta_labels", label)?;
+        }
+        for (value, shown_value) in &self.templates.project_meta_values {
+            if value.trim() != value || value.is_empty() || value.contains(['\n', '\r']) {
+                return Err(format!(
+                    "templates.project_meta_values: the key {value:?} must be one line of text without surrounding spaces"
+                ));
+            }
+            shown("templates.project_meta_values", shown_value)?;
+        }
+        // Two fields with one label would read back as the first.
+        let mut labels: Vec<String> = Vec::new();
+        for field in &self.templates.project_meta {
+            let label = crate::template::project_meta_label(self, field).to_lowercase();
+            if labels.contains(&label) {
+                return Err(format!(
+                    "templates.project_meta: two fields have the label {label:?}; set another in templates.project_meta_labels"
+                ));
+            }
+            labels.push(label);
         }
         crate::prompt::check_template(&self.ai.wiki_prompt)
             .map_err(|e| format!("ai.wiki_prompt: {e}"))?;
