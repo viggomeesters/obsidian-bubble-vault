@@ -7,6 +7,8 @@
 //! - `internal-link-in-locations`: the `[!navigation|locations]` block holds
 //!   external places only (Finder, GitHub, websites). A wikilink there moves
 //!   into the text as a bare link, under the relations heading.
+//! - `project-meta-format`: the `[!info|project-meta]` bar holds its fields
+//!   on one line, separated by ` · `, without bullets.
 
 use super::folders::dated;
 use super::{EntryKind, Finding, Snapshot, callout_lines, finding, is_skipped, split};
@@ -17,6 +19,7 @@ use crate::writeset::{Change, WriteSet};
 pub const SHORTCUTS: &str = "shortcuts";
 pub const WIKI_BLOCKS: &str = "wiki-blocks";
 pub const LOCATIONS: &str = "internal-link-in-locations";
+pub const PROJECT_META: &str = "project-meta-format";
 
 const SHORTCUTS_HEAD: &str = "> [!navigation|shortcuts]";
 
@@ -114,6 +117,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             && !path.starts_with(&format!("{system}/"))
         {
             locations(profile, &files, path, text, &mut out);
+            project_meta(profile, path, text, &mut out);
         }
         let Some(kind) = note_kind(profile, path) else {
             continue;
@@ -490,6 +494,73 @@ fn locations(profile: &Profile, files: &[&str], path: &str, text: &str, out: &mu
     ));
 }
 
+/// The text of a list item without its marker, or `None` for other lines.
+fn list_item(text: &str) -> Option<&str> {
+    let t = text.trim_start();
+    ["- ", "* ", "+ "].iter().find_map(|m| t.strip_prefix(m))
+}
+
+fn project_meta(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut new: Vec<String> = Vec::with_capacity(lines.len());
+    let mut first = None;
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        new.push(line.to_string());
+        i += 1;
+        let is_meta = super::callout_head(line).is_some_and(|(_, meta)| meta == "project-meta");
+        if !is_meta {
+            continue;
+        }
+        let start = i;
+        while i < lines.len()
+            && lines[i].starts_with('>')
+            && super::callout_head(lines[i]).is_none()
+        {
+            i += 1;
+        }
+        let body: Vec<&str> = lines[start..i]
+            .iter()
+            .map(|l| l[1..].trim().trim_end_matches('\r'))
+            .filter(|l| !l.is_empty())
+            .collect();
+        let bad = body.len() > 1 || body.iter().any(|l| list_item(l).is_some());
+        if !bad {
+            new.extend(lines[start..i].iter().map(|l| l.to_string()));
+            continue;
+        }
+        first.get_or_insert(start + 1);
+        let fields: Vec<&str> = body
+            .iter()
+            .map(|l| list_item(l).unwrap_or(l).trim())
+            .filter(|l| !l.is_empty())
+            .collect();
+        let cr = if lines[start..i].iter().any(|l| l.ends_with('\r')) {
+            "\r"
+        } else {
+            ""
+        };
+        new.push(format!("> {}{cr}", fields.join(" · ")));
+    }
+    let Some(line) = first else {
+        return;
+    };
+    out.extend(finding(
+        profile,
+        PROJECT_META,
+        path,
+        Some(line),
+        "The project-meta bar holds its fields on one line, separated by ` · `, without bullets."
+            .to_string(),
+        Some(WriteSet::single(Change::Replace {
+            path: path.to_string(),
+            before: text.to_string(),
+            after: new.join("\n"),
+        })),
+    ));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -666,5 +737,27 @@ mod tests {
             .filter(|f| f.rule == LOCATIONS)
             .collect();
         assert_eq!(fixed(&f[0]), "# A\n\nSee [[b]].\n");
+    }
+
+    #[test]
+    fn project_meta_goes_on_one_line() {
+        let p = Profile::default();
+        let ok =
+            "# A\n\n> [!info|project-meta] Project\n> **Start** October 2026 · **Status** active\n";
+        assert!(
+            check(&p, &snap("dossiers/a/a.md", ok, None))
+                .iter()
+                .all(|f| f.rule != PROJECT_META)
+        );
+        let text = "# A\n\n> [!info|project-meta] Project\n> - **Start** October 2026\n> - **Status** active\n\nBody.\n";
+        let f: Vec<_> = check(&p, &snap("dossiers/a/a.md", text, None))
+            .into_iter()
+            .filter(|f| f.rule == PROJECT_META)
+            .collect();
+        assert_eq!(f[0].line, Some(4));
+        assert_eq!(
+            fixed(&f[0]),
+            "# A\n\n> [!info|project-meta] Project\n> **Start** October 2026 · **Status** active\n\nBody.\n"
+        );
     }
 }

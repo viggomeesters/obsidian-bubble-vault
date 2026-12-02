@@ -57,6 +57,7 @@ export const RULES: Record<string, [string, string]> = {
 	"event-source": ["Event source", "Events say where they came from in source."],
 	"internal-link-in-locations": ["Internal links in locations", "The locations block holds Finder, GitHub and website links only."],
 	"loose-activity-text": ["Loose text in Activity", "Text in the Activity section outside a bubble; the fix wraps it into bubbles."],
+	"project-meta-format": ["Project data bar", "The project-meta bar holds its fields on one line, without bullets."],
 };
 
 export class BubbleVaultSettingTab extends PluginSettingTab {

@@ -131,6 +131,7 @@ The settings tab writes into the same file and keeps your comments and other key
 | `wiki-blocks` | a wiki without the blocks in `layout.wiki_blocks` | insert them after the buttons |
 | `internal-link-in-locations` | a wikilink inside a `[!navigation|locations]` block | move it into the note as a bare link under Relations |
 | `loose-activity-text` | text in the Activity section outside a bubble | wrap it into bubbles, as Note to Bubbles does |
+| `project-meta-format` | a `[!info|project-meta]` bar with bullets or more than one line | put the fields on one line, separated by ` · ` |
 
 Each rule can be set to `off`, `report` or `fix` in the profile.
 
