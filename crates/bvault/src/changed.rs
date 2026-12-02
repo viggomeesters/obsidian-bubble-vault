@@ -5,6 +5,8 @@
 use std::path::Path;
 use std::process::Command;
 
+use unicode_normalization::UnicodeNormalization;
+
 /// The files in `vault` changed or added since `rev`, relative to the
 /// vault root and sorted. Fails when `vault` is not in a git work tree or
 /// `rev` is not a revision.
@@ -50,12 +52,40 @@ pub(crate) fn changed_since(vault: &Path, rev: &str) -> Result<Vec<String>, Stri
         .split('\0')
         .chain(untracked.split('\0'))
         .filter(|p| !p.is_empty())
-        .filter(|p| std::fs::symlink_metadata(vault.join(p)).is_ok())
-        .map(str::to_string)
+        .filter_map(|p| on_disk(vault, p))
         .collect();
     paths.sort();
     paths.dedup();
     Ok(paths)
+}
+
+/// The path as the file system spells it. Git may print a name in another
+/// Unicode form than the directory holds (on macOS it prints NFC, while a
+/// file can be stored as NFD), and the snapshot keeps the stored names, so
+/// each part is matched by its NFC form. `None` when the file is gone.
+fn on_disk(vault: &Path, path: &str) -> Option<String> {
+    if std::fs::symlink_metadata(vault.join(path)).is_ok() && path.is_ascii() {
+        return Some(path.to_string());
+    }
+    let mut dir = vault.to_path_buf();
+    let mut parts = Vec::new();
+    for part in path.split('/') {
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .ok()?
+            .filter_map(Result::ok)
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        let name = match names.iter().find(|name| name.as_str() == part) {
+            Some(exact) => exact.clone(),
+            None => {
+                let want: String = part.nfc().collect();
+                names.into_iter().find(|name| name.nfc().eq(want.chars()))?
+            }
+        };
+        dir.push(&name);
+        parts.push(name);
+    }
+    Some(parts.join("/"))
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {

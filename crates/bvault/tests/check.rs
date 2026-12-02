@@ -315,6 +315,74 @@ fn changed_since_checks_only_changed_files() {
     fs::remove_dir_all(&v).unwrap();
 }
 
+/// Rules and paths of the findings `check --changed-since` reports.
+fn changed_findings(vault: &Path, rev: &str) -> Vec<(String, String)> {
+    let out = bvault(vault, &["check", "--changed-since", rev, "--json"]);
+    assert!(out.status.code() != Some(2), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["rule"].as_str().unwrap().to_string(),
+                f["path"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn changed_since_in_a_subfolder_with_renames_and_decomposed_names() {
+    let repo = vault("changed-sub");
+    let v = repo.join("notes");
+    write(&repo, "outside.md", "t\n");
+    write(&v, "inbox/a.md", "t\n");
+    write(&v, "inbox/kept.md", "t\n");
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "start"]);
+
+    // A change outside the vault is not checked.
+    write(&repo, "outside.md", "u\n");
+    assert!(changed_findings(&v, "HEAD").is_empty());
+
+    // A rename counts as its new name.
+    git(&repo, &["mv", "notes/inbox/a.md", "notes/inbox/b.md"]);
+    let found = changed_findings(&v, "HEAD");
+    assert_eq!(
+        found,
+        [(
+            "stray-file-in-area-root".to_string(),
+            "inbox/b.md".to_string()
+        )]
+    );
+
+    // A name stored decomposed (NFD) is found, although git may print it
+    // composed (NFC).
+    let nfd = "inbox/de\u{301}ja\u{300}.md";
+    write(&v, nfd, "t\n");
+    let found = changed_findings(&v, "HEAD");
+    let mut paths: Vec<&str> = found.iter().map(|(_, p)| p.as_str()).collect();
+    paths.sort_unstable();
+    paths.dedup();
+    assert_eq!(paths.len(), 2, "{found:?}");
+    assert!(paths.contains(&"inbox/b.md"), "{found:?}");
+    let other = paths.iter().find(|p| **p != "inbox/b.md").unwrap();
+    let on_disk: Vec<String> = fs::read_dir(v.join("inbox"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .map(|n| format!("inbox/{n}"))
+        .collect();
+    assert!(on_disk.contains(&other.to_string()), "{other} {on_disk:?}");
+
+    // A revision that looks like a flag is refused.
+    let out = bvault(&v, &["check", "--changed-since=-x"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    fs::remove_dir_all(&repo).unwrap();
+}
+
 #[test]
 fn fix_and_version_print_json() {
     let v = vault("fixjson");
