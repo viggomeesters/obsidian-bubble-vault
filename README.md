@@ -157,6 +157,8 @@ echo "Renew passport" | ./target/release/bvault capture task --vault ~/Notes --s
 
 `capture` makes a new event package in the inbox, with the first line as title and the full text as the first bubble, and prints the new note's path. It never overwrites: a taken name gets `-2`, `-3` and so on. Ready-made launcher scripts for Raycast, Alfred, Shortcuts and plain shells are in [`docs/launchers.md`](docs/launchers.md).
 
+`bvault move <folder> <target>` moves a whole folder into `<target>` when that is a folder, and otherwise renames it to `<target>`; a folder note is renamed along with its folder. `bvault package <note>` turns a loose note into `<slug>/<slug>.md`. Both rewrite every link to the moved files in the vault's notes (not in ignored folders such as `archive`, nor in `.base`, `.canvas` or `.obsidian` settings), leave the rest of each note (its `id` included) as it is, and write like `bvault apply`: one transaction, refused when it would add findings unless you pass `--allow-findings`. `--dry-run` and `--json` work as for `apply`.
+
 Tools that write notes themselves can let `bvault` check and apply their changes: `bvault write-check` lists the findings a write set would add, and `bvault apply` writes it as one transaction that is undone completely when a step fails. `bvault fix --stdin --path <note>` cleans a note's text before it is saved. The JSON formats are in [`docs/cli-json.md`](docs/cli-json.md).
 
 Both write atomically and never outside the vault, also not through a symbolic link. `bubble` also refuses when the note changed while it was planning. Add `--dry-run` to print the result instead. Without `--at` they read the local clock on macOS and Linux; on Windows, pass `--at` for now.

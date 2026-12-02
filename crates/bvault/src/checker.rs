@@ -6,9 +6,9 @@ use std::path::Path;
 
 use bubble_vault_core::clean::clean_note;
 use bubble_vault_core::date::Date;
-use bubble_vault_core::links::rename_updates;
-use bubble_vault_core::rules::{EntryKind, Finding, Snapshot, check_all};
-use bubble_vault_core::{Change, Profile, WriteSet};
+use bubble_vault_core::links::plan_link_updates;
+use bubble_vault_core::rules::{Finding, Snapshot, check_all};
+use bubble_vault_core::{Profile, WriteSet};
 use serde_json::{Value, json};
 
 use crate::report::{
@@ -285,50 +285,7 @@ pub(crate) fn with_link_updates(
     fix: &WriteSet,
     with_links: bool,
 ) -> Result<WriteSet, String> {
-    let files: Vec<&str> = snapshot
-        .entries
-        .iter()
-        .filter(|e| e.kind == EntryKind::File)
-        .map(|e| e.path.as_str())
-        .collect();
-    // Every file's path before the fix → its path after the fix's renames.
-    let mut current: Vec<(&str, String)> = files.iter().map(|f| (*f, f.to_string())).collect();
-    for change in &fix.changes {
-        let Change::Rename { from, to } = change else {
-            continue;
-        };
-        let prefix = format!("{from}/");
-        // Files in hidden folders are not in the snapshot, so links to them
-        // could not be checked.
-        if let Some(hidden) = snapshot.entries.iter().find(|e| {
-            e.path
-                .strip_prefix(&prefix)
-                .is_some_and(|rest| rest.split('/').any(|p| p.starts_with('.')))
-                && e.kind == EntryKind::Folder
-        }) {
-            return Err(format!(
-                "{from} holds the hidden folder {}; move it by hand",
-                hidden.path
-            ));
-        }
-        for (_, path) in &mut current {
-            if path == from {
-                *path = to.clone();
-            } else if let Some(rest) = path.strip_prefix(&prefix) {
-                *path = format!("{to}/{rest}");
-            }
-        }
-    }
-    let moves: BTreeMap<String, String> = current
-        .into_iter()
-        .filter(|(old, new)| old != new)
-        .map(|(old, new)| (old.to_string(), new))
-        .collect();
-    let updates = if moves.is_empty() {
-        Vec::new()
-    } else {
-        rename_updates(&files, &snapshot.notes, &moves)
-    };
+    let updates = plan_link_updates(snapshot, fix)?;
     if !updates.is_empty() && !with_links {
         return Err(format!(
             "this rename changes links in {} note(s); run again with --with-links",

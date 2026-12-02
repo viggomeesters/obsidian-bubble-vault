@@ -67,7 +67,7 @@ Paths are relative to the vault and use `/`. Unknown fields and unknown `op` val
 bvault write-check --vault ~/Notes --json < plan.json
 ```
 
-Applies the write set to the vault in memory, runs every rule, and prints only the findings the write set would add. A finding that already exists, or only moves to another line, is not new. Nothing is written.
+Applies the write set to the vault in memory, runs every rule, and prints only the findings the write set would add. A finding that already exists, only moves to another line, or moves along with a file or folder the write set renames, is not new. Nothing is written.
 
 ```json
 {
@@ -115,6 +115,15 @@ Two cases fall outside "nothing written". If a file appears in a folder that the
 ```
 
 `changes` summarises each change without its content.
+
+## `bvault move <folder> <target>` and `bvault package <note>`
+
+```bash
+bvault move dossiers/house dossiers/home --vault ~/Notes --dry-run --json
+bvault package inbox/idea.md --vault ~/Notes --json
+```
+
+Both plan a write set (the renames plus the link updates they need) and then behave exactly like `bvault apply` on it: same check, same transaction, same `bubble-vault.apply.v1` output, same `--dry-run` and `--allow-findings`. `move` moves the folder into `<target>` when that is an existing folder, and otherwise renames it to `<target>`; when the folder's name changes, its folder note `<name>/<name>.md` is renamed along. `package` renames `<note>` to `<slug>/<slug>.md` in the same folder (with `naming.case = "any"` the name is kept as it is). A profile folder, a folder holding a hidden folder, or a note that already has its own folder is refused (exit 2).
 
 ## `bvault fix --stdin`
 

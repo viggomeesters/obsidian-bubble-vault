@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::writeset::Change;
+use crate::rules::{EntryKind, Snapshot};
+use crate::writeset::{Change, WriteSet};
 
 /// One `[[target#fragment|alias]]` in a note. Offsets are byte offsets into
 /// the note text and cover the brackets.
@@ -292,6 +293,63 @@ pub fn rename_updates(
         }
     }
     out
+}
+
+/// A hidden folder inside `folder`, whose files the snapshot does not list,
+/// so links to them could not be checked when `folder` moves.
+pub fn hidden_folder_inside<'a>(snapshot: &'a Snapshot, folder: &str) -> Option<&'a str> {
+    let prefix = format!("{folder}/");
+    snapshot
+        .entries
+        .iter()
+        .find(|e| {
+            e.kind == EntryKind::Folder
+                && e.path
+                    .strip_prefix(&prefix)
+                    .is_some_and(|rest| rest.split('/').any(|p| p.starts_with('.')))
+        })
+        .map(|e| e.path.as_str())
+}
+
+/// The link updates the renames in `plan` need, as `Replace` changes to add
+/// after them. The renames run in order, so a later rename may use a path an
+/// earlier one made. Refuses a folder that holds a hidden folder.
+pub fn plan_link_updates(snapshot: &Snapshot, plan: &WriteSet) -> Result<Vec<Change>, String> {
+    let files: Vec<&str> = snapshot
+        .entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::File)
+        .map(|e| e.path.as_str())
+        .collect();
+    // Every file's path before the plan → its path after the plan's renames.
+    let mut current: Vec<(&str, String)> = files.iter().map(|f| (*f, f.to_string())).collect();
+    for change in &plan.changes {
+        let Change::Rename { from, to } = change else {
+            continue;
+        };
+        if let Some(hidden) = hidden_folder_inside(snapshot, from) {
+            return Err(format!(
+                "{from} holds the hidden folder {hidden}; move it by hand"
+            ));
+        }
+        let prefix = format!("{from}/");
+        for (_, path) in &mut current {
+            if path == from {
+                *path = to.clone();
+            } else if let Some(rest) = path.strip_prefix(&prefix) {
+                *path = format!("{to}/{rest}");
+            }
+        }
+    }
+    let moves: BTreeMap<String, String> = current
+        .into_iter()
+        .filter(|(old, new)| old != new)
+        .map(|(old, new)| (old.to_string(), new))
+        .collect();
+    if moves.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(rename_updates(&files, &snapshot.notes, &moves))
 }
 
 /// The shortest form of `dest` that keeps the shape of `old_target`.
