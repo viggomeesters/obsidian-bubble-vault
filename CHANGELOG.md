@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- Profile key `layout.finder` (`absolute` | `relative-check` | `off`, default `absolute`). With `relative-check`, the `shortcuts` rule compares only the folder inside the vault, so a vault synced between hosts with different vault folders keeps each host's Finder button instead of rewriting it back and forth; a wrong folder, a `..` segment or a path outside the vault is still reported and fixed with this host's vault folder. `off` writes and checks no Finder buttons.
+- Profile key `layout.finder` (`absolute` | `relative-check` | `off`, default `absolute`). With `relative-check`, the `shortcuts` rule compares only the folder inside the vault, so a vault synced between hosts with different vault folders keeps each host's Finder button instead of rewriting it back and forth; a wrong folder, a `..` segment or a path outside the vault is still reported and fixed with this host's vault folder. `off` writes and checks no Finder buttons. Older `bvault` versions reject a profile that sets this key.
 
 ## [2.0.0] - 2026-12-02
 
