@@ -196,19 +196,18 @@ fn describe(format: FieldFormat) -> &'static str {
     }
 }
 
-/// The 1-based line of `key:` in the frontmatter, if any.
+/// The 1-based line of `key:` (plain or quoted) in the frontmatter, if any.
 fn key_line(text: &str, key: &str) -> Option<usize> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.split('\n').enumerate();
     if lines.next()?.1.trim_end() != "---" {
         return None;
     }
-    let prefix = format!("{key}:");
     for (index, line) in lines {
         if matches!(line.trim_end(), "---" | "...") {
             return None;
         }
-        if line.starts_with(&prefix) {
+        if crate::frontmatter::value_start(line, key).is_some() {
             return Some(index + 1);
         }
     }

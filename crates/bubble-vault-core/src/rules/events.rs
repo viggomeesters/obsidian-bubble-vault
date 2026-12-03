@@ -431,6 +431,24 @@ mod tests {
     }
 
     #[test]
+    fn quoted_keys_count_as_present() {
+        // The nutrition notes quote their keys; none may be added a second time.
+        let note = "---\n\"activity_contract\": \"provenance-v1\"\n\"category\": \"nutrition\"\n\"created\": \"2026-10-15\"\n'type': \"note\"\n\"source\": mail\ncssclasses: [folder-note, vault-navigation, vault-dashboard, vault-event, vault-event-v1-1, vault-event-compact]\n---\n# Soup\n";
+        let found = run(PATH, note);
+        assert_eq!(found.len(), 1);
+        let after = apply(&found[0]);
+        for key in ["type", "category", "created", "activity_contract"] {
+            assert!(
+                !after.contains(&format!("\n{key}:")),
+                "{key} added again: {after}"
+            );
+        }
+        assert!(after.contains("\"created\": \"2026-10-15\""), "{after}");
+        assert!(after.contains(&format!("cssclasses: {CLASSES}")), "{after}");
+        assert!(run(PATH, &after).is_empty());
+    }
+
+    #[test]
     fn wikis_are_not_events() {
         assert!(run("dossiers/topic/topic.md", "# Topic\n").is_empty());
     }

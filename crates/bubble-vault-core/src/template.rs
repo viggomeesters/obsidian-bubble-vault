@@ -153,9 +153,13 @@ pub struct Wiki<'a> {
     pub base: Option<&'a str>,
 }
 
-/// The key of a `key: value` frontmatter line.
+/// The key of a `key: value` frontmatter line, without quotes around it.
 fn key(line: &str) -> &str {
-    line.split_once(':').map_or("", |(k, _)| k.trim())
+    let k = line.split_once(':').map_or("", |(k, _)| k.trim());
+    ['"', '\'']
+        .iter()
+        .find_map(|q| k.strip_prefix(*q)?.strip_suffix(*q))
+        .unwrap_or(k)
 }
 
 /// A new wiki: frontmatter from its template (`layout.add` lines replace the
@@ -704,4 +708,15 @@ views:
         open_view = table(w.open_tasks, "formula.open == 1"),
         summary = w.task_summary,
     )
+}
+
+#[cfg(test)]
+mod key_tests {
+    #[test]
+    fn quoted_template_keys_match_plain_ones() {
+        assert_eq!(super::key("\"type\": wiki"), "type");
+        assert_eq!(super::key("'category': x"), "category");
+        assert_eq!(super::key("cssclasses: [a]"), "cssclasses");
+        assert_eq!(super::key("\"odd': x"), "\"odd'");
+    }
 }
