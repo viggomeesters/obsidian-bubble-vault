@@ -8,6 +8,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `bvault task stage` works without a raw layer: with no `[layers] raw` the task becomes a dated event package in the project itself, `<project>/<YYYYMMDD>-<slug>/<YYYYMMDD>-<slug>.md`, with the event fields and the link to the staged file as its first bubble, so the new note passes the rules. `raw adopt` still needs a raw layer.
 - Profile key `tasks.code_field` (default `code`): the frontmatter key of the project note that holds `{code}` for `tasks.id_pattern` and `layers.raw_id_pattern`. Older `bvault` versions reject a profile that sets it.
+- Profile key `links.aliases` (`drop` | `keep`, default `drop`): with `keep`, `link-style` leaves the label of `[[slug|label]]` alone and reports only an unneeded folder path. Also in the plugin settings. Older `bvault` versions reject a profile that sets it.
 
 ### Fixed
 

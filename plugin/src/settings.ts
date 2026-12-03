@@ -298,6 +298,16 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 				any: "Any",
 			},
 		);
+		dropdown(
+			el,
+			"links.aliases",
+			"Link labels",
+			"What the link check does with [[note|label]].",
+			{
+				drop: "Drop: bare [[note]]",
+				keep: "Keep",
+			},
+		);
 		toggle(
 			el,
 			"naming.event_package",
