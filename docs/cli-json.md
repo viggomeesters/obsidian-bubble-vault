@@ -143,6 +143,15 @@ bvault assign inbox/20261201-roof/20261201-roof.md "Garden" --new --vault ~/Note
 
 Moves an event or task package into the dossier or contact wiki folder `<owner>` and behaves like `package` on the result: same check, transaction and `bubble-vault.apply.v1` output. The note's own edit (Back, Finder, frontmatter links to the old wiki, the task category of the new wiki unless it was set by hand, and the bubble "Assigned to [[owner]]") is one `replace` at its old path, followed by the renames; a taken name gets `-2`, `-3` …. With `--new`, `<owner>` is the name of a new dossier: its files and its tile on the dossiers page come first in the write set. A note that is not an event or task, a folder that is not a wiki, or the wiki it is already in is refused (exit 2).
 
+## `bvault wiki new <title> --in <folder>`
+
+```bash
+bvault wiki new "Ada Lovelace" --in contacts/people --vault ~/Notes --json
+bvault wiki new "Garden" --in dossiers --vault ~/Notes --dry-run --json
+```
+
+Makes a wiki the way **+ New wiki** does from the navigation page of `<folder>` (`<folder>/<name>.md`): a dossier, or a person or organization contact card, from the profile's wiki template for that folder (`[[templates.wiki]]`), with a new random `{id}`, its own events and tasks Bases and a tile on the navigation page. A taken name gets `-2`, `-3` …, with its own id. Output, check and transaction are those of `apply` (`bubble-vault.apply.v1`, `--dry-run`, `--allow-findings`, `--at`). A folder whose folder note is missing, the inbox, or a wiki instead of a navigation page is refused (exit 2); a nested folder such as `contacts/people` needs to be in `layout.navigation` to be a navigation page.
+
 ## `bvault move --note <event> --to <wiki>`
 
 ```bash

@@ -1,0 +1,187 @@
+//! End-to-end tests for `bvault wiki new`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const PROFILE: &str = r#"[folders]
+contacts = "contacts"
+
+[layout]
+navigation = ["contacts/people"]
+
+[[templates.wiki]]
+category = "dossier"
+type = "wiki"
+folder = "dossiers"
+frontmatter = "layer: wiki"
+blocks = ["events", "tasks"]
+
+[[templates.wiki]]
+category = "person"
+type = "entity"
+folder = "contacts/people"
+frontmatter = """
+id: {id}
+contact_kind: person
+name: {title}"""
+blocks = ["events", "tasks", "toc"]
+"#;
+
+fn vault(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("bvault-wiki-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    for (path, text) in [
+        (".bubble-vault/profile.toml", PROFILE),
+        ("contacts/people/people.md", "# People\n\n> [!navigation]\n"),
+        ("dossiers/dossiers.md", "# Dossiers\n\n> [!navigation]\n"),
+        ("inbox/inbox.md", "# Inbox\n"),
+        (
+            "dossiers/house/house.md",
+            "---\ncategory: dossier\n---\n\n# House\n",
+        ),
+    ] {
+        let file = dir.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    dir
+}
+
+fn bvault(v: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_bvault"))
+        .args(args)
+        .args(["--vault", v.to_str().unwrap(), "--at", "2026-12-03T10:00"])
+        .output()
+        .unwrap()
+}
+
+fn read(v: &Path, rel: &str) -> String {
+    fs::read_to_string(v.join(rel)).unwrap()
+}
+
+fn id_of(text: &str) -> String {
+    text.lines()
+        .find_map(|l| l.strip_prefix("id: "))
+        .expect("an id")
+        .to_string()
+}
+
+#[test]
+fn makes_a_person_card_with_an_id_bases_and_a_tile() {
+    let v = vault("person");
+    let out = bvault(
+        &v,
+        &[
+            "wiki",
+            "new",
+            "Ada",
+            "Lovelace",
+            "--in",
+            "contacts/people/",
+            "--json",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["schema"], "bubble-vault.apply.v1");
+    assert_eq!(json["applied"], true);
+    assert_eq!(
+        json["findings"],
+        serde_json::json!([]),
+        "a new wiki passes every check"
+    );
+    let card = read(&v, "contacts/people/ada-lovelace/ada-lovelace.md");
+    assert!(
+        card.contains("type: entity\ncategory: \"person\"\n"),
+        "{card}"
+    );
+    assert!(
+        card.contains("contact_kind: person\nname: \"Ada Lovelace\"\n"),
+        "{card}"
+    );
+    assert!(card.contains("# Ada Lovelace\n"), "{card}");
+    let id = id_of(&card);
+    assert_eq!(id.len(), 36, "{id}");
+    assert!(
+        v.join("contacts/people/ada-lovelace/ada-lovelace-events.base")
+            .is_file()
+    );
+    assert!(
+        v.join("contacts/people/ada-lovelace/ada-lovelace-taken.base")
+            .is_file()
+    );
+    assert!(
+        read(&v, "contacts/people/people.md")
+            .contains("> - [[contacts/people/ada-lovelace/ada-lovelace|Ada Lovelace]]\n")
+    );
+
+    // The same name again gets -2 and its own id.
+    let out = bvault(
+        &v,
+        &["wiki", "new", "Ada Lovelace", "--in", "contacts/people"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let second = read(&v, "contacts/people/ada-lovelace-2/ada-lovelace-2.md");
+    assert_ne!(id_of(&second), id, "every card has its own id");
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn dry_run_writes_nothing_and_a_dossier_uses_its_template() {
+    let v = vault("dossier");
+    let before = read(&v, "dossiers/dossiers.md");
+    let out = bvault(
+        &v,
+        &["wiki", "new", "Garden", "--in", "dossiers", "--dry-run"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("would create dossiers/garden/garden.md"),
+        "{text}"
+    );
+    assert!(text.contains("would edit dossiers/dossiers.md"), "{text}");
+    assert!(!v.join("dossiers/garden").exists());
+    assert_eq!(read(&v, "dossiers/dossiers.md"), before);
+
+    let out = bvault(&v, &["wiki", "new", "Garden", "--in", "dossiers"]);
+    assert!(out.status.success(), "{out:?}");
+    let note = read(&v, "dossiers/garden/garden.md");
+    assert!(note.contains("category: \"dossier\"\n"), "{note}");
+    assert!(
+        !note.contains("\nid: "),
+        "the dossier template has no id: {note}"
+    );
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn refuses_a_folder_without_a_navigation_page() {
+    let v = vault("refuse");
+    let cases: [(&[&str], &str); 5] = [
+        (
+            &["--in", "inbox"],
+            "no wiki can be made from inbox/inbox.md",
+        ),
+        (
+            &["--in", "dossiers/house"],
+            "no wiki can be made from dossiers/house/house.md",
+        ),
+        (&["--in", "missing"], "missing/missing.md is missing"),
+        (&["--in", "../elsewhere"], "inside the vault"),
+        (&[], "--in"),
+    ];
+    for (extra, message) in cases {
+        let mut args = vec!["wiki", "new", "Someone"];
+        args.extend_from_slice(extra);
+        let out = bvault(&v, &args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(message), "{args:?}: {err}");
+    }
+    let out = bvault(&v, &["wiki", "new", "--in", "dossiers"]);
+    assert_eq!(out.status.code(), Some(2), "a title is required: {out:?}");
+    assert!(!v.join("dossiers/someone").exists());
+    fs::remove_dir_all(&v).unwrap();
+}
