@@ -8,6 +8,7 @@ use bubble_vault_core::bookmark::{self, Bookmark, Planned};
 use bubble_vault_core::capture::{self, Capture, Kind};
 use bubble_vault_core::date::{Date, DateTime};
 use bubble_vault_core::move_note;
+use bubble_vault_core::profile::Locale;
 use bubble_vault_core::task::{self, DateField, FromNote};
 use bubble_vault_core::to_bubbles::{self, Request};
 use bubble_vault_core::zone::{self, SourceTime};
@@ -41,14 +42,20 @@ pub fn load_profile(toml: &str) -> Result<String, JsError> {
         .tasks
         .states
         .iter()
-        .map(|s| serde_json::json!({ "id": s.id, "label": s.label }))
+        .map(|s| serde_json::json!({ "id": s.id, "label": s.label, "closed": s.closed }))
         .collect();
     Ok(serde_json::json!({
         "author": p.author,
         "heading": p.activity.heading,
         "dayCallout": p.activity.day_callout,
         "messageCallout": p.activity.message_callout,
+        "locale": match p.locale {
+            Locale::En => "en",
+            Locale::Nl => "nl",
+        },
         "inbox": p.folders.inbox,
+        "system": p.folders.system,
+        "templates": p.folders.templates,
         "taskField": p.tasks.field,
         "taskStates": states,
         "noteSource": p.capture.note_source,

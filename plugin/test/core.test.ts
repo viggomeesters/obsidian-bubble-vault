@@ -11,6 +11,13 @@ test("profile defaults and errors", () => {
   assert.equal(info.heading, "Activity");
   assert.equal(info.inbox, "inbox");
   assert.equal(info.navigationTileIcon, "folder");
+  assert.equal(info.locale, "en");
+  assert.equal(info.system, "system");
+  assert.equal(info.templates, "");
+  assert.deepEqual(
+    info.taskStates.filter((s: { closed: boolean }) => s.closed).map((s: { id: string }) => s.id),
+    ["done", "cancelled"],
+  );
   assert.throws(() => wasm.loadProfile("nope = 1"), /profile\.toml/);
 });
 

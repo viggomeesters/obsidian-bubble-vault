@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `bvault task list [--scope <folder>] [--all] [--json]`: a read-only list of the task notes, each open one in a bucket (`overdue`, `today`, `scheduled`, `unplanned`) from its plan date and deadline. JSON schema `bubble-vault.tasks.v1`. A task state can be marked `closed = true` in `[tasks] states` (by default `done` and `cancelled`); those tasks are left out unless `--all` is given. A profile that sets its own states without `closed` lists every task as open (#108).
+- The plugin renders the `wiki-toc` block it writes, and the `vault-event-detail`, `vault-task-detail`, `vault-task-summary`, `vault-raw-summary`, `vault-template-summary` and `vault-inbox-summary` blocks, with the markup and classes of the separate `vault-wiki-toc` and `vault-raw-summary` plugins, which can be turned off. Folders, task states and the table-of-contents language come from the profile; task summaries count states marked `closed = true` as completed (#111).
 
 ## [2.3.1] - 2026-12-03
 

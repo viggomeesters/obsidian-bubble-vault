@@ -88,6 +88,20 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 | AI prompt | `note.ai-prompt` | Copies a prompt to process the unprocessed events of a wiki, or one event, into the wiki |
 | Check | `check.note`, `check.folder`, `check.vault` | Runs the rules |
 
+## Code blocks
+
+The plugin renders these empty code blocks in reading view and Live Preview. Folders, task states and labels come from the profile.
+
+| Block | Where it renders | What it shows |
+| --- | --- | --- |
+| `wiki-toc` | A wiki folder note (`layer: wiki`, cssclass `vault-wiki-direct`), a guide in a `wiki/` folder (`vault-wiki-overview`) or `wiki/wiki.md` | A table of contents of the H2 headings, from four headings on |
+| `vault-event-detail` | Any event | Wiki status, the event or task date and when it was processed |
+| `vault-task-detail` | A task (`type: task`) | Status and plan date |
+| `vault-task-summary` | A dossier folder note with cssclass `vault-dossier-dashboard` | Tasks below it, open and closed per state; `closed = true` in `[tasks] states` marks the closed ones |
+| `vault-raw-summary` | `raw/raw.md` | Processed, unprocessed and broken sources below it |
+| `vault-template-summary` | The folder note of `folders.templates`, or of `<system>/templates` | Agent, folder-note and other templates |
+| `vault-inbox-summary` | The folder note of `folders.inbox` | Inbox packages, tasks and others |
+
 ## Profile
 
 The profile lives at `<vault>/.bubble-vault/profile.toml`. Without it, sensible defaults apply. Change it in **Settings → Bubble Vault**, or write only the keys you want to change by hand:

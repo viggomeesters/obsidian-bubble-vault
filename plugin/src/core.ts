@@ -17,9 +17,15 @@ export interface ProfileInfo {
   heading: string;
   dayCallout: string;
   messageCallout: string;
+  /** Language of fixed labels: "en" or "nl". */
+  locale: "en" | "nl";
   inbox: string;
+  system: string;
+  /** The templates folder; empty when the profile names none. */
+  templates: string;
   taskField: string;
-  taskStates: { id: string; label: string }[];
+  /** `closed` marks a finished state, such as done or cancelled. */
+  taskStates: { id: string; label: string; closed: boolean }[];
   noteSource: string;
   taskSource: string;
   bookmarkSource: string;
