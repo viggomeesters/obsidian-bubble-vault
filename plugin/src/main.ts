@@ -282,6 +282,9 @@ export default class BubbleVaultPlugin extends Plugin {
 			}
 		})();
 		this.infoCache = { at: now, info };
+		info.catch(() => {
+			if (this.infoCache?.info === info) this.infoCache = null;
+		});
 		return info;
 	}
 
