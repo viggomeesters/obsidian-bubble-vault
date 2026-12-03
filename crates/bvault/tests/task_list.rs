@@ -132,7 +132,7 @@ fn text_output_and_writes_nothing() {
     let lines: Vec<_> = text.lines().collect();
     assert_eq!(lines.len(), 4, "{text}");
     assert!(
-        lines[0].starts_with("overdue    dossiers/garden/tiles/tiles.md"),
+        lines[0].starts_with("overdue    dossiers/garden/tiles/tiles.md  Order tiles  🔵 waiting"),
         "{text}"
     );
     assert!(lines[0].ends_with("deadline 2026-12-01"), "{text}");

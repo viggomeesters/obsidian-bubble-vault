@@ -944,6 +944,10 @@ mod tests {
             Bucket::Scheduled
         );
         assert_eq!(bucket(None, d("2026-12-20"), today), Bucket::Scheduled);
+        assert_eq!(
+            bucket(d("2026-12-09"), d("2026-12-03"), today),
+            Bucket::Today
+        );
     }
 
     #[test]
@@ -1008,5 +1012,42 @@ mod tests {
             (open[0].path.as_str(), open[0].state.as_deref()),
             ("y.md", None)
         );
+    }
+
+    #[test]
+    fn list_sorts_within_a_bucket_and_keeps_odd_dates() {
+        let p = Profile::default();
+        let today = Date::parse("2026-12-03").unwrap();
+        let t = |dates: &str| format!("---\ntype: task\nstatus: \"🔴 to-do\"\n{dates}---\n");
+        let (a, b, c, d, e) = (
+            t("due: 2026-12-02\n"),
+            t("due: 2026-11-01\nwork_date: 2026-12-20\n"),
+            t("work_date: 2026-12-20\n"),
+            t("work_date: 2026-12-05\n"),
+            t("due: 2026-12-01T09:00\n"),
+        );
+        let notes = [
+            ("a.md", a.as_str()),
+            ("b.md", b.as_str()),
+            ("c.md", c.as_str()),
+            ("d.md", d.as_str()),
+            ("e.md", e.as_str()),
+        ];
+        let out = list(&p, notes, today, false);
+        let rows: Vec<_> = out
+            .iter()
+            .map(|l| (l.path.as_str(), l.bucket.unwrap()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("b.md", Bucket::Overdue),
+                ("a.md", Bucket::Overdue),
+                ("d.md", Bucket::Scheduled),
+                ("c.md", Bucket::Scheduled),
+                ("e.md", Bucket::Unplanned),
+            ]
+        );
+        assert_eq!(out[4].deadline.as_deref(), Some("2026-12-01T09:00"));
     }
 }

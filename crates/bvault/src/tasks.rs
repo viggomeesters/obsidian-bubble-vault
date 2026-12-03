@@ -355,8 +355,9 @@ pub(crate) fn list(flags: &Flags) -> Result<(), String> {
     for t in &tasks {
         let bucket = t.bucket.map_or("closed", |b| b.id());
         let mut line = format!(
-            "{bucket:<9}  {}  {}",
+            "{bucket:<9}  {}  {}  {}",
             t.path,
+            t.title,
             t.status.as_deref().unwrap_or("-")
         );
         if let Some(plan) = &t.plan {
