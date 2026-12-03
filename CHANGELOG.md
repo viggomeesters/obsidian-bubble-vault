@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-03
+
 ### Fixed
 
 - Quoted frontmatter keys (`"type": note`, `'type': note`) count as present. Before, `event-frontmatter` added a second, unquoted key with its own value, and `schema-required` reported the field as missing (#103).
@@ -152,7 +154,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.3.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.3.1...HEAD
+[2.3.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.3.0...2.3.1
 [2.3.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.2.0...2.3.0
 [2.2.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.1.0...2.2.0
 [2.1.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.0.0...2.1.0
