@@ -665,4 +665,18 @@ mod tests {
         }
         assert!(list.contains(&("rules.empty-folder".into(), Setting::Text("fix".into()))));
     }
+
+    #[test]
+    fn link_aliases_is_a_choice_in_its_own_table() {
+        let base = "author = \"Sam\"\n";
+        assert_eq!(set(base, "links.aliases", text("drop")).unwrap(), base);
+        let keep = set(base, "links.aliases", text("keep")).unwrap();
+        assert_eq!(keep, "author = \"Sam\"\n\n[links]\naliases = \"keep\"\n");
+        assert!(set(base, "links.aliases", text("label")).is_err());
+        assert!(
+            !set(&keep, "links.aliases", None)
+                .unwrap()
+                .contains("aliases")
+        );
+    }
 }

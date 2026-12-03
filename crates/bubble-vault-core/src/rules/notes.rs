@@ -7,8 +7,8 @@
 //! - `loose-activity-text`: text in the Activity section outside a bubble,
 //!   and in an event also text above it (or in an event without one); the
 //!   fix wraps it into bubbles, as Note to Bubbles does.
-//! - `link-style`: wikilinks with an alias (unless `links.aliases = "keep"`),
-//!   or with a folder path where the name alone is unique; and Markdown links (`[x](a.md)`) that point to
+//! - `link-style`: wikilinks with an alias (unless `links.aliases` is
+//!   `keep`), or with a folder path where the name alone is unique; and Markdown links (`[x](a.md)`) that point to
 //!   no file or folder.
 
 use std::collections::BTreeMap;
