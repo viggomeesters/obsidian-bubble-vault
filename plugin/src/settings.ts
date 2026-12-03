@@ -65,6 +65,7 @@ export const RULES: Record<string, [string, string]> = {
 	"index-missing-child": ["Index: missing children", "A navigation page lists every direct subfolder and note (off by default)."],
 	"index-dead-link": ["Index: dead links", "A navigation page links to a note that does not exist (off by default)."],
 	"index-orphan": ["Index: orphans", "A wiki or navigation page no folder note links to (off by default)."],
+	"wiki-missing-child": ["Wiki: missing subfolders", "A wiki links to the folder note of every direct, undated subfolder (off by default)."],
 	"navigation-tile-style": ["Navigation tile style", "Tiles styled one by one in a CSS snippet, or dead tile CSS"],
 	"raw-package": ["Raw packages", "Each file in a raw layer sits in its own package with a folder note."],
 	"wiki-raw-link": ["Wiki links to raw", "Wiki notes link to a raw package's note, not to its files."],

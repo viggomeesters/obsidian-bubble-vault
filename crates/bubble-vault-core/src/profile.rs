@@ -700,7 +700,9 @@ fn default_rule_mode(rule: &str) -> RuleMode {
         | "readme-instead-of-folder-note"
         | "event-package-mismatch" => RuleMode::Fix,
         // The navigation group is opt-in.
-        "index-missing-child" | "index-dead-link" | "index-orphan" => RuleMode::Off,
+        "index-missing-child" | "index-dead-link" | "index-orphan" | "wiki-missing-child" => {
+            RuleMode::Off
+        }
         _ => RuleMode::Report,
     }
 }
