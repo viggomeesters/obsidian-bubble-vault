@@ -135,6 +135,16 @@ project_meta = ["status", "start"]  # frontmatter fields of the [!info|project-m
 [links]
 aliases = "drop"                  # link-style: drop | keep the label of [[slug|label]]
 
+[schema]                          # the frontmatter contract; empty = no checks
+# [schema.formats]                # checked wherever the field has a value
+# created = "date"                # date (YYYY-MM-DD) | month (YYYY-MM) | bool | wikilink
+# [[schema.rules]]                # one per kind of note
+# folder = "contacts"             # optional: only notes in this folder or below it
+# match = { type = "task" }       # optional: every field must equal its value
+# required = ["category", "status"]
+# values = { status = ["todo", "done"] }   # list items are checked one by one
+# unique = ["id"]                 # no two matched notes share the value
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
@@ -278,6 +288,9 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `raw-package` | with `[layers] raw` set: a loose file directly in a raw folder, or a raw package without its folder note | move the file into its own package with a folder note; create the missing folder note |
 | `wiki-raw-link` | with `[layers]` set: a note in a wiki layer that links to a file inside a raw package (embeds are left alone) | link to the package note instead |
 | `mail-manifest` | with `[layers] raw` set: a mail manifest (`mail.manifest` in a raw package that declares `schema = "bubble-vault.mail-manifest.v1"` or whose folder note has `mail.message_id_field`; other `manifest.toml` files are left alone) with a wrong shape, or a listed file that is missing or whose size or SHA-256 differs. Checked by `bvault check` only, since it reads every file's bytes | report only |
+| `schema-required` | with `[schema]`: a note a `[[schema.rules]]` entry matches (by `folder` and `match`) without one of its `required` fields, or with it empty | report only |
+| `schema-value` | with `[schema]`: a value outside the rule's `values` (each list item checked), or a value that breaks its format in `[schema.formats]` (`date`, `month`, `bool`, `wikilink`; checked in every note) | report only |
+| `schema-unique` | with `[schema]`: two notes a rule matches with the same value of a field in its `unique` list; the later path is reported | report only |
 
 ## 7. Architecture
 

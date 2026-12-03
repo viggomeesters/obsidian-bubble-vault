@@ -32,6 +32,7 @@ pub struct Profile {
     pub ai: Ai,
     pub templates: Templates,
     pub links: Links,
+    pub schema: Schema,
     pub rules: BTreeMap<String, RuleMode>,
 }
 
@@ -155,6 +156,47 @@ pub enum FinderMode {
     /// No Finder buttons: new notes get none and the check leaves existing
     /// ones alone.
     Off,
+}
+
+/// The frontmatter contract: field formats and rules per kind of note,
+/// checked by `schema-required`, `schema-value` and `schema-unique`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Schema {
+    /// The format of a field, checked wherever the field holds a value.
+    pub formats: BTreeMap<String, FieldFormat>,
+    pub rules: Vec<SchemaRule>,
+}
+
+/// The format a frontmatter value must have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldFormat {
+    /// `YYYY-MM-DD`, a real day.
+    Date,
+    /// `YYYY-MM`.
+    Month,
+    /// `true` or `false`.
+    Bool,
+    /// One wikilink, `[[slug]]`.
+    Wikilink,
+}
+
+/// What a kind of note must hold. A note is matched when it sits in
+/// `folder` (or below it) and every `match` field equals its value; an
+/// empty `folder` and `match` match every note.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SchemaRule {
+    pub folder: String,
+    #[serde(rename = "match")]
+    pub matches: BTreeMap<String, String>,
+    /// Fields that must be present with a value.
+    pub required: Vec<String>,
+    /// The values a field may hold; every item of a list is checked.
+    pub values: BTreeMap<String, Vec<String>>,
+    /// Fields whose value no two matched notes may share.
+    pub unique: Vec<String>,
 }
 
 /// How wikilinks are written.
@@ -662,10 +704,65 @@ impl Profile {
             }
             labels.push(label);
         }
+        self.validate_schema()?;
         crate::prompt::check_template(&self.ai.wiki_prompt)
             .map_err(|e| format!("ai.wiki_prompt: {e}"))?;
         crate::prompt::check_template(&self.ai.event_prompt)
             .map_err(|e| format!("ai.event_prompt: {e}"))?;
+        Ok(())
+    }
+
+    fn validate_schema(&self) -> Result<(), String> {
+        let key = |where_: &str, field: &str| {
+            if crate::frontmatter::is_plain_key(field) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{where_}: {field:?} is not a frontmatter key (letters, digits, - and _)"
+                ))
+            }
+        };
+        for field in self.schema.formats.keys() {
+            key("schema.formats", field)?;
+        }
+        for (i, rule) in self.schema.rules.iter().enumerate() {
+            let at = format!("schema.rules[{i}]");
+            let folder = rule.folder.trim_matches('/');
+            if folder.split('/').any(|p| p == "." || p == "..") || folder.contains('\\') {
+                return Err(format!(
+                    "{at}.folder = {:?}: use a folder inside the vault, with / between folders",
+                    rule.folder
+                ));
+            }
+            for (field, want) in &rule.matches {
+                key(&format!("{at}.match"), field)?;
+                if want.trim().is_empty() {
+                    return Err(format!("{at}.match.{field}: an empty value never matches"));
+                }
+            }
+            for (name, list) in [("required", &rule.required), ("unique", &rule.unique)] {
+                for (n, field) in list.iter().enumerate() {
+                    key(&format!("{at}.{name}"), field)?;
+                    if list[..n].contains(field) {
+                        return Err(format!("{at}.{name}: {field:?} is listed twice"));
+                    }
+                }
+            }
+            for (field, allowed) in &rule.values {
+                key(&format!("{at}.values"), field)?;
+                if allowed.is_empty() {
+                    return Err(format!("{at}.values.{field}: list at least one value"));
+                }
+                if allowed.iter().any(|v| v.trim().is_empty()) {
+                    return Err(format!("{at}.values.{field}: an empty value is never held"));
+                }
+            }
+            if rule.required.is_empty() && rule.values.is_empty() && rule.unique.is_empty() {
+                return Err(format!(
+                    "{at}: set required, values or unique, or remove the rule"
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -725,6 +822,7 @@ impl Default for Profile {
             ai: Ai::default(),
             templates: Templates::default(),
             links: Links::default(),
+            schema: Schema::default(),
             rules: BTreeMap::new(),
         }
     }
