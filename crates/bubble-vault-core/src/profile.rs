@@ -93,6 +93,8 @@ pub struct Tasks {
     /// Id of a task staged with `bvault task stage`: `{code}` and one
     /// counter such as `{nn}` (at least two digits).
     pub id_pattern: String,
+    /// The frontmatter key of the project note that holds `{code}`.
+    pub code_field: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -753,6 +755,7 @@ impl Default for Tasks {
             plan_field: "work_date".into(),
             deadline_field: "due".into(),
             id_pattern: "{code}-T{nn}".into(),
+            code_field: "code".into(),
         }
     }
 }

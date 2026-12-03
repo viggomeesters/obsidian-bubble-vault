@@ -122,9 +122,11 @@ folders left alone (conflicts); it writes nothing. adopt apply applies a
 saved plan, only when the vault is unchanged since, together with
 .bubble-vault/adopt-recovery.json; adopt recover undoes it with that file.
 task stage puts a file in a new package in the project's raw folder
-([layers] raw) with the next id from [tasks] id_pattern and its origin in
-`source`; a file outside the vault must be text and is copied, a file in
-the vault is moved. raw adopt does the same with an `adopted` date and an
+([layers] raw), or without a raw layer in a dated package in the project
+itself (<project>/<YYYYMMDD>-<slug>/), with the next id from [tasks]
+id_pattern ({code} from the project note's [tasks] code_field) and its
+origin in `source`; a file outside the vault must be text and is copied, a
+file in the vault is moved. raw adopt does the same with an `adopted` date and an
 id from [layers] raw_id_pattern, plus a bubble on the topic note when
 [layers] adopt_bubble is on. An .eml file with a Message-ID is a mail
 export: its package also gets the attachments and a manifest ([mail]) with

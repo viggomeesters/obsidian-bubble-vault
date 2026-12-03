@@ -349,6 +349,11 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 			name: "Task id pattern",
 			desc: "Id of a task made with bvault task stage. {code} is the project's code, {nn} a counter.",
 		});
+		text_(el, {
+			key: "tasks.code_field",
+			name: "Project code field",
+			desc: "Frontmatter key of the project note that holds {code}.",
+		});
 
 		new Setting(el).setName("Capture").setHeading();
 		dropdown(

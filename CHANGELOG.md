@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `bvault task stage` works without a raw layer: with no `[layers] raw` the task becomes a dated event package in the project itself, `<project>/<YYYYMMDD>-<slug>/<YYYYMMDD>-<slug>.md`, with the event fields and the link to the staged file as its first bubble, so the new note passes the rules. `raw adopt` still needs a raw layer.
+- Profile key `tasks.code_field` (default `code`): the frontmatter key of the project note that holds `{code}` for `tasks.id_pattern` and `layers.raw_id_pattern`. Older `bvault` versions reject a profile that sets it.
+
 ### Fixed
 
 - `folder-note-missing` no longer creates a note that other rules then report. An event package gets the event frontmatter (`type`, `category`, `created` and `event_date` from its name, the package folder as `source`, the event classes and `activity_contract`), its title and the navigation buttons; a dossier gets the wiki template with its Bases (an existing Base is kept). An event package whose name holds no valid date, or a folder that is neither, still gets only a title.
