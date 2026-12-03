@@ -568,3 +568,137 @@
   flex-direction: column;
   gap: var(--size-2-2);
 }
+
+/* ---- Summary and detail code blocks ------------------------------------
+ * vault-raw-summary, vault-task-summary, vault-template-summary,
+ * vault-inbox-summary, vault-event-detail and vault-task-detail. These
+ * class names predate the bv- prefix; vault CSS snippets rely on them. */
+.vault-raw-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.vault-raw-summary > div {
+  flex: 1 1 105px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--background-primary-alt);
+}
+
+:is(.vault-task-detail, .vault-event-detail) > div {
+  flex: 0 1 178px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+}
+
+:is(.vault-task-detail, .vault-event-detail) {
+  gap: 12px;
+  margin-block: 16px 24px;
+}
+
+:is(.vault-task-detail, .vault-event-detail) dd {
+  font-size: var(--font-ui-medium);
+}
+
+.vault-raw-summary + .vault-raw-summary {
+  margin-block-start: 8px;
+}
+
+.vault-raw-summary :is([data-tone="processed"], [data-tone="completed"]) {
+  --summary-accent: var(--color-green);
+}
+
+.vault-raw-summary :is([data-tone="unprocessed"], [data-tone="open"]) {
+  --summary-accent: var(--color-orange);
+}
+
+.vault-raw-summary [data-tone="issues"] {
+  --summary-accent: var(--color-red);
+}
+
+.vault-raw-summary :is([data-tone="processed"], [data-tone="unprocessed"], [data-tone="issues"], [data-tone="open"], [data-tone="completed"]) {
+  background: color-mix(in srgb, var(--summary-accent) 12%, var(--background-primary-alt));
+  box-shadow: inset 3px 0 var(--summary-accent);
+}
+
+.vault-raw-summary > [data-tone="total"] {
+  flex: 1 1 105px;
+}
+
+.vault-raw-summary > :is([data-tone="open"], [data-tone="completed"]) {
+  flex: 2 1 195px;
+}
+
+.vault-raw-summary:has(> [data-tone="total"]) {
+  container-type: inline-size;
+}
+
+@container (max-width: 520px) {
+  .vault-raw-summary > :is([data-tone="total"], [data-tone="open"], [data-tone="completed"]) {
+    flex-basis: 100%;
+  }
+}
+
+.vault-task-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--background-modifier-border);
+}
+
+.vault-task-breakdown > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.vault-raw-summary .vault-task-breakdown dd {
+  font-size: var(--font-ui-small);
+}
+
+.vault-raw-summary dt {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.vault-raw-summary dd {
+  margin: 0;
+  font-size: var(--font-ui-large);
+  font-weight: var(--font-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bases tables on dossier dashboards (cssclass vault-dossier-dashboard) and
+ * raw hubs (raw-hub-table). */
+:is(.vault-dossier-dashboard, .raw-hub-table) .bases-embed .bases-table-container {
+  --bases-table-column-border-width: 0px;
+  --table-border-color: color-mix(in srgb, var(--text-normal) 9%, transparent);
+  --bases-table-border-color: var(--table-border-color);
+  margin-block-start: 8px;
+  border-radius: 8px;
+  background: var(--background-primary-alt);
+}
+
+:is(.vault-dossier-dashboard, .raw-hub-table) .bases-embed .bases-thead {
+  min-inline-size: 100%;
+  border-radius: 8px 8px 0 0;
+  background: color-mix(in srgb, var(--text-normal) 5%, var(--background-primary-alt));
+}
+
+:is(.vault-dossier-dashboard, .raw-hub-table) .bases-embed .bases-tbody {
+  border-radius: 0 0 8px 8px;
+  background-color: var(--background-primary-alt);
+}
+
+/* Status and date reserve 132px + 110px in both shared Bases. */
+:is(.vault-dossier-dashboard, .raw-hub-table) .bases-embed :is(
+  .bases-thead .bases-tr > .bases-td:nth-child(3):last-child,
+  .bases-tbody .bases-tr > .bases-td[data-property="formula.filename"]:last-child
+) {
+  min-inline-size: calc(100% - 242px);
+}

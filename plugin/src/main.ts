@@ -36,6 +36,7 @@ import {
 	core,
 	type ProfileInfo,
 } from "./core.ts";
+import { registerBlocks } from "./blocks.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
 import { hotkeyLabel, submitOnEnter } from "./keys.ts";
 import { fixState, looseMessage } from "./state.ts";
@@ -91,6 +92,8 @@ export default class BubbleVaultPlugin extends Plugin {
 			const icon = await this.tileIcon();
 			for (const block of blocks) navigationTiles(block, icon);
 		});
+
+		registerBlocks(this, () => this.renderInfo());
 
 		this.addRibbonIcon(
 			"message-square-plus",
@@ -261,25 +264,33 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 	}
 
-	private tileIconCache: { at: number; icon: Promise<string> } | null = null;
+	private infoCache: { at: number; info: Promise<ProfileInfo> } | null = null;
 
-	/** The navigation tile icon of the profile; `folder` when it cannot be
-	 * read. The profile sits in a hidden folder without vault events, so the
-	 * icon is read again after a few seconds rather than on every render. */
-	tileIcon(): Promise<string> {
+	/** The profile for rendering; the defaults when it cannot be read. The
+	 * profile sits in a hidden folder without vault events, so it is read
+	 * again after a few seconds rather than on every render. */
+	renderInfo(): Promise<ProfileInfo> {
 		const now = Date.now();
-		if (this.tileIconCache && now - this.tileIconCache.at < 5000) return this.tileIconCache.icon;
-		const icon = (async () => {
+		if (this.infoCache && now - this.infoCache.at < 5000) return this.infoCache.info;
+		const info = (async () => {
 			const adapter = this.app.vault.adapter;
 			try {
 				const toml = (await adapter.exists(PROFILE_PATH)) ? await adapter.read(PROFILE_PATH) : "";
-				return core.loadProfile(toml).navigationTileIcon || "folder";
+				return core.loadProfile(toml);
 			} catch {
-				return "folder";
+				return core.loadProfile("");
 			}
 		})();
-		this.tileIconCache = { at: now, icon };
-		return icon;
+		this.infoCache = { at: now, info };
+		info.catch(() => {
+			if (this.infoCache?.info === info) this.infoCache = null;
+		});
+		return info;
+	}
+
+	/** The navigation tile icon of the profile; `folder` when it has none. */
+	async tileIcon(): Promise<string> {
+		return (await this.renderInfo()).navigationTileIcon || "folder";
 	}
 
 	// ---- Actions -----------------------------------------------------------
