@@ -126,7 +126,7 @@ wiki new makes a wiki as + New wiki does from the navigation page of
 --in (<folder>/<name>.md): a dossier, or a person or organization contact
 card, from the profile's wiki template for that folder, with a new {id},
 its Bases and a tile on the navigation page. A taken name gets -2, -3 ….
-It writes like apply.
+A wiki that would land outside --in is refused. It writes like apply.
 adopt plan prints, as JSON, how the vault's folders would be renamed to the
 profile's folders (00-inbox -> inbox), the links that change and the
 folders left alone (conflicts); it writes nothing. adopt apply applies a

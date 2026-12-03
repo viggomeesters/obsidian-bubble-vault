@@ -16,18 +16,43 @@ use crate::{Exit, Flags, load, writes};
 pub(crate) fn new(flags: &Flags, title: &str) -> Result<Exit, String> {
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
-    let folder = flags.required("in")?.trim_matches('/').to_string();
-    if folder.is_empty() {
-        return Err("--in needs a folder".into());
-    }
-    inside(&root, &folder)?;
+    let folder = folder(flags.required("in")?)?;
     let at = crate::clock::at(flags, &profile)?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
     let name = folder.rsplit('/').next().unwrap_or(&folder);
     let page = format!("{folder}/{name}.md");
-    let (_, changes) = plan(&profile, &snap, &page, title, at, root.to_str())?;
+    let (path, changes) = plan(&profile, &snap, &page, title, at, root.to_str())?;
+    inside(&root, &folder)?;
+    // + New wiki puts a wiki from a folder that is no wiki area under the
+    // dossiers folder; the CLI makes it only where --in says.
+    let landed = path.rsplitn(3, '/').nth(2).unwrap_or("");
+    if landed != folder {
+        return Err(format!(
+            "a wiki from {folder} would be made in {landed}, not in {folder}; \
+             use --in {landed}"
+        ));
+    }
     let plan = WriteSet { changes };
     writes::apply_plan(flags, &root, &profile, &plan, &[])
+}
+
+/// `--in` as a vault-relative folder: `.` and empty parts dropped; an
+/// absolute path or `..` refused.
+fn folder(raw: &str) -> Result<String, String> {
+    if raw.starts_with('/') || raw.starts_with('\\') {
+        return Err(format!("--in {raw}: give a folder relative to the vault"));
+    }
+    let parts: Vec<&str> = raw
+        .split(['/', '\\'])
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    if parts.contains(&"..") {
+        return Err(format!("--in {raw}: the folder must stay inside the vault"));
+    }
+    if parts.is_empty() {
+        return Err("--in needs a folder".into());
+    }
+    Ok(parts.join("/"))
 }
 
 /// The files of a new wiki made from the navigation page `page`, its tile

@@ -35,6 +35,7 @@ fn vault(name: &str) -> PathBuf {
         (".bubble-vault/profile.toml", PROFILE),
         ("contacts/people/people.md", "# People\n\n> [!navigation]\n"),
         ("dossiers/dossiers.md", "# Dossiers\n\n> [!navigation]\n"),
+        ("contacts/contacts.md", "# Contacts\n\n> [!navigation]\n"),
         ("inbox/inbox.md", "# Inbox\n"),
         (
             "dossiers/house/house.md",
@@ -159,7 +160,7 @@ fn dry_run_writes_nothing_and_a_dossier_uses_its_template() {
 #[test]
 fn refuses_a_folder_without_a_navigation_page() {
     let v = vault("refuse");
-    let cases: [(&[&str], &str); 5] = [
+    let cases: [(&[&str], &str); 9] = [
         (
             &["--in", "inbox"],
             "no wiki can be made from inbox/inbox.md",
@@ -170,6 +171,13 @@ fn refuses_a_folder_without_a_navigation_page() {
         ),
         (&["--in", "missing"], "missing/missing.md is missing"),
         (&["--in", "../elsewhere"], "inside the vault"),
+        (&["--in", "/dossiers"], "relative to the vault"),
+        (&["--in", "missing/deep"], "missing/deep/deep.md is missing"),
+        (
+            &["--in", "contacts"],
+            "would be made in dossiers, not in contacts",
+        ),
+        (&["--in", "./"], "--in needs a folder"),
         (&[], "--in"),
     ];
     for (extra, message) in cases {
@@ -183,5 +191,54 @@ fn refuses_a_folder_without_a_navigation_page() {
     let out = bvault(&v, &["wiki", "new", "--in", "dossiers"]);
     assert_eq!(out.status.code(), Some(2), "a title is required: {out:?}");
     assert!(!v.join("dossiers/someone").exists());
+
+    // ./ and doubled slashes are the same folder.
+    let out = bvault(
+        &v,
+        &["wiki", "new", "Someone", "--in", "./contacts//people"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert!(v.join("contacts/people/someone/someone.md").is_file());
     fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn assign_new_refuses_a_nested_dossiers_folder_that_is_no_navigation_page() {
+    let dir = std::env::temp_dir().join(format!("bvault-wiki-{}-assign", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    for (path, text) in [
+        (
+            ".bubble-vault/profile.toml",
+            "[folders]\ndossiers = \"areas/dossiers\"\n",
+        ),
+        ("areas/areas.md", "# Areas\n\n> [!navigation]\n"),
+        ("areas/dossiers/dossiers.md", "# Dossiers\n"),
+        ("inbox/inbox.md", "# Inbox\n"),
+        (
+            "inbox/20261201-roof/20261201-roof.md",
+            "---\ntype: event\n---\n\n# Roof\n",
+        ),
+    ] {
+        let file = dir.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let out = bvault(
+        &dir,
+        &[
+            "assign",
+            "inbox/20261201-roof/20261201-roof.md",
+            "areas/dossiers/garden",
+            "--new",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("no wiki can be made from areas/dossiers/dossiers.md"),
+        "{err}"
+    );
+    assert!(!dir.join("areas/dossiers/garden").exists());
+    assert!(dir.join("inbox/20261201-roof/20261201-roof.md").is_file());
+    fs::remove_dir_all(&dir).unwrap();
 }
