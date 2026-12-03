@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Quoted frontmatter keys (`"type": note`, `'type': note`) count as present. Before, `event-frontmatter` added a second, unquoted key with its own value, and `schema-required` reported the field as missing (#103).
+
 ## [2.3.0] - 2026-12-03
 
 ### Added
