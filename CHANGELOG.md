@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-03
+
 ### Added
 
 - `bvault task stage` works without a raw layer: with no `[layers] raw` the task becomes a dated event package in the project itself, `<project>/<YYYYMMDD>-<slug>/<YYYYMMDD>-<slug>.md`, with the event fields and the link to the staged file as its first bubble, so the new note passes the rules. `raw adopt` still needs a raw layer.
@@ -140,7 +142,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.1.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.2.0...HEAD
+[2.2.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.1.0...2.2.0
 [2.1.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.0.0...2.1.0
 [2.0.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.1.0...2.0.0
 [1.1.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.0.0...1.1.0
