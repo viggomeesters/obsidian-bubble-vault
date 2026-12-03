@@ -70,6 +70,9 @@ export const RULES: Record<string, [string, string]> = {
 	"raw-package": ["Raw packages", "Each file in a raw layer sits in its own package with a folder note."],
 	"wiki-raw-link": ["Wiki links to raw", "Wiki notes link to a raw package's note, not to its files."],
 	"mail-manifest": ["Mail manifests", "A mail package's manifest matches its files: size and SHA-256 of the mail and each attachment (checked by bvault check)."],
+	"schema-required": ["Schema: required fields", "Notes a [[schema.rules]] entry matches have its required fields."],
+	"schema-value": ["Schema: values and formats", "Fields hold a value from the rule's values and the format in [schema.formats]."],
+	"schema-unique": ["Schema: unique fields", "No two notes a rule matches share a value of its unique fields."],
 };
 
 export class BubbleVaultSettingTab extends PluginSettingTab {

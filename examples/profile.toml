@@ -177,6 +177,16 @@ blocks = ["events", "tasks", "toc"]
 [links]
 aliases = "drop"                  # link-style: drop | keep the label of [[slug|label]]
 
+[schema]                          # the frontmatter contract; empty = no checks
+# [schema.formats]                # checked wherever the field has a value
+# created = "date"                # date (YYYY-MM-DD) | month (YYYY-MM) | bool | wikilink
+# [[schema.rules]]                # one per kind of note
+# folder = "contacts"             # optional: only notes in this folder or below it
+# match = { type = "task" }       # optional: every field must equal its value
+# required = ["category", "status"]
+# values = { status = ["todo", "done"] }   # list items are checked one by one
+# unique = ["id"]                 # no two matched notes share the value
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
@@ -207,3 +217,6 @@ navigation-tile-style = "report"
 raw-package = "report"
 wiki-raw-link = "report"
 mail-manifest = "report"
+schema-required = "report"
+schema-value = "report"
+schema-unique = "report"

@@ -106,6 +106,23 @@ name-case = "off"
 empty-folder = "report"   # off | report | fix
 ```
 
+`[schema]` holds the vault's frontmatter contract, so it lives in the profile instead of separate schema files. `[schema.formats]` gives a field a format (`date`, `month`, `bool` or `wikilink`), checked wherever the field has a value. Each `[[schema.rules]]` entry applies to the notes in its `folder` (optional) whose frontmatter has every `match` value (optional), and lists the fields they need (`required`), the values a field may hold (`values`) and the fields no two of them may share (`unique`). The rules `schema-required`, `schema-value` and `schema-unique` report what breaks the contract; they have no fix, since the right value is not in the note.
+
+```toml
+[schema.formats]
+created = "date"
+
+[[schema.rules]]
+match = { type = "task" }
+required = ["category", "status"]
+values = { status = ["todo", "in-progress", "done"] }
+
+[[schema.rules]]
+folder = "contacts"
+required = ["id", "name"]
+unique = ["id"]
+```
+
 `folders.templates` names a templates folder that every rule leaves alone. `[layers]` with `raw = "raw"` and `wiki = "wiki"` turns on a raw and a wiki layer per topic: each source sits in its own raw package `<topic>/raw/<slug>/<slug>.md`, and wiki notes link to that package note. Both are off by default. `bvault task stage <file> --project <topic>` puts a file in a new raw package (without a raw layer: a dated event package `<topic>/<YYYYMMDD>-<slug>/` with the file as its first bubble) whose folder note is a task with the next id from `tasks.id_pattern` (default `{code}-T{nn}`, with `{code}` from the topic note's `tasks.code_field`, default `code`, e.g. `HOUSE-T08`) and the file's origin in `source`. A file in the vault is moved, a file from outside is copied: a text file as is, any other file (a PDF, an image) checked by size and SHA-256 before and after. The id and `source` stay when the package moves; `bvault resolve <id>` finds it again. `bvault raw adopt <file> --into <topic>` (needs a raw layer) takes in a source the same way, with an id from `layers.raw_id_pattern` (default `{code}-R{nn}`) and an `adopted` date instead of a task; with `layers.adopt_bubble = true` the topic note gets a bubble `Adopted [[package]]` with the original path or URI as its source. The original stays byte for byte the same. A mail export (an `.eml` file with a `Message-ID`) becomes a mail package: the original, its attachments and a manifest (`[mail] manifest`, default `manifest.toml`) with the message id, the date with its offset, the subject and each file's size and SHA-256; adopting the same mail again changes nothing, and `bvault check` validates the manifests (rule `mail-manifest`).
 
 The `[!info|project-meta]` bar of a project shows the fields of `templates.project_meta` with labels in the profile's language (with `locale = "nl"`: `client` → **Klant**, `project-code` → **Projectcode**, `owner` → **Eigenaar**, `end` → **Einde**; other fields get their name as label). `[templates.project_meta_labels]` sets your own label per field, and `[templates.project_meta_values]` a shown value per frontmatter value, for example `active = "actief"` (this applies to every field of the bar; each field needs its own label); the frontmatter stays the source and Fix renders the bar with these labels and values.
@@ -153,6 +170,9 @@ The settings tab writes into the same file and keeps your comments and other key
 | `navigation-tile-style` | a CSS rule in an active snippet that styles one navigation tile (`a[data-href…]` under `.vault-dashboard`/`.vault-navigation`), on the page with the tile; rules for notes that no longer exist on the snippet | back up the snippet and remove only those rules |
 | `raw-package` | with `[layers] raw`: a loose file in a raw folder, or a raw package without its folder note | move the file into its own package; create the folder note |
 | `wiki-raw-link` | with `[layers]`: a wiki-layer note linking to a file inside a raw package | link to the package note |
+| `schema-required` | with `[schema]`: a note a `[[schema.rules]]` entry matches (by `folder` and `match`) without one of its `required` fields, or with it empty | report only |
+| `schema-value` | with `[schema]`: a value outside the rule's `values` (each list item checked), or a value that breaks its format in `[schema.formats]` (`date`, `month`, `bool`, `wikilink`; checked in every note) | report only |
+| `schema-unique` | with `[schema]`: two notes a rule matches with the same value of a field in its `unique` list; the later path is reported | report only |
 
 Each rule can be set to `off`, `report` or `fix` in the profile.
 

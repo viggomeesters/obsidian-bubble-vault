@@ -1,0 +1,380 @@
+//! Schema rules: the frontmatter contract in `[schema]` of the profile.
+//!
+//! - `schema-required`: a note a schema rule matches lacks a required field
+//!   or leaves it empty.
+//! - `schema-value`: a field holds a value outside the rule's `values`, or a
+//!   value that breaks its format in `schema.formats` (checked in every
+//!   note, matched or not).
+//! - `schema-unique`: two notes a rule matches share the value of a field in
+//!   its `unique` list; the later note by path is reported.
+//!
+//! None of them has a fix: the right value is not in the note. The rules
+//! are silent while `[schema]` is empty.
+
+use std::collections::BTreeMap;
+
+use super::{Finding, Snapshot, finding};
+use crate::date::Date;
+use crate::frontmatter;
+use crate::profile::{FieldFormat, Profile, SchemaRule};
+
+pub const REQUIRED: &str = "schema-required";
+pub const VALUE: &str = "schema-value";
+pub const UNIQUE: &str = "schema-unique";
+
+pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
+    let schema = &profile.schema;
+    let mut out = Vec::new();
+    if schema.formats.is_empty() && schema.rules.is_empty() {
+        return out;
+    }
+    // Per rule and unique field: value → first note that holds it.
+    let mut seen: Vec<BTreeMap<&str, BTreeMap<String, &str>>> =
+        vec![BTreeMap::new(); schema.rules.len()];
+    for (path, text) in &snapshot.notes {
+        for (field, format) in &schema.formats {
+            let Some(value) = frontmatter::get(text, field) else {
+                continue;
+            };
+            if !fits(*format, &value) {
+                out.extend(finding(
+                    profile,
+                    VALUE,
+                    path,
+                    key_line(text, field),
+                    format!("`{field}: {value}` is not {}.", describe(*format)),
+                    None,
+                ));
+            }
+        }
+        for (index, rule) in schema.rules.iter().enumerate() {
+            if !matches(rule, path, text) {
+                continue;
+            }
+            for field in &rule.required {
+                if !filled(text, field) {
+                    out.extend(finding(
+                        profile,
+                        REQUIRED,
+                        path,
+                        None,
+                        format!("Missing `{field}`{}.", scope(rule)),
+                        None,
+                    ));
+                }
+            }
+            for (field, allowed) in &rule.values {
+                for value in frontmatter::list(text, field).unwrap_or_default() {
+                    if !allowed.contains(&value) {
+                        out.extend(finding(
+                            profile,
+                            VALUE,
+                            path,
+                            key_line(text, field),
+                            format!(
+                                "`{field}: {value}` is not allowed{}; use one of {}.",
+                                scope(rule),
+                                allowed
+                                    .iter()
+                                    .map(|v| format!("`{v}`"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ),
+                            None,
+                        ));
+                    }
+                }
+            }
+            for field in &rule.unique {
+                let Some(value) = frontmatter::get(text, field) else {
+                    continue;
+                };
+                let first = seen[index].entry(field.as_str()).or_default();
+                match first.get(&value) {
+                    Some(other) => out.extend(finding(
+                        profile,
+                        UNIQUE,
+                        path,
+                        key_line(text, field),
+                        format!("`{field}: {value}` is also used by {other}."),
+                        None,
+                    )),
+                    None => {
+                        first.insert(value, path.as_str());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// True when the note sits in the rule's folder and has every `match` value.
+fn matches(rule: &SchemaRule, path: &str, text: &str) -> bool {
+    let folder = rule.folder.trim_matches('/');
+    (folder.is_empty() || path.starts_with(&format!("{folder}/")))
+        && rule
+            .matches
+            .iter()
+            .all(|(key, want)| frontmatter::get(text, key).as_deref() == Some(want.as_str()))
+}
+
+/// True when the field is present with a value or with list items.
+fn filled(text: &str, field: &str) -> bool {
+    frontmatter::get(text, field).is_some()
+        || frontmatter::list(text, field).is_some_and(|items| !items.is_empty())
+}
+
+/// How a rule's scope reads in a message: ` for type: task`.
+fn scope(rule: &SchemaRule) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !rule.folder.trim_matches('/').is_empty() {
+        parts.push(format!("in {}", rule.folder.trim_matches('/')));
+    }
+    parts.extend(rule.matches.iter().map(|(k, v)| format!("{k}: {v}")));
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" for {}", parts.join(", "))
+    }
+}
+
+fn fits(format: FieldFormat, value: &str) -> bool {
+    match format {
+        FieldFormat::Date => Date::parse(value).is_ok(),
+        FieldFormat::Month => value.split_once('-').is_some_and(|(y, m)| {
+            y.len() == 4
+                && m.len() == 2
+                && y.bytes().all(|b| b.is_ascii_digit())
+                && matches!(m.parse::<u8>(), Ok(1..=12))
+        }),
+        FieldFormat::Bool => value == "true" || value == "false",
+        FieldFormat::Wikilink => value
+            .strip_prefix("[[")
+            .and_then(|v| v.strip_suffix("]]"))
+            .is_some_and(|inner| !inner.is_empty() && !inner.contains(['[', ']'])),
+    }
+}
+
+fn describe(format: FieldFormat) -> &'static str {
+    match format {
+        FieldFormat::Date => "a date (YYYY-MM-DD)",
+        FieldFormat::Month => "a month (YYYY-MM)",
+        FieldFormat::Bool => "true or false",
+        FieldFormat::Wikilink => "one wikilink ([[slug]])",
+    }
+}
+
+/// The 1-based line of `key:` in the frontmatter, if any.
+fn key_line(text: &str, key: &str) -> Option<usize> {
+    let mut lines = text.split('\n').enumerate();
+    if lines.next()?.1.trim_end() != "---" {
+        return None;
+    }
+    let prefix = format!("{key}:");
+    for (index, line) in lines {
+        if line.trim_end() == "---" {
+            return None;
+        }
+        if line.starts_with(&prefix) {
+            return Some(index + 1);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rules::findings_for;
+
+    fn profile(schema: &str) -> Profile {
+        Profile::from_toml(schema).unwrap()
+    }
+
+    fn rules(found: &[Finding]) -> Vec<(&str, &str, Option<usize>)> {
+        found
+            .iter()
+            .filter(|f| f.rule.starts_with("schema-"))
+            .map(|f| (f.rule, f.path.as_str(), f.line))
+            .collect()
+    }
+
+    #[test]
+    fn an_empty_schema_reports_nothing() {
+        let found = findings_for(
+            &Profile::default(),
+            &[("inbox/a.md", "---\ncreated: soon\n---\n")],
+            None,
+        );
+        assert!(rules(&found).is_empty());
+    }
+
+    #[test]
+    fn required_fields_follow_match_and_folder() {
+        let p = profile(
+            r#"
+[[schema.rules]]
+match = { type = "task" }
+required = ["status", "tags"]
+
+[[schema.rules]]
+folder = "contacts"
+required = ["id"]
+"#,
+        );
+        let found = findings_for(
+            &p,
+            &[
+                (
+                    "inbox/a.md",
+                    "---\ntype: task\nstatus: \ntags:\n  - x\n---\n",
+                ),
+                ("inbox/b.md", "---\ntype: note\n---\n"),
+                ("contacts/c/c.md", "---\nname: C\n---\n"),
+                ("contacts/d/d.md", "---\nid: d-1\n---\n"),
+            ],
+            None,
+        );
+        assert_eq!(
+            rules(&found),
+            vec![
+                (REQUIRED, "contacts/c/c.md", None),
+                (REQUIRED, "inbox/a.md", None),
+            ]
+        );
+        let message = &found
+            .iter()
+            .find(|f| f.path == "inbox/a.md")
+            .unwrap()
+            .message;
+        assert_eq!(message, "Missing `status` for type: task.");
+    }
+
+    #[test]
+    fn values_check_scalars_and_list_items() {
+        let p = profile(
+            r#"
+[[schema.rules]]
+match = { type = "task" }
+values = { status = ["todo", "done"], tags = ["a", "b"] }
+"#,
+        );
+        let found = findings_for(
+            &p,
+            &[
+                (
+                    "inbox/a.md",
+                    "---\ntype: task\nstatus: \"done\"\ntags: [a, b]\n---\n",
+                ),
+                (
+                    "inbox/b.md",
+                    "---\ntype: task\nstatus: later\ntags:\n  - a\n  - c\n---\n",
+                ),
+                ("inbox/c.md", "---\ntype: note\nstatus: later\n---\n"),
+            ],
+            None,
+        );
+        assert_eq!(
+            rules(&found),
+            vec![
+                (VALUE, "inbox/b.md", Some(3)),
+                (VALUE, "inbox/b.md", Some(4))
+            ]
+        );
+    }
+
+    #[test]
+    fn formats_apply_to_every_note() {
+        let p = profile(
+            r#"
+[schema.formats]
+created = "date"
+period = "month"
+done = "bool"
+target = "wikilink"
+"#,
+        );
+        let good =
+            "---\ncreated: 2026-12-03\nperiod: 2026-12\ndone: true\ntarget: \"[[a-b]]\"\n---\n";
+        let bad = "---\ncreated: 2026-02-30\nperiod: 2026-13\ndone: yes\ntarget: a-b\n---\n";
+        let found = findings_for(&p, &[("inbox/good.md", good), ("inbox/bad.md", bad)], None);
+        assert_eq!(
+            rules(&found),
+            vec![
+                (VALUE, "inbox/bad.md", Some(2)),
+                (VALUE, "inbox/bad.md", Some(3)),
+                (VALUE, "inbox/bad.md", Some(4)),
+                (VALUE, "inbox/bad.md", Some(5)),
+            ]
+        );
+    }
+
+    #[test]
+    fn unique_reports_the_later_note_within_the_rule() {
+        let p = profile(
+            r#"
+[[schema.rules]]
+folder = "contacts"
+unique = ["id"]
+"#,
+        );
+        let found = findings_for(
+            &p,
+            &[
+                ("contacts/a/a.md", "---\nid: x-1\n---\n"),
+                ("contacts/b/b.md", "---\nid: x-1\n---\n"),
+                ("contacts/c/c.md", "---\nid: x-2\n---\n"),
+                ("inbox/d.md", "---\nid: x-1\n---\n"),
+            ],
+            None,
+        );
+        assert_eq!(rules(&found), vec![(UNIQUE, "contacts/b/b.md", Some(2))]);
+        assert_eq!(
+            found.iter().find(|f| f.rule == UNIQUE).unwrap().message,
+            "`id: x-1` is also used by contacts/a/a.md."
+        );
+    }
+
+    #[test]
+    fn rules_can_be_turned_off() {
+        let p = profile(
+            r#"
+[rules]
+schema-required = "off"
+
+[[schema.rules]]
+required = ["type"]
+"#,
+        );
+        let found = findings_for(&p, &[("inbox/a.md", "# A\n")], None);
+        assert!(rules(&found).is_empty());
+    }
+
+    #[test]
+    fn the_profile_rejects_a_bad_schema() {
+        for (text, wanted) in [
+            ("[schema.formats]\ncreated = \"time\"\n", "unknown variant"),
+            (
+                "[schema.formats]\n\"a b\" = \"date\"\n",
+                "not a frontmatter key",
+            ),
+            (
+                "[[schema.rules]]\nmatch = { type = \"x\" }\n",
+                "set required, values or unique",
+            ),
+            (
+                "[[schema.rules]]\nvalues = { status = [] }\n",
+                "list at least one value",
+            ),
+            (
+                "[[schema.rules]]\nfolder = \"../x\"\nrequired = [\"a\"]\n",
+                "inside the vault",
+            ),
+            ("[[schema.rules]]\nrequire = [\"a\"]\n", "unknown field"),
+        ] {
+            let error = Profile::from_toml(text).unwrap_err().to_string();
+            assert!(error.contains(wanted), "{text}: {error}");
+        }
+    }
+}
