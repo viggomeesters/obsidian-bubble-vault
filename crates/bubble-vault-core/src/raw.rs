@@ -124,8 +124,9 @@ pub enum RawError {
     NoLayers,
     /// The topic folder does not exist.
     NoTopic(String),
-    /// The pattern needs `{code}` but the topic note has no valid `code`.
-    NoCode(String),
+    /// The pattern needs `{code}` but the topic note has no valid code in
+    /// the field (the note, the field).
+    NoCode(String, String),
     /// The source file is not a file in the vault.
     NoFile(String),
     /// The topic note to write the bubble on is missing.
@@ -138,11 +139,14 @@ pub enum RawError {
 impl std::fmt::Display for RawError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NoLayers => write!(f, "the profile has no raw layer; set [layers] raw"),
-            Self::NoTopic(t) => write!(f, "no folder {t} in the vault"),
-            Self::NoCode(note) => write!(
+            Self::NoLayers => write!(
                 f,
-                "{note} needs a `code` in its frontmatter (letters, digits, -, _ and .) for the id"
+                "the profile has no raw layer; set [layers] raw to adopt sources"
+            ),
+            Self::NoTopic(t) => write!(f, "no folder {t} in the vault"),
+            Self::NoCode(note, field) => write!(
+                f,
+                "{note} needs a `{field}` in its frontmatter (letters, digits, -, _ and .) for the id"
             ),
             Self::NoFile(p) => write!(f, "not a file in the vault: {p}"),
             Self::NoOwner(note) => write!(f, "no topic note {note} to write the bubble on"),
@@ -243,7 +247,13 @@ pub fn plan(
     request: &Request<'_>,
 ) -> Result<Planned, RawError> {
     let topic = topic_of(profile, request.topic);
-    let raw = profile.layers.raw_of(&topic).ok_or(RawError::NoLayers)?;
+    // Without a raw layer a task becomes a dated event package in the topic
+    // itself, as Quick Task makes it: `<topic>/<YYYYMMDD>-<slug>/`.
+    let (raw, dated) = match profile.layers.raw_of(&topic) {
+        Some(raw) => (raw, false),
+        None if request.purpose == Purpose::Task => (topic.clone(), true),
+        None => return Err(RawError::NoLayers),
+    };
     let is = |path: &str, kind: EntryKind| {
         snapshot
             .entries
@@ -263,10 +273,10 @@ pub fn plan(
         snapshot
             .notes
             .get(&topic_note)
-            .and_then(|text| frontmatter::get(text, "code"))
+            .and_then(|text| frontmatter::get(text, &profile.tasks.code_field))
             .or_else(|| request.code.map(str::to_string))
             .filter(|c| !c.is_empty() && c.chars().all(id_char))
-            .ok_or_else(|| RawError::NoCode(topic_note.clone()))?
+            .ok_or_else(|| RawError::NoCode(topic_note.clone(), profile.tasks.code_field.clone()))?
     } else {
         String::new()
     };
@@ -286,6 +296,13 @@ pub fn plan(
     let base = slugify(title)
         .map(|s| shorten(&s))
         .unwrap_or_else(|| "source".to_string());
+    let base = if dated {
+        // A name that already starts with a date keeps only the new one.
+        let rest = crate::rules::folders::dated(&base).map_or(base.as_str(), |(_, rest)| rest);
+        format!("{}-{rest}", request.at.date.compact())
+    } else {
+        base
+    };
     let taken: BTreeSet<String> = snapshot
         .entries
         .iter()
@@ -363,11 +380,21 @@ pub fn plan(
         }
     }
     let embed = if file_name.ends_with(".md") { "" } else { "!" };
-    let text = format!(
-        "---\n{}\n---\n\n# {title}\n\n{embed}[[{}]]\n",
-        fields.join("\n"),
-        link_to(&files, &file)
-    );
+    let link = format!("{embed}[[{}]]", link_to(&files, &file));
+    let text = if dated {
+        // An event keeps its text in bubbles: the link is the first one.
+        let note = format!("---\n{}\n---\n\n# {title}\n", fields.join("\n"));
+        let bubble = Bubble {
+            at: request.at,
+            speaker: Speaker::Human,
+            author: request.author,
+            source: request.source,
+            text: &link,
+        };
+        add_bubble(profile, &note, &bubble).map_err(|e| RawError::Other(e.to_string()))?
+    } else {
+        format!("---\n{}\n---\n\n# {title}\n\n{link}\n", fields.join("\n"))
+    };
     // Give the note the parts the rules ask for (buttons, wiki blocks).
     let text = clean_note(profile, &after, &path, &text).after;
     changes.insert(
@@ -695,6 +722,74 @@ mod tests {
         );
     }
 
+    /// Without a raw layer a task is a dated event package in the topic,
+    /// with its code from `tasks.code_field`, that passes every rule.
+    #[test]
+    fn without_a_raw_layer_a_task_is_a_dated_package_in_the_topic() {
+        let profile = Profile::from_toml(
+            "[tasks]\ncode_field = \"project-code\"\nid_pattern = \"{code}-{nnn}\"\n",
+        )
+        .unwrap();
+        let mut s = vault();
+        s.notes.insert(
+            "dossiers/house/house.md".into(),
+            "---\nproject-code: HS\ncode: HS-00\n---\n\n# House\n".into(),
+        );
+        s.notes.insert(
+            "dossiers/house/raw/old/old.md".into(),
+            "---\nid: HS-004\n---\n".into(),
+        );
+        let all_ids: Vec<String> = ids(s.notes.iter().map(|(p, t)| (p.as_str(), t.as_str())))
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        let req = Request {
+            topic: "dossiers/house",
+            origin: Origin::Moved {
+                from: "inbox/Fix the roof.md",
+            },
+            source: "inbox/Fix the roof.md",
+            purpose: Purpose::Task,
+            at: at(),
+            author: "Me",
+            code: None,
+        };
+        let planned = plan(&profile, &s, &all_ids, &req).unwrap();
+        assert_eq!(planned.id, "HS-005");
+        let package = "dossiers/house/20261202-fix-the-roof";
+        assert_eq!(planned.path, format!("{package}/20261202-fix-the-roof.md"));
+        assert_eq!(
+            planned.file,
+            format!("{package}/20261202-fix-the-roof-original.md")
+        );
+        let Change::Create { content, .. } = &planned.plan.changes[0] else {
+            panic!()
+        };
+        assert!(content.contains("type: task\n"), "{content}");
+        assert!(content.contains("event_date: 2026-12-02\n"), "{content}");
+        let mut all = profile.clone();
+        for rule in crate::settings::RULE_IDS {
+            all.rules
+                .insert(rule.into(), crate::profile::RuleMode::Report);
+        }
+        let after = apply_to_snapshot(&profile, &s, &planned.plan).unwrap();
+        let left: Vec<_> = check_all(&all, &after)
+            .into_iter()
+            .filter(|f| f.path.starts_with(package))
+            .collect();
+        assert!(left.is_empty(), "{left:#?}\n{content}");
+        // The project note without the code field is named in the error.
+        s.notes
+            .insert("dossiers/house/house.md".into(), PROJECT.into());
+        assert_eq!(
+            plan(&profile, &s, &all_ids, &req),
+            Err(RawError::NoCode(
+                "dossiers/house/house.md".into(),
+                "project-code".into()
+            ))
+        );
+    }
+
     #[test]
     fn errors_name_what_is_missing() {
         let s = vault();
@@ -709,10 +804,12 @@ mod tests {
             author: "Me",
             code: None,
         };
+        req.purpose = Purpose::Adopt;
         assert_eq!(
             plan(&Profile::default(), &s, &[], &req),
             Err(RawError::NoLayers)
         );
+        req.purpose = Purpose::Task;
         assert_eq!(
             plan(&layered(""), &s, &[], &req),
             Err(RawError::NoFile("inbox/none.pdf".into()))
@@ -725,7 +822,7 @@ mod tests {
         req.topic = "inbox";
         assert_eq!(
             plan(&layered(""), &s, &[], &req),
-            Err(RawError::NoCode("inbox/inbox.md".into()))
+            Err(RawError::NoCode("inbox/inbox.md".into(), "code".into()))
         );
     }
 }

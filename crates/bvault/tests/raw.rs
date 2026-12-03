@@ -487,3 +487,57 @@ fn adopt_lands_a_mail_in_the_inbox_and_plain_keeps_it_a_file() {
     assert!(plain.get("mail").is_none());
     assert!(!v.join("dossiers/house/raw/other/manifest.toml").exists());
 }
+
+/// Without a raw layer a task is a dated event package in the project,
+/// with its `{code}` from `tasks.code_field`.
+#[test]
+fn stage_without_a_raw_layer_makes_a_dated_package() {
+    let v = vault(
+        "dated",
+        &[
+            (
+                ".bubble-vault/profile.toml",
+                "[tasks]\ncode_field = \"project-code\"\nid_pattern = \"{code}-{nnn}\"\n",
+            ),
+            (
+                "dossiers/house/house.md",
+                "---\nproject-code: HS\n---\n\n# House\n",
+            ),
+            ("dossiers/house/20261202-offer/notes.txt", "taken\n"),
+            ("inbox/Offer.pdf", "%PDF-1.4\n"),
+            ("inbox/20261130-call.txt", "call\n"),
+            ("inbox/later.txt", "later\n"),
+        ],
+    );
+    let stage = |file: &str| {
+        json(&bvault(
+            &v,
+            &[
+                "task",
+                "stage",
+                file,
+                "--project",
+                "dossiers/house",
+                "--json",
+            ],
+        ))
+    };
+    let out = stage("inbox/Offer.pdf");
+    assert_eq!(out["id"], "HS-001");
+    let package = "dossiers/house/20261202-offer-2";
+    assert_eq!(out["path"], format!("{package}/20261202-offer-2.md"));
+    assert!(v.join(package).join("Offer.pdf").is_file());
+    let note = fs::read_to_string(v.join(package).join("20261202-offer-2.md")).unwrap();
+    assert!(note.contains("type: task\n"), "{note}");
+    assert!(note.contains("> ![[Offer.pdf]]\n"), "{note}");
+    // A dated name keeps only the staging date.
+    let out = stage("inbox/20261130-call.txt");
+    assert_eq!(out["id"], "HS-002");
+    assert_eq!(out["path"], "dossiers/house/20261202-call/20261202-call.md");
+    let check = bvault(&v, &["check", "--paths", package]);
+    assert!(
+        String::from_utf8_lossy(&check.stdout).starts_with("0 finding"),
+        "{check:?}"
+    );
+    fs::remove_dir_all(&v).unwrap();
+}

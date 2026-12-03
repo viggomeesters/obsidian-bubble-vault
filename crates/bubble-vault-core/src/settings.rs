@@ -112,7 +112,9 @@ fn kind(key: &str) -> Option<Kind> {
         "tasks.id_pattern" | "layers.raw_id_pattern" => Kind::IdPattern,
         "ai.wiki_prompt" | "ai.event_prompt" => Kind::Prompt,
         "activity.day_callout" | "activity.message_callout" => Kind::Callout,
-        "tasks.field" | "tasks.plan_field" | "tasks.deadline_field" => Kind::Field,
+        "tasks.field" | "tasks.plan_field" | "tasks.deadline_field" | "tasks.code_field" => {
+            Kind::Field
+        }
         "capture.task_state" => Kind::State,
         _ => match key.strip_prefix("rules.") {
             Some(rule) if RULE_IDS.contains(&rule) => Kind::Rule,
@@ -168,6 +170,7 @@ pub fn values(p: &Profile) -> Vec<(String, Setting)> {
         ("layers.raw", text(&p.layers.raw)),
         ("layers.wiki", text(&p.layers.wiki)),
         ("tasks.id_pattern", text(&p.tasks.id_pattern)),
+        ("tasks.code_field", text(&p.tasks.code_field)),
         ("layers.raw_id_pattern", text(&p.layers.raw_id_pattern)),
         ("layers.adopt_bubble", Setting::Flag(p.layers.adopt_bubble)),
         ("ai.wiki_prompt", text(&p.ai.wiki_prompt)),
@@ -646,7 +649,7 @@ mod tests {
     #[test]
     fn values_cover_every_setting() {
         let list = values(&Profile::default());
-        assert_eq!(list.len(), 30 + RULE_IDS.len());
+        assert_eq!(list.len(), 31 + RULE_IDS.len());
         for (key, _) in &list {
             assert!(kind(key).is_some(), "{key}");
         }

@@ -39,6 +39,7 @@ states = [
 plan_field = "work_date"          # date set by Plan and Today
 deadline_field = "due"            # date set by Deadline
 id_pattern = "{code}-T{nn}"       # id of `bvault task stage`; {code} from the project note
+code_field = "code"               # key of the project note that holds {code}
 
 [capture]                         # Quick Note, Quick Task and Quick Bookmark
 task_state = "todo"               # state id a new Quick Task starts in
