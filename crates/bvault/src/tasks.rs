@@ -322,3 +322,51 @@ pub(crate) fn package(flags: &Flags, note: &str) -> Result<Exit, String> {
     let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
     writes::apply_plan(flags, &root, &profile, &plan, &skipped)
 }
+
+/// `bvault task list`: the task notes and when each open one is due. Reads
+/// only.
+pub(crate) fn list(flags: &Flags) -> Result<(), String> {
+    let (vault, profile, _) = load(flags)?;
+    let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    let scope = crate::find::scope(flags, &root)?;
+    let today = today(flags)?;
+    let snap = snapshot(&root, &profile, today)?;
+    let notes = crate::find::scoped(&snap, &profile, scope.as_deref());
+    let tasks = task::list(&profile, notes, today, flags.has("all"));
+    if flags.has("json") {
+        let out = serde_json::json!({
+            "schema": report::TASKS_SCHEMA,
+            "today": today.to_string(),
+            "scope": scope,
+            "tasks": tasks.iter().map(|t| serde_json::json!({
+                "path": t.path,
+                "title": t.title,
+                "state": t.state,
+                "status": t.status,
+                "plan": t.plan,
+                "deadline": t.deadline,
+                "closed": t.closed,
+                "bucket": t.bucket.map(|b| b.id()),
+            })).collect::<Vec<_>>(),
+        });
+        println!("{out}");
+        return Ok(());
+    }
+    for t in &tasks {
+        let bucket = t.bucket.map_or("closed", |b| b.id());
+        let mut line = format!(
+            "{bucket:<9}  {}  {}  {}",
+            t.path,
+            t.title,
+            t.status.as_deref().unwrap_or("-")
+        );
+        if let Some(plan) = &t.plan {
+            line.push_str(&format!("  plan {plan}"));
+        }
+        if let Some(deadline) = &t.deadline {
+            line.push_str(&format!("  deadline {deadline}"));
+        }
+        println!("{line}");
+    }
+    Ok(())
+}

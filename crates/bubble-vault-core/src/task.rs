@@ -505,6 +505,121 @@ fn replace_selection(source: &str, from: usize, to: usize, link: &str) -> String
     out
 }
 
+/// When an open task is due, as `bvault task list` groups it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Bucket {
+    /// The deadline is before today.
+    Overdue,
+    /// The plan date or the deadline is today or earlier.
+    Today,
+    /// The plan date is later; a later deadline alone also counts.
+    Scheduled,
+    /// No plan date and no deadline.
+    Unplanned,
+}
+
+impl Bucket {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Overdue => "overdue",
+            Self::Today => "today",
+            Self::Scheduled => "scheduled",
+            Self::Unplanned => "unplanned",
+        }
+    }
+}
+
+/// The bucket of an open task from its dates. A date that does not parse
+/// counts as absent.
+pub fn bucket(plan: Option<Date>, deadline: Option<Date>, today: Date) -> Bucket {
+    match (plan, deadline) {
+        (_, Some(d)) if d < today => Bucket::Overdue,
+        (_, Some(d)) if d == today => Bucket::Today,
+        (Some(p), _) if p <= today => Bucket::Today,
+        (None, None) => Bucket::Unplanned,
+        _ => Bucket::Scheduled,
+    }
+}
+
+/// One task note in `bvault task list`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub path: String,
+    /// The first `# ` heading, else the file name.
+    pub title: String,
+    /// The state id, when the status matches a profile state.
+    pub state: Option<String>,
+    /// The raw status value.
+    pub status: Option<String>,
+    pub plan: Option<String>,
+    pub deadline: Option<String>,
+    /// The state is marked `closed` in the profile.
+    pub closed: bool,
+    /// `None` for a closed task.
+    pub bucket: Option<Bucket>,
+}
+
+/// The task notes among `notes`, open ones first by bucket, then by date
+/// and path; closed ones only with `all`, last. Reads only.
+pub fn list<'a>(
+    profile: &Profile,
+    notes: impl IntoIterator<Item = (&'a str, &'a str)>,
+    today: Date,
+    all: bool,
+) -> Vec<Listed> {
+    let date = |v: &Option<String>| v.as_deref().and_then(|v| Date::parse(v.trim()).ok());
+    let mut out: Vec<Listed> = notes
+        .into_iter()
+        .filter(|(_, text)| is_task(text))
+        .filter_map(|(path, text)| {
+            let i = info(profile, text);
+            let closed = i
+                .state
+                .as_deref()
+                .is_some_and(|id| profile.tasks.states.iter().any(|s| s.id == id && s.closed));
+            if closed && !all {
+                return None;
+            }
+            let bucket = (!closed).then(|| bucket(date(&i.plan), date(&i.deadline), today));
+            Some(Listed {
+                path: path.to_string(),
+                title: title(path, text),
+                state: i.state,
+                status: i.status,
+                plan: i.plan,
+                deadline: i.deadline,
+                closed,
+                bucket,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        let key = |l: &Listed| {
+            let first = match (l.bucket, date(&l.deadline), date(&l.plan)) {
+                (Some(Bucket::Overdue), d, _) => d,
+                (_, d, p) => p.into_iter().chain(d).min(),
+            };
+            (l.closed, l.bucket, first.is_none(), first)
+        };
+        key(a).cmp(&key(b)).then_with(|| a.path.cmp(&b.path))
+    });
+    out
+}
+
+/// The first level-one heading of the body, else the file name without
+/// `.md`.
+fn title(path: &str, text: &str) -> String {
+    let body = frontmatter::body(text).unwrap_or(text);
+    body.lines()
+        .find_map(|l| l.strip_prefix("# ").map(str::trim))
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            name.strip_suffix(".md").unwrap_or(name).to_string()
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -811,5 +926,128 @@ mod tests {
             "a\n> [!note] Hi\n> - [[x]]\nb\n"
         );
         assert_eq!(replace_selection("1. one", 0, 0, "x"), "1. [[x]]");
+    }
+
+    #[test]
+    fn buckets_follow_the_dates() {
+        let d = |s: &str| Some(Date::parse(s).unwrap());
+        let today = Date::parse("2026-12-03").unwrap();
+        assert_eq!(bucket(None, None, today), Bucket::Unplanned);
+        assert_eq!(
+            bucket(d("2026-12-10"), d("2026-12-02"), today),
+            Bucket::Overdue
+        );
+        assert_eq!(bucket(None, d("2026-12-03"), today), Bucket::Today);
+        assert_eq!(bucket(d("2026-11-30"), None, today), Bucket::Today);
+        assert_eq!(
+            bucket(d("2026-12-04"), d("2026-12-20"), today),
+            Bucket::Scheduled
+        );
+        assert_eq!(bucket(None, d("2026-12-20"), today), Bucket::Scheduled);
+        assert_eq!(
+            bucket(d("2026-12-09"), d("2026-12-03"), today),
+            Bucket::Today
+        );
+    }
+
+    #[test]
+    fn list_leaves_out_closed_and_other_notes() {
+        let p = Profile::default();
+        let today = Date::parse("2026-12-03").unwrap();
+        let notes = [
+            (
+                "a/later.md",
+                "---\ntype: task\nstatus: \"🔴 to-do\"\nwork_date: 2026-12-09\n---\n\n# Later\n",
+            ),
+            (
+                "a/none.md",
+                "---\ntype: task\nstatus: \"🟣 backlog\"\n---\n\nNo heading\n",
+            ),
+            (
+                "a/late.md",
+                "---\ntype: task\nstatus: \"🔵 waiting\"\ndue: '2026-12-01'\n---\n\n# Late\n",
+            ),
+            (
+                "a/now.md",
+                "---\ntype: task\nstatus: \"🟠 in progress\"\nwork_date: 2026-12-03\n---\n\n# Now\n",
+            ),
+            (
+                "a/done.md",
+                "---\ntype: task\nstatus: \"🟢 done\"\n---\n\n# Done\n",
+            ),
+            (
+                "a/wiki.md",
+                "---\ntype: wiki\nstatus: \"🔴 to-do\"\n---\n\n# Wiki\n",
+            ),
+        ];
+        let open = list(&p, notes, today, false);
+        let paths: Vec<_> = open.iter().map(|l| l.path.as_str()).collect();
+        assert_eq!(paths, ["a/late.md", "a/now.md", "a/later.md", "a/none.md"]);
+        assert_eq!(open[0].bucket, Some(Bucket::Overdue));
+        assert_eq!(open[0].deadline.as_deref(), Some("2026-12-01"));
+        assert_eq!(open[1].state.as_deref(), Some("in-progress"));
+        assert_eq!(open[3].title, "none");
+        let all = list(&p, notes, today, true);
+        let done = all.last().unwrap();
+        assert_eq!(
+            (done.path.as_str(), done.closed, done.bucket),
+            ("a/done.md", true, None)
+        );
+    }
+
+    #[test]
+    fn closed_comes_from_the_profile() {
+        let p = Profile::from_toml(
+            "[tasks]\nstates = [{ id = \"open\", label = \"open\" }, { id = \"shut\", label = \"shut\", closed = true }]\n",
+        )
+        .unwrap();
+        let today = Date::parse("2026-12-03").unwrap();
+        let notes = [
+            ("x.md", "---\ntype: task\nstatus: shut\n---\n"),
+            ("y.md", "---\ntype: task\nstatus: done\n---\n"),
+        ];
+        let open = list(&p, notes, today, false);
+        assert_eq!(open.len(), 1);
+        assert_eq!(
+            (open[0].path.as_str(), open[0].state.as_deref()),
+            ("y.md", None)
+        );
+    }
+
+    #[test]
+    fn list_sorts_within_a_bucket_and_keeps_odd_dates() {
+        let p = Profile::default();
+        let today = Date::parse("2026-12-03").unwrap();
+        let t = |dates: &str| format!("---\ntype: task\nstatus: \"🔴 to-do\"\n{dates}---\n");
+        let (a, b, c, d, e) = (
+            t("due: 2026-12-02\n"),
+            t("due: 2026-11-01\nwork_date: 2026-12-20\n"),
+            t("work_date: 2026-12-20\n"),
+            t("work_date: 2026-12-05\n"),
+            t("due: 2026-12-01T09:00\n"),
+        );
+        let notes = [
+            ("a.md", a.as_str()),
+            ("b.md", b.as_str()),
+            ("c.md", c.as_str()),
+            ("d.md", d.as_str()),
+            ("e.md", e.as_str()),
+        ];
+        let out = list(&p, notes, today, false);
+        let rows: Vec<_> = out
+            .iter()
+            .map(|l| (l.path.as_str(), l.bucket.unwrap()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("b.md", Bucket::Overdue),
+                ("a.md", Bucket::Overdue),
+                ("d.md", Bucket::Scheduled),
+                ("c.md", Bucket::Scheduled),
+                ("e.md", Bucket::Unplanned),
+            ]
+        );
+        assert_eq!(out[4].deadline.as_deref(), Some("2026-12-01T09:00"));
     }
 }

@@ -61,6 +61,7 @@ USAGE:
   bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD> | --clear) [--dry-run]
   bvault task today --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--dry-run]
   bvault task from-note --vault <dir> [--note <path> --lines <first>-<last>] [--title <title>] [--dry-run]
+  bvault task list --vault <dir> [--scope <folder>] [--all] [--today <YYYY-MM-DD>] [--json]
   bvault move --vault <dir> --to <folder> [--note <path>] [--plain] [--at <YYYY-MM-DDTHH:MM>]
                 [--include-ignored] [--dry-run] [--allow-findings] [--json]
   bvault move <folder> <target> --vault <dir> [--include-ignored] [--dry-run] [--allow-findings] [--json]
@@ -136,6 +137,11 @@ Into the inbox it uses [mail] inbox_code as {code}. The same
 mail with the same bytes again changes nothing; the same Message-ID with
 other bytes is refused. --plain adopts an .eml as a plain file.
 resolve prints the note with that id.
+task list prints the task notes (type: task) and, for each open one, its
+bucket: overdue (deadline before today), today (plan date or deadline today
+or earlier), scheduled (a later date) or unplanned (no date). Tasks in a
+state marked closed in [tasks] states are left out unless --all is given.
+It reads only; --scope limits it to one folder.
 find lists the notes whose words match the question, best first, each with
 its path, line, heading and a quote as source. It searches words locally
 (common words of the profile's locale dropped, simple word forms and
@@ -161,7 +167,7 @@ the findings the write set would add; apply writes it as one transaction
 (all or nothing) and refuses new findings unless --allow-findings is given.
 --json prints one JSON object (see docs/cli-json.md) for check, fix,
 write-check, apply, version, profile check, event path, bubble, capture,
-task (with --note), task stage, raw adopt, move, package, assign, resolve, prompt, find
+task (with --note), task list, task stage, raw adopt, move, package, assign, resolve, prompt, find
 and adopt apply|recover (adopt plan always prints JSON).
 Exit codes: 0 done and clean, 1 findings (check, write-check, apply),
 2 error (bad arguments, profile, or a read or write that failed).
@@ -292,6 +298,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["task", "status", state] => tasks::status(&flags, state),
         ["task", which @ ("plan" | "today" | "deadline")] => tasks::date(&flags, which),
         ["task", "from-note"] => tasks::from_note(&flags),
+        ["task", "list"] => tasks::list(&flags),
         ["resolve", id] => raw::resolve(&flags, id),
         ["prompt", note] => raw::prompt(&flags, note),
         ["find", question @ ..] if !question.is_empty() => find::find(&flags, &question.join(" ")),
