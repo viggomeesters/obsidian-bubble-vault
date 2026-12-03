@@ -12,6 +12,9 @@ pub(crate) fn list(flags: &Flags) -> Result<(), String> {
     if folder.is_empty() {
         return Err("the profile sets no inbox folder ([folders] inbox)".into());
     }
+    if !bubble_vault_fs::inside(&root, &folder)?.is_dir() {
+        return Err(format!("the inbox folder does not exist: {folder}"));
+    }
     let today = today(flags)?;
     let snap = snapshot(&root, &profile, today)?;
     let items = inbox::list(&folder, &snap.entries, &snap.notes, today);
@@ -41,7 +44,8 @@ pub(crate) fn list(flags: &Flags) -> Result<(), String> {
             line.push_str(&format!("  [{kind}]"));
         }
         if i.files > 0 {
-            line.push_str(&format!("  +{} files", i.files));
+            let s = if i.files == 1 { "" } else { "s" };
+            line.push_str(&format!("  +{} file{s}", i.files));
         }
         println!("{line}");
     }

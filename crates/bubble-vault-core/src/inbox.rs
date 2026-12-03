@@ -23,7 +23,8 @@ pub struct Item {
     pub date: Option<Date>,
     /// Days since `date`.
     pub age: Option<i64>,
-    /// Files in the package besides its main note.
+    /// Files in the package besides its main note, in subfolders too;
+    /// hidden ones (a name starting with `.`) are left out.
     pub files: usize,
 }
 
@@ -55,8 +56,9 @@ pub fn list(
                 let inside = format!("{folder}/");
                 let files = entries
                     .iter()
-                    .filter(|e| e.kind == EntryKind::File && e.path.starts_with(&inside))
-                    .filter(|e| e.path != main)
+                    .filter(|e| e.kind == EntryKind::File && e.path != main)
+                    .filter_map(|e| e.path.strip_prefix(&inside))
+                    .filter(|r| !r.split('/').any(|part| part.starts_with('.')))
                     .count();
                 match notes.get(&main) {
                     Some(text) => item(&main, rest, Some(text), true, files),
@@ -149,6 +151,10 @@ mod tests {
             ),
             ("inbox/20261130-call-plumber/quote.pdf", None),
             ("inbox/20261130-call-plumber/photo.jpg", None),
+            ("inbox/20261130-call-plumber/.DS_Store", None),
+            ("inbox/20261130-call-plumber/.cache/x", None),
+            ("inbox/20261130-call-plumberx/", None),
+            ("inbox/20261130-call-plumberx/y.txt", None),
             ("inbox/20261201-recording/", None),
             ("inbox/20261201-recording/audio.wav", None),
             ("inbox/idea.md", Some("Just a thought\n")),
@@ -182,6 +188,14 @@ mod tests {
                     Some("task"),
                     Some(5),
                     2,
+                    true
+                ),
+                (
+                    "inbox/20261130-call-plumberx",
+                    "20261130-call-plumberx",
+                    None,
+                    Some(3),
+                    1,
                     true
                 ),
                 (

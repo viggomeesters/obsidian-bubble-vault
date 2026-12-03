@@ -85,11 +85,19 @@ fn text_output_and_writes_nothing() {
     let lines: Vec<_> = text.lines().collect();
     assert_eq!(
         lines[0],
-        "2026-11-28     5d  inbox/20261130-call-plumber/20261130-call-plumber.md  Call the plumber  [task]  +1 files"
+        "2026-11-28     5d  inbox/20261130-call-plumber/20261130-call-plumber.md  Call the plumber  [task]  +1 file"
     );
     assert_eq!(lines[3], "-               -  inbox/idea.md  idea");
     assert_eq!(fs::read_to_string(v.join("inbox/idea.md")).unwrap(), before);
     assert!(!v.join(".bubble-vault").exists());
+}
+
+#[test]
+fn a_missing_inbox_folder_is_an_error() {
+    let v = vault("missing", &[("notes/a.md", "# A\n")]);
+    let out = bvault(&v, &["inbox", "list"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("inbox folder does not exist"));
 }
 
 #[test]
