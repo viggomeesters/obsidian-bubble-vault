@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `folder-note-missing` no longer creates a note that other rules then report. An event package gets the event frontmatter (`type`, `category`, `created` and `event_date` from its name, the package folder as `source`, the event classes and `activity_contract`), its title and the navigation buttons; a dossier gets the wiki template with its Bases (an existing Base is kept). An event package whose name holds no valid date, or a folder that is neither, still gets only a title.
+- `event-source` offers a fix for an event whose body is empty (a title and the navigation buttons only, such as a note created by an older `folder-note-missing`): `source` becomes its package folder. Other events stay report only. Core: `frontmatter::body`, `template::event_stub`.
+
 ## [2.1.0] - 2026-12-02
 
 ### Added

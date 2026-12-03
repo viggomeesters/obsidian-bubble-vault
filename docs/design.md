@@ -246,7 +246,7 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | Rule | Finds | Quick fix |
 | --- | --- | --- |
 | `empty-folder` | a folder with no notes or attachments (system files such as `.DS_Store` do not count) | delete the folder |
-| `folder-note-missing` | a used event package or top-level dossier folder without `<dir>/<dir>.md` | create `<dir>.md` with a title |
+| `folder-note-missing` | a used event package or top-level dossier folder without `<dir>/<dir>.md` | create `<dir>.md` the way Bubble Vault makes it there: an event package gets the event frontmatter (dates from its name, the package as `source`), title and navigation; a dossier the wiki template with its Bases; anything else a title |
 | `readme-instead-of-folder-note` | `README.md` or `index.md` as folder note | rename to `<dir>.md` |
 | `event-package-mismatch` | `20261202-foo/20261201-bar.md` | rename the only note to match its folder; report when there are several |
 | `name-case` | names that break the naming case | rename (report only by default) |
@@ -256,7 +256,7 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `bubble-malformed` | a bubble without footer or day header, an invalid or out-of-order day, callouts without a blank line between them | insert the missing blank lines; report the rest |
 | `link-style` | aliased or path-qualified wikilinks where the profile wants bare `[[slug]]`; Markdown links to notes or attachments that point to nothing (one finding per note, without a line) | rewrite the link; broken Markdown links have no fix |
 | `event-frontmatter` | an event without `type`, `category`, `created`, `event_date` (tasks too), `activity_contract` or one of `templates.event_cssclasses`, or with a class of `templates.wiki_cssclasses` that is no event class (`folder-note`): a dated package is no folder note, tasks included | add what is missing from the template and the date in the name and drop the wiki classes; other fields and classes stay |
-| `event-source` | an event without `source` | report only |
+| `event-source` | an event without `source` | an event with an empty body (title and navigation only): `source` is its package folder; otherwise report only |
 | `wiki-frontmatter` | a wiki without `type` or one of `templates.wiki_cssclasses`, or with a `type` other than the template of its `category` | add what is missing from the wiki's template; other fields and classes stay; a wrong type is reported only |
 | `wiki-bases-missing` | a wiki without its own `<slug>-events.base` or `<slug>-taken.base`, their embeds or their buttons, when its template lists `events` or `tasks` | create the Bases from the template and insert the embeds in template order and the buttons in the shortcuts callout; an existing Base is never replaced |
 | `wiki-locations-missing` | a wiki whose template lists `locations` without a `[!navigation\|locations]` block | insert the block in template order |

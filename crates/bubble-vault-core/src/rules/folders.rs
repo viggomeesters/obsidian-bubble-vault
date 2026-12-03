@@ -14,10 +14,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::empty_folder::SYSTEM_FILES;
+use super::layout::{NoteKind, note_kind};
 use super::{EntryKind, Finding, Snapshot, finding, is_skipped, join, split};
+use crate::date::{Date, DateTime, Time};
 use crate::frontmatter;
 use crate::profile::{NameCase, Profile};
 use crate::slug::slugify;
+use crate::template;
 use crate::writeset::{Change, WriteSet};
 
 pub const README: &str = "readme-instead-of-folder-note";
@@ -106,6 +109,66 @@ fn title_from_slug(slug: &str) -> String {
     }
 }
 
+/// The folder note `folder-note-missing` creates for `folder`, shaped like
+/// a note Bubble Vault makes there, so it passes the same rules: an event
+/// package gets the event template (dates from its name, the package as its
+/// `source`), a wiki the wiki template with its Bases. Anything else (or an
+/// event whose name holds no valid date) gets only a title.
+fn stub(
+    profile: &Profile,
+    snapshot: &Snapshot,
+    tree: &Tree<'_>,
+    folder: &str,
+    name: &str,
+    target: String,
+) -> WriteSet {
+    let slug = dated(name).map_or(name, |(_, rest)| rest);
+    let title = title_from_slug(slug);
+    let base = snapshot.base.as_deref();
+    let content = match note_kind(profile, &target) {
+        Some(NoteKind::Event) => dated(name)
+            .and_then(|(d, _)| Date::parse(&format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..])).ok())
+            .map(|date| template::event_stub(profile, folder, &title, date, base)),
+        Some(NoteKind::Wiki) => {
+            let at = DateTime {
+                date: snapshot.today,
+                time: snapshot.time.unwrap_or(Time { hour: 0, minute: 0 }),
+            };
+            let note = template::wiki(
+                profile,
+                &template::Wiki {
+                    title: &title,
+                    folder,
+                    at,
+                    id: "",
+                    base,
+                },
+            );
+            let parent = split(folder).0;
+            let blocks = template::wiki_template(profile, parent, None, None)
+                .map_or(&[][..], |t| t.blocks.as_slice());
+            let mut changes = vec![Change::Create {
+                path: target.clone(),
+                content: note,
+            }];
+            // An existing Base is never replaced.
+            changes.extend(
+                template::base_files(profile, blocks, folder)
+                    .into_iter()
+                    .map(|(file, content)| (join(folder, &file), content))
+                    .filter(|(path, _)| !tree.has(path))
+                    .map(|(path, content)| Change::Create { path, content }),
+            );
+            return WriteSet { changes };
+        }
+        _ => None,
+    };
+    WriteSet::single(Change::Create {
+        path: target,
+        content: content.unwrap_or_else(|| format!("# {title}\n")),
+    })
+}
+
 fn rename(from: String, to: String) -> Option<WriteSet> {
     Some(WriteSet::single(Change::Rename { from, to }))
 }
@@ -177,17 +240,10 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                     format!("Folder has no note; {own_note} is taken by another entry."),
                     None,
                 ),
-                None => {
-                    let slug = dated(name).map_or(name, |(_, rest)| rest);
-                    let content = format!("# {}\n", title_from_slug(slug));
-                    (
-                        format!("Folder has no note; expected {own_note}."),
-                        Some(WriteSet::single(Change::Create {
-                            path: target,
-                            content,
-                        })),
-                    )
-                }
+                None => (
+                    format!("Folder has no note; expected {own_note}."),
+                    Some(stub(profile, snapshot, &tree, folder, name, target)),
+                ),
             };
             out.extend(finding(profile, MISSING, folder, None, message, fix));
         }
@@ -377,6 +433,7 @@ pub(crate) fn test_day() -> crate::date::Date {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::profile::RuleMode;
     use crate::rules::Entry;
 
     fn snap(paths: &[&str]) -> Snapshot {
@@ -468,17 +525,85 @@ mod tests {
         ]);
         let missing: Vec<_> = found.iter().filter(|f| f.rule == MISSING).collect();
         assert_eq!(missing.len(), 2);
+        let created = |f: &Finding| -> Vec<(String, String)> {
+            f.fix
+                .iter()
+                .flat_map(|w| &w.changes)
+                .filter_map(|c| match c {
+                    Change::Create { path, content } => Some((path.clone(), content.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+        let wiki = created(missing[0]);
+        assert_eq!(wiki[0].0, "dossiers/old-house/old-house.md");
+        assert!(wiki[0].1.contains("# Old house\n"), "{}", wiki[0].1);
+        assert!(wiki[0].1.starts_with("---\n"), "{}", wiki[0].1);
+        let event = created(missing[1]);
+        assert_eq!(event.len(), 1);
         assert_eq!(
-            missing[0].fix,
-            Some(WriteSet::single(Change::Create {
-                path: "dossiers/old-house/old-house.md".into(),
-                content: "# Old house\n".into(),
-            }))
+            event[0].0,
+            "inbox/20261201-trip-north/20261201-trip-north.md"
         );
-        assert!(matches!(
-            &missing[1].fix.as_ref().unwrap().changes[0],
-            Change::Create { content, .. } if content == "# Trip north\n"
-        ));
+        let text = &event[0].1;
+        assert!(text.contains("# Trip north\n"), "{text}");
+        assert_eq!(
+            frontmatter::get(text, "event_date").as_deref(),
+            Some("2026-12-01")
+        );
+        assert_eq!(
+            frontmatter::get(text, "source").as_deref(),
+            Some("inbox/20261201-trip-north")
+        );
+    }
+
+    /// A stub the fix writes passes every rule: nothing is left to repair.
+    #[test]
+    fn created_notes_pass_every_rule() {
+        let mut profile = Profile::default();
+        for rule in crate::settings::RULE_IDS {
+            profile.rules.insert(rule.into(), RuleMode::Report);
+        }
+        let paths = [
+            "dossiers/",
+            "dossiers/dossiers.md",
+            "dossiers/old-house/",
+            "dossiers/old-house/plan.pdf",
+            "inbox/",
+            "inbox/inbox.md",
+            "inbox/20261201-trip-north/",
+            "inbox/20261201-trip-north/map.png",
+            "dossiers/old-house/20261130-visit/",
+            "dossiers/old-house/20261130-visit/photo.jpg",
+        ];
+        let mut snapshot = snap(&paths);
+        snapshot.base = Some("/vault".into());
+        for index in ["dossiers/dossiers.md", "inbox/inbox.md"] {
+            snapshot.notes.insert(index.into(), String::new());
+        }
+        let fixes: Vec<WriteSet> = check(&profile, &snapshot)
+            .into_iter()
+            .filter(|f| f.rule == MISSING)
+            .filter_map(|f| f.fix)
+            .collect();
+        assert_eq!(fixes.len(), 3);
+        let mut made = Vec::new();
+        for change in fixes.iter().flat_map(|w| &w.changes) {
+            let Change::Create { path, content } = change else {
+                panic!("{change:?}");
+            };
+            snapshot.entries.push(Entry {
+                path: path.clone(),
+                kind: EntryKind::File,
+            });
+            snapshot.notes.insert(path.clone(), content.clone());
+            made.push(path.clone());
+        }
+        let left: Vec<_> = crate::rules::check_all(&profile, &snapshot)
+            .into_iter()
+            .filter(|f| made.contains(&f.path))
+            .collect();
+        assert!(left.is_empty(), "{left:#?}\n{:#?}", snapshot.notes);
     }
 
     #[test]

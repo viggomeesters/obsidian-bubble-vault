@@ -8,8 +8,10 @@
 //!   the date from the note's name, and the classes after the ones present.
 //!   Wiki-only classes such as `folder-note` are reported and removed: a
 //!   dated package is no folder note, also when it is a task.
-//! - `event-source`: an event lacks `source`. Report only: the source
-//!   cannot be derived.
+//! - `event-source`: an event lacks `source`. The source cannot be derived
+//!   from what the note says, so only an event whose body is empty (a
+//!   title and the navigation buttons, as a `folder-note-missing` stub) gets
+//!   a fix: its own package folder, the files the note stands for.
 
 use super::folders::dated;
 use super::layout::{NoteKind, note_kind};
@@ -36,17 +38,45 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         });
         fields(profile, path, text, date, owner.as_deref(), &mut out);
         if frontmatter::get(text, "source").is_none() {
+            let folder = split(path).0;
+            let fix = (empty_body(text) && !frontmatter::has(text, "source"))
+                .then(|| frontmatter::set(text, "source", Some(&yaml_string(folder))).ok())
+                .flatten()
+                .map(|after| {
+                    WriteSet::single(Change::Replace {
+                        path: path.to_string(),
+                        before: text.to_string(),
+                        after,
+                    })
+                });
             out.extend(finding(
                 profile,
                 SOURCE,
                 path,
                 None,
                 "Event has no source: add `source:` (where it came from).",
-                None,
+                fix,
             ));
         }
     }
     out
+}
+
+/// True when the note holds nothing but blank lines, one `# ` title and
+/// callout lines (the navigation buttons).
+fn empty_body(text: &str) -> bool {
+    let Some(body) = frontmatter::body(text) else {
+        return false;
+    };
+    let mut titles = 0;
+    body.lines().map(str::trim).all(|line| {
+        if line.starts_with("# ") {
+            titles += 1;
+            titles == 1
+        } else {
+            line.is_empty() || line.starts_with("> [!navigation") || line.starts_with("> - [")
+        }
+    })
 }
 
 /// `owner`: the category of the wiki the event is in, for a task's category.
@@ -334,7 +364,28 @@ mod tests {
             apply(&found[0])
                 .starts_with("---\ntype: note\ncategory: \"source\"\ncreated: 2026-12-02\n")
         );
-        assert!(found[1].fix.is_none());
+        // An empty body: the package folder is the source.
+        assert!(found[1].fix.is_some());
+    }
+
+    #[test]
+    fn source_is_fixed_only_for_an_empty_body() {
+        let stub = format!(
+            "---\ntype: note\ncreated: 2026-12-02\nevent_date: 2026-12-02\n{REST}---\n\n# Call\n\n> [!navigation|shortcuts]\n> - [[inbox|Back]]\n"
+        );
+        let found = run(PATH, &stub);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rule, SOURCE);
+        let after = apply(&found[0]);
+        assert_eq!(
+            frontmatter::get(&after, "source").as_deref(),
+            Some("inbox/20261202-call")
+        );
+        assert!(run(PATH, &after).is_empty(), "{after}");
+        let written = stub.replace("# Call\n", "# Call\n\nNotes of the call.\n");
+        let found = run(PATH, &written);
+        assert_eq!(found[0].rule, SOURCE);
+        assert!(found[0].fix.is_none());
     }
 
     #[test]

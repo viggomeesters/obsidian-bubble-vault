@@ -79,6 +79,20 @@ fn find(lines: &[(usize, &str)], close: usize, key: &str) -> Option<(usize, usiz
     Some((index, more))
 }
 
+/// The note after its frontmatter (the whole note without one); `None`
+/// when the block is not closed.
+pub fn body(note: &str) -> Option<&str> {
+    let lines = lines(note);
+    match closing(&lines).ok()? {
+        Some(close) => Some(
+            lines
+                .get(close + 1)
+                .map_or("", |(start, _)| &note[*start..]),
+        ),
+        None => Some(note),
+    }
+}
+
 /// True when the key is in the frontmatter, whatever its value.
 pub fn has(note: &str, key: &str) -> bool {
     let lines = lines(note);

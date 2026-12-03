@@ -63,11 +63,11 @@ fn write_check_reports_only_new_findings() {
         .iter()
         .map(|f| f["rule"].as_str().unwrap())
         .collect();
+    // The house note already misses its navigation: that is not new, so no
+    // `shortcuts` finding is reported.
     assert_eq!(rules, ["folder-note-missing"]);
     assert_eq!(report["findings"][0]["severity"], "error");
     assert_eq!(report["findings"][0]["target"], "dossiers/garden/garden.md");
-    // The house note already misses its navigation: that is not new.
-    assert!(!out.stdout.windows(9).any(|w| w == b"shortcuts"));
     assert!(!v.join("dossiers/garden").exists());
     fs::remove_dir_all(&v).unwrap();
 }
