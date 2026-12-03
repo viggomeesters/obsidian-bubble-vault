@@ -32,8 +32,12 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     let mut seen: Vec<BTreeMap<&str, BTreeMap<String, &str>>> =
         vec![BTreeMap::new(); schema.rules.len()];
     for (path, text) in &snapshot.notes {
+        // Templates hold placeholders, not values to compare.
+        if profile.is_template(path) {
+            continue;
+        }
         for (field, format) in &schema.formats {
-            let Some(value) = frontmatter::get(text, field) else {
+            let Some(value) = scalar(text, field) else {
                 continue;
             };
             if !fits(*format, &value) {
@@ -64,7 +68,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                 }
             }
             for (field, allowed) in &rule.values {
-                for value in frontmatter::list(text, field).unwrap_or_default() {
+                for value in items(text, field) {
                     if !allowed.contains(&value) {
                         out.extend(finding(
                             profile,
@@ -86,7 +90,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                 }
             }
             for field in &rule.unique {
-                let Some(value) = frontmatter::get(text, field) else {
+                let Some(value) = scalar(text, field) else {
                     continue;
                 };
                 let first = seen[index].entry(field.as_str()).or_default();
@@ -119,10 +123,37 @@ fn matches(rule: &SchemaRule, path: &str, text: &str) -> bool {
             .all(|(key, want)| frontmatter::get(text, key).as_deref() == Some(want.as_str()))
 }
 
+/// The values of a field: one wikilink as is (an unquoted `[[a]]` is no
+/// flow list), otherwise the items of a list or the one plain value.
+fn items(text: &str, field: &str) -> Vec<String> {
+    match frontmatter::get(text, field) {
+        Some(value) if value.starts_with("[[") => vec![value],
+        _ => frontmatter::list(text, field).unwrap_or_default(),
+    }
+}
+
 /// True when the field is present with a value or with list items.
 fn filled(text: &str, field: &str) -> bool {
-    frontmatter::get(text, field).is_some()
-        || frontmatter::list(text, field).is_some_and(|items| !items.is_empty())
+    match frontmatter::get(text, field) {
+        Some(value) => !is_null(&value),
+        None => frontmatter::list(text, field).is_some_and(|items| !items.is_empty()),
+    }
+}
+
+fn is_null(value: &str) -> bool {
+    matches!(value, "~" | "null" | "Null" | "NULL")
+}
+
+/// A one-line value to compare: `None` for a missing field, a YAML null
+/// or a value that goes on over more lines (only its first line is read).
+fn scalar(text: &str, field: &str) -> Option<String> {
+    let value = frontmatter::get(text, field)?;
+    let next = key_line(text, field).and_then(|line| {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        text.split('\n').nth(line).map(str::to_string)
+    });
+    let continues = next.is_some_and(|l| l.starts_with([' ', '\t']));
+    (!is_null(&value) && !continues).then_some(value)
 }
 
 /// How a rule's scope reads in a message: ` for type: task`.
@@ -145,7 +176,7 @@ fn fits(format: FieldFormat, value: &str) -> bool {
         FieldFormat::Month => value.split_once('-').is_some_and(|(y, m)| {
             y.len() == 4
                 && m.len() == 2
-                && y.bytes().all(|b| b.is_ascii_digit())
+                && (y.bytes().chain(m.bytes())).all(|b| b.is_ascii_digit())
                 && matches!(m.parse::<u8>(), Ok(1..=12))
         }),
         FieldFormat::Bool => value == "true" || value == "false",
@@ -167,13 +198,14 @@ fn describe(format: FieldFormat) -> &'static str {
 
 /// The 1-based line of `key:` in the frontmatter, if any.
 fn key_line(text: &str, key: &str) -> Option<usize> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.split('\n').enumerate();
     if lines.next()?.1.trim_end() != "---" {
         return None;
     }
     let prefix = format!("{key}:");
     for (index, line) in lines {
-        if line.trim_end() == "---" {
+        if matches!(line.trim_end(), "---" | "...") {
             return None;
         }
         if line.starts_with(&prefix) {
@@ -295,10 +327,19 @@ done = "bool"
 target = "wikilink"
 "#,
         );
+        let bad_month = "---\nperiod: 2026-+1\n---\n";
         let good =
             "---\ncreated: 2026-12-03\nperiod: 2026-12\ndone: true\ntarget: \"[[a-b]]\"\n---\n";
         let bad = "---\ncreated: 2026-02-30\nperiod: 2026-13\ndone: yes\ntarget: a-b\n---\n";
-        let found = findings_for(&p, &[("inbox/good.md", good), ("inbox/bad.md", bad)], None);
+        let found = findings_for(
+            &p,
+            &[
+                ("inbox/good.md", good),
+                ("inbox/bad.md", bad),
+                ("inbox/month.md", bad_month),
+            ],
+            None,
+        );
         assert_eq!(
             rules(&found),
             vec![
@@ -306,6 +347,7 @@ target = "wikilink"
                 (VALUE, "inbox/bad.md", Some(3)),
                 (VALUE, "inbox/bad.md", Some(4)),
                 (VALUE, "inbox/bad.md", Some(5)),
+                (VALUE, "inbox/month.md", Some(2)),
             ]
         );
     }
@@ -334,6 +376,68 @@ unique = ["id"]
             found.iter().find(|f| f.rule == UNIQUE).unwrap().message,
             "`id: x-1` is also used by contacts/a/a.md."
         );
+    }
+
+    #[test]
+    fn an_unquoted_wikilink_is_one_value() {
+        let p = profile(
+            r#"
+[[schema.rules]]
+values = { project = ["[[house]]"] }
+"#,
+        );
+        let found = findings_for(
+            &p,
+            &[("inbox/a.md", "---\nproject: [[house]]\n---\n")],
+            None,
+        );
+        assert!(rules(&found).is_empty());
+    }
+
+    #[test]
+    fn templates_are_left_out_of_unique() {
+        let p = profile(
+            r#"
+[folders]
+templates = "templates"
+
+[[schema.rules]]
+unique = ["id"]
+"#,
+        );
+        let found = findings_for(
+            &p,
+            &[
+                ("templates/t.md", "---\nid: x-1\n---\n"),
+                ("inbox/a.md", "---\nid: x-1\n---\n"),
+            ],
+            None,
+        );
+        assert!(rules(&found).is_empty());
+    }
+
+    #[test]
+    fn nulls_and_folded_values_are_no_values() {
+        let p = profile(
+            r#"
+[schema.formats]
+due = "date"
+target = "wikilink"
+
+[[schema.rules]]
+required = ["due"]
+"#,
+        );
+        let folded = "---\ndue: 2026-12-03\ntarget: '[[a#Long\n  heading]]'\n---\n";
+        let found = findings_for(
+            &p,
+            &[
+                ("inbox/a.md", "---\ndue: null\n---\n"),
+                ("inbox/b.md", folded),
+            ],
+            None,
+        );
+        assert_eq!(rules(&found), vec![(REQUIRED, "inbox/a.md", None)]);
     }
 
     #[test]
@@ -372,6 +476,12 @@ required = ["type"]
                 "inside the vault",
             ),
             ("[[schema.rules]]\nrequire = [\"a\"]\n", "unknown field"),
+            (
+                "[[schema.rules]]\nmatch = { type = \"\" }\nrequired = [\"a\"]\n",
+                "empty",
+            ),
+            ("[[schema.rules]]\nvalues = { status = [\"\"] }\n", "empty"),
+            ("[[schema.rules]]\nrequired = [\"a\", \"a\"]\n", "twice"),
         ] {
             let error = Profile::from_toml(text).unwrap_err().to_string();
             assert!(error.contains(wanted), "{text}: {error}");

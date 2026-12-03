@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- `[schema]` in the profile: the vault's frontmatter contract. `[schema.formats]` gives fields a format (`date`, `month`, `bool`, `wikilink`); `[[schema.rules]]` entries, matched by `folder` and `match`, list `required` fields, allowed `values` and `unique` fields. New rules `schema-required`, `schema-value` and `schema-unique` report what breaks it (report only, silent while `[schema]` is empty). The profile refuses unknown formats, keys that are no frontmatter key and rules that check nothing (#100).
+- `[schema]` in the profile: the vault's frontmatter contract. `[schema.formats]` gives fields a format (`date`, `month`, `bool`, `wikilink`); `[[schema.rules]]` entries, matched by `folder` and `match`, list `required` fields, allowed `values` and `unique` fields. New rules `schema-required`, `schema-value` and `schema-unique` report what breaks it (report only, silent while `[schema]` is empty). A YAML null (`~`, `null`) counts as no value; a value folded over more lines is not checked against a format. The profile refuses unknown formats, keys that are no frontmatter key and rules that check nothing (#100).
 
 ## [2.2.0] - 2026-12-03
 

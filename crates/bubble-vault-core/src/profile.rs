@@ -734,20 +734,28 @@ impl Profile {
                     rule.folder
                 ));
             }
-            for field in rule.matches.keys() {
+            for (field, want) in &rule.matches {
                 key(&format!("{at}.match"), field)?;
+                if want.trim().is_empty() {
+                    return Err(format!("{at}.match.{field}: an empty value never matches"));
+                }
             }
-            for field in &rule.required {
-                key(&format!("{at}.required"), field)?;
+            for (name, list) in [("required", &rule.required), ("unique", &rule.unique)] {
+                for (n, field) in list.iter().enumerate() {
+                    key(&format!("{at}.{name}"), field)?;
+                    if list[..n].contains(field) {
+                        return Err(format!("{at}.{name}: {field:?} is listed twice"));
+                    }
+                }
             }
             for (field, allowed) in &rule.values {
                 key(&format!("{at}.values"), field)?;
                 if allowed.is_empty() {
                     return Err(format!("{at}.values.{field}: list at least one value"));
                 }
-            }
-            for field in &rule.unique {
-                key(&format!("{at}.unique"), field)?;
+                if allowed.iter().any(|v| v.trim().is_empty()) {
+                    return Err(format!("{at}.values.{field}: an empty value is never held"));
+                }
             }
             if rule.required.is_empty() && rule.values.is_empty() && rule.unique.is_empty() {
                 return Err(format!(
