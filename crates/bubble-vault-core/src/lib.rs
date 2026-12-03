@@ -14,6 +14,7 @@ pub mod date;
 pub mod event;
 pub mod find;
 pub mod frontmatter;
+pub mod inbox;
 pub mod links;
 pub mod mail;
 pub mod markdown_links;

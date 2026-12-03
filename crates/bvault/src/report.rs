@@ -25,9 +25,10 @@ pub(crate) const RESOLVE_SCHEMA: &str = "bubble-vault.resolve.v1";
 pub(crate) const PROMPT_SCHEMA: &str = "bubble-vault.prompt.v1";
 pub(crate) const FIND_SCHEMA: &str = "bubble-vault.find.v1";
 pub(crate) const TASKS_SCHEMA: &str = "bubble-vault.tasks.v1";
+pub(crate) const INBOX_SCHEMA: &str = "bubble-vault.inbox.v1";
 
 /// Every schema this `bvault` reads or prints, for `version --json`.
-pub(crate) const SCHEMAS: [&str; 17] = [
+pub(crate) const SCHEMAS: [&str; 18] = [
     bubble_vault_core::writeset::WRITE_SET_SCHEMA,
     CHECK_SCHEMA,
     WRITE_CHECK_SCHEMA,
@@ -45,6 +46,7 @@ pub(crate) const SCHEMAS: [&str; 17] = [
     PROMPT_SCHEMA,
     FIND_SCHEMA,
     TASKS_SCHEMA,
+    INBOX_SCHEMA,
 ];
 
 /// `error` for a rule the profile enforces (`fix` mode), `warning` for one

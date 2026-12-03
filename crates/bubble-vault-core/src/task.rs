@@ -608,7 +608,7 @@ pub fn list<'a>(
 
 /// The first level-one heading of the body, else the file name without
 /// `.md`.
-fn title(path: &str, text: &str) -> String {
+pub(crate) fn title(path: &str, text: &str) -> String {
     let body = frontmatter::body(text).unwrap_or(text);
     body.lines()
         .find_map(|l| l.strip_prefix("# ").map(str::trim))
