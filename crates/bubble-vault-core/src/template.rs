@@ -64,6 +64,30 @@ pub fn event(profile: &Profile, e: &Event<'_>) -> String {
     out
 }
 
+/// The note `folder-note-missing` writes into an event package without one:
+/// the event frontmatter with the date from the package name, the package
+/// folder as `source` (its files are what the note is about), the title and
+/// the navigation buttons. Unlike [`event`] it has no `captured` time (none
+/// is known) and `created` is the date in the package name, not today.
+pub fn event_stub(
+    profile: &Profile,
+    folder: &str,
+    title: &str,
+    date: crate::date::Date,
+    base: Option<&str>,
+) -> String {
+    let t = &profile.templates;
+    let mut out = format!(
+        "---\ntype: note\ncategory: {}\ncreated: {date}\nevent_date: {date}\nsource: {}\ncssclasses: {}\nactivity_contract: {}\n---\n\n# {title}\n\n",
+        yaml_string(&t.note_category),
+        yaml_string(folder),
+        flow_list(&t.event_cssclasses),
+        yaml_string(&t.activity_contract),
+    );
+    out.push_str(&shortcuts(profile, folder, base));
+    out
+}
+
 /// The `category` of a new task whose owning wiki has category `owner`.
 pub fn task_category<'p>(profile: &'p Profile, owner: Option<&str>) -> &'p str {
     let t = &profile.templates;
@@ -153,6 +177,8 @@ pub fn wiki(profile: &Profile, w: &Wiki<'_>) -> String {
     let extra: Vec<String> = extra
         .trim()
         .lines()
+        // Without an id (a stub made by a fix) a `{id}` line is left out.
+        .filter(|l| !(w.id.is_empty() && l.contains("{id}")))
         .map(|l| {
             l.replace("{date}", &w.at.date.to_string())
                 .replace(

@@ -126,7 +126,7 @@ The settings tab writes into the same file and keeps your comments and other key
 | Rule | Finds | Quick fix |
 | --- | --- | --- |
 | `empty-folder` | folders with no notes or attachments | delete the folder |
-| `folder-note-missing` | a dossier without `<dir>/<dir>.md` | create the wiki |
+| `folder-note-missing` | a dossier or event package without `<dir>/<dir>.md` | create the wiki or event note |
 | `readme-instead-of-folder-note` | `README.md` or `index.md` as folder note | rename to `<dir>.md` |
 | `event-package-mismatch` | `20261202-foo/20261201-bar.md` | rename the note |
 | `name-case` | names that break the naming case | rename |
@@ -138,7 +138,7 @@ The settings tab writes into the same file and keeps your comments and other key
 | `shortcuts` | a folder note without the Back and Finder buttons, or with a wrong Back or Finder button (`layout.finder`: `absolute`, `relative-check` for a vault synced between hosts, or `off`) | rewrite the button callout |
 | `wiki-blocks` | a wiki without the blocks in `layout.wiki_blocks` | insert them after the buttons |
 | `event-frontmatter` | an event without `type`, `category`, `created`, `event_date`, `activity_contract` or the event classes in `cssclasses` (`[templates]`), or with a wiki class such as `folder-note` | add what is missing and drop the wiki classes; other fields stay |
-| `event-source` | an event without `source` | report only |
+| `event-source` | an event without `source` | empty event: its package folder; otherwise report only |
 | `wiki-frontmatter` | a wiki without `type` or the wiki classes in `cssclasses`, or with a `type` other than its category's template (`[[templates.wiki]]`) | add what is missing from the template; a wrong type is reported only |
 | `wiki-bases-missing` | a wiki without its own `<slug>-events.base` or `<slug>-taken.base`, their embeds or their buttons (template `blocks`) | create the Bases and add the embeds and buttons; an existing Base stays |
 | `wiki-locations-missing` | a wiki whose template has `locations` but no `[!navigation\|locations]` block | add the block |
