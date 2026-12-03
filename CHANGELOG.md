@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `bvault task list [--scope <folder>] [--all] [--json]`: a read-only list of the task notes, each open one in a bucket (`overdue`, `today`, `scheduled`, `unplanned`) from its plan date and deadline. JSON schema `bubble-vault.tasks.v1`. A task state can be marked `closed = true` in `[tasks] states` (by default `done` and `cancelled`); those tasks are left out unless `--all` is given. A profile that sets its own states without `closed` lists every task as open (#108).
+
 ## [2.3.1] - 2026-12-03
 
 ### Fixed

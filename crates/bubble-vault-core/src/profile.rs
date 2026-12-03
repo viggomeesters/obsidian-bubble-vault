@@ -104,6 +104,10 @@ pub struct Tasks {
 pub struct TaskState {
     pub id: String,
     pub label: String,
+    /// A finished state: `bvault task list` leaves these tasks out unless
+    /// asked for all.
+    #[serde(default)]
+    pub closed: bool,
 }
 
 /// Quick Note, Quick Task and Quick Bookmark.
@@ -868,6 +872,7 @@ impl Default for Tasks {
         let state = |id: &str, label: &str| TaskState {
             id: id.into(),
             label: label.into(),
+            closed: matches!(id, "done" | "cancelled"),
         };
         Self {
             field: "status".into(),
