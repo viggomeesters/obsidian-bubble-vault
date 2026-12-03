@@ -2,15 +2,13 @@
 //! into a dossier or contact wiki, through the same check and transaction
 //! as `apply`.
 
-use bubble_vault_core::add;
 use bubble_vault_core::move_note::{OwnerAction, OwnerMove, plan_owner_move_links};
-use bubble_vault_core::rules::navigation::add_tile;
 use bubble_vault_core::writeset::apply_to_snapshot;
 use bubble_vault_core::{Change, WriteSet};
 use bubble_vault_fs::inside;
 
 use crate::checker::{snapshot, today};
-use crate::{Exit, Flags, load, writes};
+use crate::{Exit, Flags, load, wiki, writes};
 
 /// `owner` is a wiki folder (or its wiki note); with `--new` it is the name
 /// of a new dossier, made like New wiki makes it.
@@ -32,25 +30,8 @@ pub(crate) fn assign(flags: &Flags, note: &str, owner: &str) -> Result<Exit, Str
                 "{page} is missing; --new makes the dossier from there"
             ));
         }
-        let plan = add::plan(&profile, &page, owner, at, &new_id(), base, |p| {
-            snap.entries.iter().any(|e| e.path.eq_ignore_ascii_case(p))
-        })
-        .map_err(|e| e.to_string())?;
-        let add::Plan::Create {
-            path,
-            changes,
-            tile,
-        } = plan
-        else {
-            return Err(format!("{page} is not a navigation page"));
-        };
+        let (path, changes) = wiki::plan(&profile, &snap, &page, owner, at, base)?;
         made = changes;
-        if let Some(tile) = tile
-            && let Some(text) = snap.notes.get(&tile.page)
-            && let Some(change) = add_tile(&tile.page, text, &path, &tile.title)
-        {
-            made.push(change);
-        }
         let with = apply_to_snapshot(
             &profile,
             &snap,
@@ -116,27 +97,4 @@ fn merge(made: Vec<Change>, moved: WriteSet) -> WriteSet {
         changes.push(change);
     }
     WriteSet { changes }
-}
-
-/// An id for a new wiki's `{id}`: random enough to stay unique in a vault.
-fn new_id() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut out = String::new();
-    for _ in 0..2 {
-        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u128(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos()),
-        );
-        out.push_str(&format!("{:016x}", h.finish()));
-    }
-    format!(
-        "{}-{}-4{}-a{}-{}",
-        &out[0..8],
-        &out[8..12],
-        &out[13..16],
-        &out[17..20],
-        &out[20..32]
-    )
 }

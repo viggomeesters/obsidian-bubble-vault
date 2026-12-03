@@ -26,6 +26,7 @@ mod mail;
 mod raw;
 mod report;
 mod tasks;
+mod wiki;
 mod writes;
 
 /// How a command ended when it did not fail.
@@ -70,6 +71,8 @@ USAGE:
   bvault package <note> --vault <dir> [--include-ignored] [--dry-run] [--allow-findings] [--json]
   bvault assign <note> <owner> --vault <dir> [--new] [--at <YYYY-MM-DDTHH:MM>]
                 [--include-ignored] [--dry-run] [--allow-findings] [--json]
+  bvault wiki new <title> --vault <dir> --in <folder> [--at <YYYY-MM-DDTHH:MM>]
+                [--dry-run] [--allow-findings] [--json]
   bvault adopt plan --vault <dir> [--include-ignored]
   bvault adopt apply <plan.json> --vault <dir> [--dry-run] [--allow-findings] [--json]
   bvault adopt recover --vault <dir> [--dry-run] [--json]
@@ -119,6 +122,11 @@ assign moves an event or task package into the dossier or contact wiki
 <owner> (a folder), with Back, Finder, owner links, an automatic task
 category and an Assigned to bubble; --new makes <owner> as a new dossier
 first. It updates links and writes like package.
+wiki new makes a wiki as + New wiki does from the navigation page of
+--in (<folder>/<name>.md): a dossier, or a person or organization contact
+card, from the profile's wiki template for that folder, with a new {id},
+its Bases and a tile on the navigation page. A taken name gets -2, -3 ….
+A wiki that would land outside --in is refused. It writes like apply.
 adopt plan prints, as JSON, how the vault's folders would be renamed to the
 profile's folders (00-inbox -> inbox), the links that change and the
 folders left alone (conflicts); it writes nothing. adopt apply applies a
@@ -173,7 +181,7 @@ the findings the write set would add; apply writes it as one transaction
 (all or nothing) and refuses new findings unless --allow-findings is given.
 --json prints one JSON object (see docs/cli-json.md) for check, fix,
 write-check, apply, version, profile check, event path, bubble, capture,
-task (with --note), task list, inbox list, task stage, raw adopt, move, package, assign, resolve, prompt, find
+task (with --note), task list, inbox list, task stage, raw adopt, move, package, assign, wiki new, resolve, prompt, find
 and adopt apply|recover (adopt plan always prints JSON).
 Exit codes: 0 done and clean, 1 findings (check, write-check, apply),
 2 error (bad arguments, profile, or a read or write that failed).
@@ -210,6 +218,9 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["move", from, to] => return tasks::move_folder(&flags, from, to),
         ["package", note] => return tasks::package(&flags, note),
         ["assign", note, owner] => return assign::assign(&flags, note, owner),
+        ["wiki", "new", title @ ..] if !title.is_empty() => {
+            return wiki::new(&flags, &title.join(" "));
+        }
         ["adopt", "plan"] => return adopt::plan_cmd(&flags),
         ["adopt", "apply", file] => return adopt::apply_cmd(&flags, file),
         ["adopt", "recover"] => return adopt::recover_cmd(&flags),
