@@ -273,6 +273,7 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `index-missing-child` | a navigation page without a link to a direct subfolder or note (off by default) | add a row to its `[!navigation]` tile block |
 | `index-dead-link` | a navigation page linking to a note that does not exist (off by default) | remove the dead rows from the tile block |
 | `index-orphan` | a wiki or navigation page no folder note links to (off by default; needs every note) | report only |
+| `wiki-missing-child` | a wiki without a link to the folder note of a direct, undated subfolder (off by default; event packages are left to the Bases) | report only |
 | `navigation-tile-style` | a CSS rule in an active snippet that styles one navigation tile (`a[data-href…]` under `.vault-dashboard`/`.vault-navigation`), on the page with the tile; rules for notes that no longer exist on the snippet | back up the snippet and remove only those rules |
 | `raw-package` | with `[layers] raw` set: a loose file directly in a raw folder, or a raw package without its folder note | move the file into its own package with a folder note; create the missing folder note |
 | `wiki-raw-link` | with `[layers]` set: a note in a wiki layer that links to a file inside a raw package (embeds are left alone) | link to the package note instead |

@@ -8,6 +8,8 @@
 //!   exist. The fix removes such rows from the tile block.
 //! - `index-orphan`: a wiki or navigation page that no folder note links to.
 //!   Only checked when the snapshot holds every note.
+//! - `wiki-missing-child`: a wiki has no link to the folder note of a direct,
+//!   undated subfolder. Report only.
 
 use std::collections::BTreeSet;
 
@@ -21,6 +23,7 @@ use crate::writeset::{Change, WriteSet};
 pub const MISSING_CHILD: &str = "index-missing-child";
 pub const DEAD_LINK: &str = "index-dead-link";
 pub const ORPHAN: &str = "index-orphan";
+pub const WIKI_MISSING_CHILD: &str = "wiki-missing-child";
 
 pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     let files: Vec<&str> = snapshot
@@ -32,11 +35,16 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     let index = LinkIndex::new(files.iter().copied());
     let mut out = Vec::new();
     for (path, text) in &snapshot.notes {
-        if note_kind(profile, path) != Some(NoteKind::Navigation) {
-            continue;
+        match note_kind(profile, path) {
+            Some(NoteKind::Navigation) => {
+                missing_children(profile, snapshot, &files, &index, path, text, &mut out);
+                dead_links(profile, &index, path, text, &mut out);
+            }
+            Some(NoteKind::Wiki) => {
+                wiki_missing_children(profile, snapshot, &index, path, text, &mut out)
+            }
+            _ => {}
         }
-        missing_children(profile, snapshot, &files, &index, path, text, &mut out);
-        dead_links(profile, &index, path, text, &mut out);
     }
     orphans(profile, snapshot, &files, &index, &mut out);
     out
@@ -157,6 +165,53 @@ fn missing_children(
             before: text.to_string(),
             after,
         })),
+    ));
+}
+
+/// A wiki should link to the folder note of each direct, undated subfolder,
+/// so no sub-collection is out of reach. Event packages and other notes are
+/// left to the wiki's Bases. Report only: where the link belongs is the
+/// writer's choice.
+fn wiki_missing_children(
+    profile: &Profile,
+    snapshot: &Snapshot,
+    index: &LinkIndex<'_>,
+    path: &str,
+    text: &str,
+    out: &mut Vec<Finding>,
+) {
+    if profile.rule_mode(WIKI_MISSING_CHILD) == crate::profile::RuleMode::Off {
+        return;
+    }
+    let folder = split(path).0;
+    let linked: BTreeSet<&str> = wikilinks(text)
+        .iter()
+        .filter_map(|l| index.resolve(l.target))
+        .collect();
+    let missing: Vec<String> = children(profile, snapshot, folder, path)
+        .into_iter()
+        .filter(|c| split(c).0 != folder && !linked.contains(c.as_str()))
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    let count = missing.len();
+    let names: Vec<&str> = missing.iter().map(|m| split(without_md(m)).1).collect();
+    out.extend(finding(
+        profile,
+        WIKI_MISSING_CHILD,
+        path,
+        None,
+        format!(
+            "{count} {} not linked: {}.",
+            if count == 1 {
+                "subfolder is"
+            } else {
+                "subfolders are"
+            },
+            names.join(", ")
+        ),
+        None,
     ));
 }
 
@@ -432,6 +487,43 @@ mod tests {
             after(&f[0]),
             "# Dossiers\n\n> [!navigation|shortcuts]\n> - [[HOME|Back]]\n\n> [!navigation]\n> - [[garden|Garden]]\n\nText.\n"
         );
+    }
+
+    #[test]
+    fn wiki_lists_its_undated_subfolders() {
+        let wiki = "# Garden\n\nSee [[beds]] and [[garden/plan]].\n";
+        let notes = [
+            ("dossiers/garden/garden.md", wiki),
+            ("dossiers/garden/beds/beds.md", "# Beds\n"),
+            ("dossiers/garden/tools/tools.md", "# Tools\n"),
+            ("dossiers/garden/plan.md", "# Plan\n"),
+            ("dossiers/garden/notes.md", "# Notes\n"),
+            ("dossiers/garden/20261202-call/20261202-call.md", "# Call\n"),
+            ("dossiers/garden/2026-12-02/2026-12-02.md", "# Day\n"),
+            ("dossiers/garden/empty/x.png", ""),
+        ];
+        let folders = [
+            "dossiers",
+            "dossiers/garden",
+            "dossiers/garden/beds",
+            "dossiers/garden/tools",
+            "dossiers/garden/20261202-call",
+            "dossiers/garden/2026-12-02",
+            "dossiers/garden/empty",
+        ];
+        let s = snap(&notes, &folders);
+        assert!(check(&Profile::default(), &s).is_empty());
+        let mut p = Profile::default();
+        p.rules
+            .insert(WIKI_MISSING_CHILD.into(), crate::profile::RuleMode::Fix);
+        let f = check(&p, &s);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert_eq!(
+            (f[0].rule, f[0].path.as_str(), f[0].line),
+            (WIKI_MISSING_CHILD, "dossiers/garden/garden.md", None)
+        );
+        assert_eq!(f[0].message, "1 subfolder is not linked: tools.");
+        assert!(f[0].fix.is_none() && !f[0].auto);
     }
 
     #[test]
