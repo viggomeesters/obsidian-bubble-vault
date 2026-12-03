@@ -7,8 +7,8 @@
 //! - `loose-activity-text`: text in the Activity section outside a bubble,
 //!   and in an event also text above it (or in an event without one); the
 //!   fix wraps it into bubbles, as Note to Bubbles does.
-//! - `link-style`: wikilinks with an alias, or with a folder path where the
-//!   name alone is unique; and Markdown links (`[x](a.md)`) that point to
+//! - `link-style`: wikilinks with an alias (unless `links.aliases = "keep"`),
+//!   or with a folder path where the name alone is unique; and Markdown links (`[x](a.md)`) that point to
 //!   no file or folder.
 
 use std::collections::BTreeMap;
@@ -18,7 +18,7 @@ use super::{EntryKind, Finding, Snapshot, callout_lines, finding, is_skipped};
 use crate::date::{Date, DateTime, Time};
 use crate::links::{Fences, LinkIndex, rewrite_links};
 use crate::markdown_links::{PathIndex, markdown_links, resolve};
-use crate::profile::{Profile, RuleMode};
+use crate::profile::{AliasMode, Profile, RuleMode};
 use crate::to_bubbles::{Request, note_to_bubbles};
 use crate::writeset::{Change, WriteSet};
 
@@ -399,6 +399,7 @@ fn links(profile: &Profile, path: &str, text: &str, index: &LinkIndex<'_>, out: 
             _ => false,
         })
         .collect();
+    let keep_alias = profile.links.aliases == AliasMode::Keep;
     let mut first: Option<usize> = None;
     let mut count = 0;
     let after = rewrite_links(text, |link| {
@@ -414,12 +415,13 @@ fn links(profile: &Profile, path: &str, text: &str, index: &LinkIndex<'_>, out: 
         {
             target = name;
         }
-        if target == link.target && link.alias.is_none() {
+        let alias = if keep_alias { link.alias } else { None };
+        if target == link.target && alias == link.alias {
             return None;
         }
         first.get_or_insert(link.line);
         count += 1;
-        Some(link.render(target, None))
+        Some(link.render(target, alias))
     });
     if count > 0 {
         out.extend(finding(
@@ -428,8 +430,9 @@ fn links(profile: &Profile, path: &str, text: &str, index: &LinkIndex<'_>, out: 
             path,
             first,
             format!(
-                "{count} {} with an alias or an unneeded folder path.",
-                if count == 1 { "link" } else { "links" }
+                "{count} {} with {}an unneeded folder path.",
+                if count == 1 { "link" } else { "links" },
+                if keep_alias { "" } else { "an alias or " }
             ),
             Some(WriteSet::single(Change::Replace {
                 path: path.to_string(),
@@ -591,6 +594,29 @@ mod tests {
             after,
             "[[garden]] [[plan]] [[x/dup]] [[gone/plan2]] ![[img/p.png|200]] | [[garden]] |\n[[ok]]\n"
         );
+    }
+
+    #[test]
+    fn link_style_can_keep_aliases() {
+        let mut profile = Profile::default();
+        profile.links.aliases = AliasMode::Keep;
+        let note =
+            "[[a/garden|Garden]] [[b/plan#Part|Plan]] | [[a/garden\\|G]] |\n[[ok|Ok]] [[ok#x|y]]\n";
+        let found = check(
+            &profile,
+            &snap(&[("n.md", note)], &["a/garden.md", "b/plan.md", "ok.md"]),
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].message, "3 links with an unneeded folder path.");
+        let Change::Replace { after, .. } = &found[0].fix.as_ref().unwrap().changes[0] else {
+            panic!()
+        };
+        assert_eq!(
+            after,
+            "[[garden|Garden]] [[plan#Part|Plan]] | [[garden\\|G]] |\n[[ok|Ok]] [[ok#x|y]]\n"
+        );
+        let clean = "[[ok|Ok]] [[ok#x|y]]\n";
+        assert!(check(&profile, &snap(&[("n.md", clean)], &["ok.md"])).is_empty());
     }
 
     #[test]

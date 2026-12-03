@@ -5,7 +5,7 @@
 use toml_edit::{Array, DocumentMut, Item, Table, Value};
 
 use crate::frontmatter::is_plain_key;
-use crate::profile::{Locale, NameCase, Profile, RuleMode};
+use crate::profile::{AliasMode, Locale, NameCase, Profile, RuleMode};
 
 /// Every checker rule, in the order the settings show them.
 pub const RULE_IDS: [&str; 28] = [
@@ -89,6 +89,7 @@ enum Kind {
     Flag,
     Locale,
     Case,
+    Aliases,
     State,
     Rule,
 }
@@ -108,6 +109,7 @@ fn kind(key: &str) -> Option<Kind> {
         "folders.ignore" => Kind::Folders,
         "templates.project_meta" => Kind::Fields,
         "naming.case" => Kind::Case,
+        "links.aliases" => Kind::Aliases,
         "naming.event_package" | "naming.folder_notes" | "layers.adopt_bubble" => Kind::Flag,
         "tasks.id_pattern" | "layers.raw_id_pattern" => Kind::IdPattern,
         "ai.wiki_prompt" | "ai.event_prompt" => Kind::Prompt,
@@ -154,6 +156,13 @@ pub fn values(p: &Profile) -> Vec<(String, Setting)> {
             Setting::Flag(p.naming.event_package),
         ),
         ("naming.folder_notes", Setting::Flag(p.naming.folder_notes)),
+        (
+            "links.aliases",
+            text(match p.links.aliases {
+                AliasMode::Drop => "drop",
+                AliasMode::Keep => "keep",
+            }),
+        ),
         ("activity.heading", text(&p.activity.heading)),
         ("activity.day_callout", text(&p.activity.day_callout)),
         (
@@ -310,6 +319,7 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
                 Kind::Callout => Err(bad(key, "use lowercase letters, digits and - only")),
                 Kind::Locale => one_of(text, &["en", "nl"]),
                 Kind::Case => one_of(text, &["kebab", "any"]),
+                Kind::Aliases => one_of(text, &["drop", "keep"]),
                 Kind::Rule => one_of(text, &["off", "report", "fix"]),
                 Kind::State => {
                     let ids: Vec<&str> =
@@ -649,7 +659,7 @@ mod tests {
     #[test]
     fn values_cover_every_setting() {
         let list = values(&Profile::default());
-        assert_eq!(list.len(), 31 + RULE_IDS.len());
+        assert_eq!(list.len(), 32 + RULE_IDS.len());
         for (key, _) in &list {
             assert!(kind(key).is_some(), "{key}");
         }

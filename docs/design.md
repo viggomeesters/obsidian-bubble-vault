@@ -132,6 +132,9 @@ project_meta = ["status", "start"]  # frontmatter fields of the [!info|project-m
 # [[templates.wiki]]: category, type, folder, frontmatter, blocks, task_category — one per category
 # (dossier, project, person, organization; see examples/profile.toml)
 
+[links]
+aliases = "drop"                  # link-style: drop | keep the label of [[slug|label]]
+
 [rules]                           # off | report | fix
 empty-folder = "fix"
 folder-note-missing = "fix"
@@ -146,6 +149,8 @@ link-style = "report"
 ```
 
 The profile is checked on load: `folders.templates` must be a visible folder inside the vault that is not the inbox, dossiers, daily or contacts folder, and `layers.raw` and `layers.wiki` must be single folder names that differ. `tasks.id_pattern` and `layers.raw_id_pattern` need exactly one counter (`{n}`, `{nn}`, …; the number of `n`s is the minimum width) and may hold `{code}`, the value of `tasks.code_field` (default `code`) in the frontmatter of the topic's folder note (`raw_id_pattern` uses the same key); other characters are letters, digits, `-`, `_` and `.`. Files in the templates folder are never reported.
+
+`links.aliases` sets what `link-style` does with the label of a wikilink: `drop` (the default) rewrites `[[slug|label]]` to `[[slug]]`; `keep` leaves labels alone and reports only an unneeded folder path, for a vault whose agreement uses labelled links such as `[[note#Part|Source]]`. Older `bvault` versions reject a profile that sets it.
 
 `layout.finder` sets how the Finder button of a folder note (`> - [Finder](file://…)` in `[!navigation|shortcuts]`) is written and checked. `absolute` (the default) wants this host's vault folder followed by the note's folder, so a button written on another host is rewritten. `relative-check` is for a vault synced between hosts with different vault folders: only the part inside the vault is compared, and any absolute start (`/…`, `C:/…`, or none for a vault at `/`) without `.`, `..` or empty segments counts as the vault root. A missing button, a wrong folder, a `..` in the path or a path that does not end in the note's folder is still a finding, and the fix writes it with this host's vault folder; a move rewrites it as before. `off` writes no Finder buttons in new notes and leaves existing ones alone in the check.
 
@@ -255,7 +260,7 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `stray-file-in-area-root` | loose files directly in the inbox, dossiers or contacts root | move a note into its own inbox event package |
 | `folder-out-of-place` | a folder directly in the contacts root that is not `people` or `companies` | move it to its contact group (from `contact_kind`) or to the dossiers |
 | `bubble-malformed` | a bubble without footer or day header, an invalid or out-of-order day, callouts without a blank line between them | insert the missing blank lines; report the rest |
-| `link-style` | aliased or path-qualified wikilinks where the profile wants bare `[[slug]]`; Markdown links to notes or attachments that point to nothing (one finding per note, without a line) | rewrite the link; broken Markdown links have no fix |
+| `link-style` | aliased (unless `links.aliases = "keep"`) or path-qualified wikilinks where the profile wants bare `[[slug]]`; Markdown links to notes or attachments that point to nothing (one finding per note, without a line) | rewrite the link; broken Markdown links have no fix |
 | `event-frontmatter` | an event without `type`, `category`, `created`, `event_date` (tasks too), `activity_contract` or one of `templates.event_cssclasses`, or with a class of `templates.wiki_cssclasses` that is no event class (`folder-note`): a dated package is no folder note, tasks included | add what is missing from the template and the date in the name and drop the wiki classes; other fields and classes stay |
 | `event-source` | an event without `source` | an event with an empty body (title and navigation only): `source` is its package folder; otherwise report only |
 | `wiki-frontmatter` | a wiki without `type` or one of `templates.wiki_cssclasses`, or with a `type` other than the template of its `category` | add what is missing from the wiki's template; other fields and classes stay; a wrong type is reported only |

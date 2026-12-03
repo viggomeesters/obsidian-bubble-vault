@@ -31,6 +31,7 @@ pub struct Profile {
     pub mail: Mail,
     pub ai: Ai,
     pub templates: Templates,
+    pub links: Links,
     pub rules: BTreeMap<String, RuleMode>,
 }
 
@@ -154,6 +155,25 @@ pub enum FinderMode {
     /// No Finder buttons: new notes get none and the check leaves existing
     /// ones alone.
     Off,
+}
+
+/// How wikilinks are written.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Links {
+    /// What `link-style` does with a label such as `[[slug|label]]`.
+    pub aliases: AliasMode,
+}
+
+/// What `link-style` does with the label of a wikilink.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AliasMode {
+    /// A label is dropped: links are bare `[[slug]]`.
+    #[default]
+    Drop,
+    /// A label is kept; only an unneeded folder path is reported.
+    Keep,
 }
 
 /// The frontmatter lines (without `---`) of a new wiki under `folder` or a
@@ -702,6 +722,7 @@ impl Default for Profile {
             mail: Mail::default(),
             ai: Ai::default(),
             templates: Templates::default(),
+            links: Links::default(),
             rules: BTreeMap::new(),
         }
     }
