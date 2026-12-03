@@ -297,7 +297,9 @@ pub fn plan(
         .map(|s| shorten(&s))
         .unwrap_or_else(|| "source".to_string());
     let base = if dated {
-        format!("{}-{base}", request.at.date.compact())
+        // A name that already starts with a date keeps only the new one.
+        let rest = crate::rules::folders::dated(&base).map_or(base.as_str(), |(_, rest)| rest);
+        format!("{}-{rest}", request.at.date.compact())
     } else {
         base
     };

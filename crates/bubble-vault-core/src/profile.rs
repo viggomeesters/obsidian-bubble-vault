@@ -287,7 +287,7 @@ pub struct Mail {
     /// original.
     pub attachments: String,
     /// `{code}` of the id for a mail adopted into the inbox when the inbox
-    /// note has no `code`.
+    /// note has no `tasks.code_field` value.
     pub inbox_code: String,
     /// Frontmatter field of the package note for the Message-ID.
     pub message_id_field: String,
@@ -588,6 +588,12 @@ impl Profile {
             .map_err(|e| format!("tasks.id_pattern: {e}"))?;
         crate::raw::IdPattern::parse(&self.layers.raw_id_pattern)
             .map_err(|e| format!("layers.raw_id_pattern: {e}"))?;
+        if !crate::frontmatter::is_plain_key(&self.tasks.code_field) {
+            return Err(format!(
+                "tasks.code_field: {:?} is not a frontmatter key (letters, digits, - and _)",
+                self.tasks.code_field
+            ));
+        }
         self.mail.validate()?;
         for field in &self.templates.project_meta {
             if !crate::frontmatter::is_plain_key(field) {

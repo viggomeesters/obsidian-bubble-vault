@@ -352,7 +352,7 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 		text_(el, {
 			key: "tasks.code_field",
 			name: "Project code field",
-			desc: "Frontmatter key of the project note that holds {code}.",
+			desc: "Frontmatter key of the project or topic note that holds {code} (task and raw ids).",
 		});
 
 		new Setting(el).setName("Capture").setHeading();
