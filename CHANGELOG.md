@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-03
+
 ### Added
 
 - `[schema]` in the profile: the vault's frontmatter contract. `[schema.formats]` gives fields a format (`date`, `month`, `bool`, `wikilink`); `[[schema.rules]]` entries, matched by `folder` and `match`, list `required` fields, allowed `values` and `unique` fields. New rules `schema-required`, `schema-value` and `schema-unique` report what breaks it (report only, silent while `[schema]` is empty). A YAML null (`~`, `null`) counts as no value; a value folded over more lines is not checked against a format. The profile refuses unknown formats, keys that are no frontmatter key and rules that check nothing (#100).
@@ -146,7 +148,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.2.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.3.0...HEAD
+[2.3.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.2.0...2.3.0
 [2.2.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.1.0...2.2.0
 [2.1.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.0.0...2.1.0
 [2.0.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/1.1.0...2.0.0
