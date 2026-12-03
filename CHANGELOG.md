@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-03
+
 ### Added
 
 - `bvault task list [--scope <folder>] [--all] [--json]`: a read-only list of the task notes, each open one in a bucket (`overdue`, `today`, `scheduled`, `unplanned`) from its plan date and deadline. JSON schema `bubble-vault.tasks.v1`. A task state can be marked `closed = true` in `[tasks] states` (by default `done` and `cancelled`); those tasks are left out unless `--all` is given. A profile that sets its own states without `closed` lists every task as open (#108).
@@ -160,7 +162,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.3.1...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.4.0...HEAD
+[2.4.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.3.1...2.4.0
 [2.3.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.3.0...2.3.1
 [2.3.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.2.0...2.3.0
 [2.2.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.1.0...2.2.0
