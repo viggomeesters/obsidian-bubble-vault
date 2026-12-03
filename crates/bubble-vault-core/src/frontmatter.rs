@@ -60,15 +60,27 @@ fn closing(lines: &[(usize, &str)]) -> Result<Option<usize>, FrontmatterError> {
         .ok_or(FrontmatterError::Unclosed)
 }
 
-/// The key's own line and how many continuation lines follow it (indented
-/// lines and `- ` list items of a block value).
-fn find(lines: &[(usize, &str)], close: usize, key: &str) -> Option<(usize, usize)> {
-    let index = (1..close).find(|&i| {
-        bare(lines[i].1)
-            .strip_prefix(key)
-            .and_then(|rest| rest.strip_prefix(':'))
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
-    })?;
+/// Where the value starts when `line` holds `key`, written plain (`key:`) or
+/// quoted (`"key":`, `'key':`); `None` for any other line.
+pub fn value_start(line: &str, key: &str) -> Option<usize> {
+    let line = bare(line);
+    let name = [("", ""), ("\"", "\""), ("'", "'")]
+        .iter()
+        .find_map(|(open, shut)| {
+            line.strip_prefix(open)?
+                .strip_prefix(key)?
+                .strip_prefix(shut)
+                .map(|rest| line.len() - rest.len())
+        })?;
+    let rest = line[name..].strip_prefix(':')?;
+    (rest.is_empty() || rest.starts_with([' ', '\t'])).then_some(name + 1)
+}
+
+/// The key's own line, where its value starts, and how many continuation
+/// lines follow it (indented lines and `- ` list items of a block value).
+fn find(lines: &[(usize, &str)], close: usize, key: &str) -> Option<(usize, usize, usize)> {
+    let (index, start) =
+        (1..close).find_map(|i| value_start(lines[i].1, key).map(|start| (i, start)))?;
     let more = lines[index + 1..close]
         .iter()
         .take_while(|(_, l)| {
@@ -76,7 +88,7 @@ fn find(lines: &[(usize, &str)], close: usize, key: &str) -> Option<(usize, usiz
             l.starts_with([' ', '\t']) || l == "-" || l.starts_with("- ")
         })
         .count();
-    Some((index, more))
+    Some((index, start, more))
 }
 
 /// The note after its frontmatter (the whole note without one); `None`
@@ -105,8 +117,8 @@ pub fn has(note: &str, key: &str) -> bool {
 pub fn get(note: &str, key: &str) -> Option<String> {
     let lines = lines(note);
     let close = closing(&lines).ok()??;
-    let (index, _) = find(&lines, close, key)?;
-    let raw = bare(lines[index].1)[key.len() + 1..].trim();
+    let (index, start, _) = find(&lines, close, key)?;
+    let raw = bare(lines[index].1)[start..].trim();
     let value = unquote(raw);
     (!value.is_empty()).then_some(value)
 }
@@ -166,7 +178,7 @@ pub fn set(note: &str, key: &str, value: Option<&str>) -> Result<String, Frontma
         });
     };
     let (start, end) = match find(&lines, close, key) {
-        Some((index, more)) => {
+        Some((index, _, more)) => {
             let last = index + more;
             (lines[index].0, lines[last].0 + lines[last].1.len())
         }
@@ -188,8 +200,8 @@ pub fn set(note: &str, key: &str, value: Option<&str>) -> Result<String, Frontma
 pub fn list(note: &str, key: &str) -> Option<Vec<String>> {
     let lines = lines(note);
     let close = closing(&lines).ok()??;
-    let (index, more) = find(&lines, close, key)?;
-    let raw = bare(lines[index].1)[key.len() + 1..].trim();
+    let (index, start, more) = find(&lines, close, key)?;
+    let raw = bare(lines[index].1)[start..].trim();
     let mut items: Vec<String> = Vec::new();
     if let Some(inner) = raw.strip_prefix('[') {
         let inner = inner.rsplit_once(']').map_or(inner, |(i, _)| i);
@@ -283,6 +295,26 @@ mod tests {
             "---\nstatus: x\n---\n# T\n"
         );
         assert_eq!(set("# T\n", "status", None).unwrap(), "# T\n");
+    }
+
+    #[test]
+    fn quoted_keys_are_found() {
+        let note = "---\n\"type\": \"note\"\n'tags': [a, b]\n\"typed\": x\n\"bad': y\n---\n";
+        assert!(has(note, "type"));
+        assert_eq!(get(note, "type").as_deref(), Some("note"));
+        assert_eq!(list(note, "tags").unwrap(), ["a", "b"]);
+        assert!(!has(note, "bad"));
+        assert_eq!(get(note, "typ"), None);
+        let out = set(note, "type", Some("task")).unwrap();
+        assert!(out.starts_with("---\ntype: task\n'tags'"), "{out}");
+        assert_eq!(set(note, "tags", None).unwrap().matches("tags").count(), 0);
+        let crlf = "---\r\n\"a\": é1\r\n'b':\r\n  - x\r\n---\r\n";
+        assert_eq!(get(crlf, "a").as_deref(), Some("é1"));
+        assert_eq!(list(crlf, "b").unwrap(), ["x"]);
+        assert_eq!(
+            set(crlf, "b", Some("y")).unwrap(),
+            "---\r\n\"a\": é1\r\nb: y\r\n---\r\n"
+        );
     }
 
     #[test]
