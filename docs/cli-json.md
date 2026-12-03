@@ -90,7 +90,10 @@ Applies the write set to the vault in memory, runs every rule, and prints only t
       "line": null,
       "message": "Folder has no note; expected garden.md.",
       "auto": true,
-      "fix": [{ "op": "create", "path": "dossiers/garden/garden.md", "content": "# Garden\n" }],
+      "fix": [
+        { "op": "create", "path": "dossiers/garden/garden.md", "content": "---\ntype: collection\n…" },
+        { "op": "create", "path": "dossiers/garden/garden-events.base", "content": "…" }
+      ],
       "target": "dossiers/garden/garden.md"
     }
   ]

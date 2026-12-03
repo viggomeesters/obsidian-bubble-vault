@@ -63,8 +63,8 @@ fn write_check_reports_only_new_findings() {
         .iter()
         .map(|f| f["rule"].as_str().unwrap())
         .collect();
-    // The house note already misses its navigation: that is not new, so no
-    // `shortcuts` finding is reported.
+    // Only the new finding: the house note already misses its navigation,
+    // so its `shortcuts` finding is not new and not reported.
     assert_eq!(rules, ["folder-note-missing"]);
     assert_eq!(report["findings"][0]["severity"], "error");
     assert_eq!(report["findings"][0]["target"], "dossiers/garden/garden.md");

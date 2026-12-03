@@ -67,7 +67,8 @@ pub fn event(profile: &Profile, e: &Event<'_>) -> String {
 /// The note `folder-note-missing` writes into an event package without one:
 /// the event frontmatter with the date from the package name, the package
 /// folder as `source` (its files are what the note is about), the title and
-/// the navigation buttons.
+/// the navigation buttons. Unlike [`event`] it has no `captured` time (none
+/// is known) and `created` is the date in the package name, not today.
 pub fn event_stub(
     profile: &Profile,
     folder: &str,

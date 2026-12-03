@@ -63,18 +63,27 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
 }
 
 /// True when the note holds nothing but blank lines, one `# ` title and
-/// callout lines (the navigation buttons).
+/// navigation callouts (`> [!navigation…]` with the lines quoted under it).
 fn empty_body(text: &str) -> bool {
     let Some(body) = frontmatter::body(text) else {
         return false;
     };
     let mut titles = 0;
+    let mut navigation = false;
     body.lines().map(str::trim).all(|line| {
+        if line.starts_with("> [!navigation") {
+            navigation = true;
+            return true;
+        }
+        if line.starts_with('>') {
+            return navigation;
+        }
+        navigation = false;
         if line.starts_with("# ") {
             titles += 1;
             titles == 1
         } else {
-            line.is_empty() || line.starts_with("> [!navigation") || line.starts_with("> - [")
+            line.is_empty()
         }
     })
 }
@@ -382,10 +391,16 @@ mod tests {
             Some("inbox/20261202-call")
         );
         assert!(run(PATH, &after).is_empty(), "{after}");
-        let written = stub.replace("# Call\n", "# Call\n\nNotes of the call.\n");
-        let found = run(PATH, &written);
-        assert_eq!(found[0].rule, SOURCE);
-        assert!(found[0].fix.is_none());
+        for content in [
+            "Notes of the call.",
+            "> - [ ] Send quote",
+            "> - [[supplier]]",
+        ] {
+            let written = stub.replace("# Call\n", &format!("# Call\n\n{content}\n"));
+            let found = run(PATH, &written);
+            assert_eq!(found[0].rule, SOURCE);
+            assert!(found[0].fix.is_none(), "{content}");
+        }
     }
 
     #[test]
