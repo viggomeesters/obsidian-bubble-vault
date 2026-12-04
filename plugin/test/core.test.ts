@@ -271,3 +271,11 @@ test("prompt lists the unprocessed events of a wiki", () => {
   assert.match(s.values["ai.event_prompt"], /\{note\}/);
   assert.throws(() => wasm.profileSet("", "ai.wiki_prompt", JSON.stringify("{it}")), /ai\.wiki_prompt/);
 });
+
+test("image embeds make one bubble", () => {
+  const body = "![[20261204-121000-a.png]]\n\n![[20261204-121000-b.png]]";
+  const out = wasm.addBubble("", "# N\n", "2026-12-04T12:10+01:00", body, "Add Bubble", false);
+  assert.match(out, /^> ?!\[\[20261204-121000-a\.png\]\]$/m);
+  assert.match(out, /^> ?!\[\[20261204-121000-b\.png\]\]$/m);
+  assert.equal(out.match(/· Add Bubble/g)?.length, 1);
+});

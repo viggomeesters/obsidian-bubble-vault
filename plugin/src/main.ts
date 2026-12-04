@@ -38,6 +38,13 @@ import {
 } from "./core.ts";
 import { registerBlocks } from "./blocks.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
+import {
+	attachmentName,
+	imageExtension,
+	imagePath,
+	inActivity,
+	mimeExtension,
+} from "./images.ts";
 import { hotkeyLabel, submitOnEnter } from "./keys.ts";
 import { fixState, looseMessage } from "./state.ts";
 import { BubbleVaultSettingTab, PROFILE_PATH } from "./settings.ts";
@@ -214,6 +221,45 @@ export default class BubbleVaultPlugin extends Plugin {
 			callback: () => void this.check("vault"),
 		});
 
+		// Paste an image into an event, or under Activity, and it becomes a
+		// bubble. In reading view pasted text becomes a bubble too.
+		this.registerEvent(
+			this.app.workspace.on("editor-paste", (evt, editor, info) => {
+				if (evt.defaultPrevented || !info.file) return;
+				const images = clipboardImages(evt.clipboardData);
+				if (!images.length || this.toml === null) return;
+				const toml = this.toml;
+				const kind = core.noteKind(toml, info.file.path);
+				const activity =
+					kind === "event" ||
+					(kind === "wiki" &&
+						inActivity(editor.getValue(), editor.getCursor().line, core.loadProfile(toml).heading));
+				if (!activity) return;
+				evt.preventDefault();
+				void this.pasteBubble(images, "", info.file.path);
+			}),
+		);
+		this.registerDomEvent(document, "paste", (evt) => {
+			if (evt.defaultPrevented || this.toml === null) return;
+			const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+			if (!view?.file || view.getMode() !== "preview") return;
+			const into = evt.target;
+			// Reading view often leaves the focus on the body.
+			if (!(into instanceof Node) || !(view.containerEl.contains(into) || into === document.body))
+				return;
+			if (into instanceof HTMLElement && into.closest("input, textarea, [contenteditable='true']")) return;
+			const kind = core.noteKind(this.toml, view.file.path);
+			if (kind !== "event" && kind !== "wiki") return;
+			const images = clipboardImages(evt.clipboardData);
+			const text = evt.clipboardData?.getData("text/plain") ?? "";
+			if (!images.length && !text.trim()) return;
+			evt.preventDefault();
+			void this.pasteBubble(images, text, view.file.path);
+		});
+		this.app.workspace.onLayoutReady(() => void this.profile());
+		// Keep the cached profile current for the paste handlers.
+		this.registerEvent(this.app.workspace.on("file-open", () => void this.profile()));
+
 		this.addSettingTab(new BubbleVaultSettingTab(this.app, this));
 
 		this.registerObsidianProtocolHandler(
@@ -251,13 +297,18 @@ export default class BubbleVaultPlugin extends Plugin {
 		await this.app.workspace.revealLeaf(leaf);
 	}
 
+	/** The last profile read, for paste handlers that must decide at once. */
+	toml: string | null = null;
+
 	/** The profile is read fresh for every action, so edits apply at once. */
 	async profile(): Promise<Profile | null> {
 		const adapter = this.app.vault.adapter;
 		try {
 			const custom = await adapter.exists(PROFILE_PATH);
 			const toml = custom ? await adapter.read(PROFILE_PATH) : "";
-			return { toml, info: core.loadProfile(toml), custom };
+			const info = core.loadProfile(toml);
+			this.toml = toml;
+			return { toml, info, custom };
 		} catch (error) {
 			fail(error);
 			return null;
@@ -479,9 +530,52 @@ export default class BubbleVaultPlugin extends Plugin {
 		if (!body?.trim()) return;
 		const profile = await this.profile();
 		if (!profile) return;
+		const embed = await this.embedPath(body, target.file.path);
 		await this.rewrite(target, (note) =>
-			core.addBubble(profile.toml, note, stamp(new Date()), body, SOURCE_ADD),
+			core.addBubble(profile.toml, note, stamp(new Date()), embed ?? body, SOURCE_ADD),
 		);
+	}
+
+	/**
+	 * When `text` is one local image path, copy the image into the vault's
+	 * attachment folder and return its embed. Null leaves the text as it is.
+	 */
+	async embedPath(text: string, source: string): Promise<string | null> {
+		const node = nodeModules();
+		const path = node && imagePath(text, node.home);
+		const ext = path && imageExtension(path);
+		if (!node || !path || !ext) return null;
+		try {
+			const bytes = await node.readFile(path);
+			const data = bytes.buffer.slice(
+				bytes.byteOffset,
+				bytes.byteOffset + bytes.byteLength,
+			) as ArrayBuffer;
+			return await this.saveImage(data, path, ext, source);
+		} catch (error) {
+			fail(error);
+			return null;
+		}
+	}
+
+	/** Save image bytes as an attachment of `source`; returns the embed. */
+	async saveImage(data: ArrayBuffer, original: string, ext: string, source: string): Promise<string> {
+		const name = attachmentName(original, ext, new Date());
+		const path = await this.app.fileManager.getAvailablePathForAttachment(name, source);
+		const file = await this.app.vault.createBinary(path, data);
+		return `!${this.app.fileManager.generateMarkdownLink(file, source)}`;
+	}
+
+	/** Pasted images, or else pasted text, as one new bubble. */
+	async pasteBubble(images: ClipboardImage[], text: string, path: string): Promise<void> {
+		try {
+			const embeds: string[] = [];
+			for (const image of images)
+				embeds.push(await this.saveImage(await image.file.arrayBuffer(), image.file.name, image.ext, path));
+			await this.addBubble(embeds.length ? embeds.join("\n\n") : text, path);
+		} catch (error) {
+			fail(error);
+		}
 	}
 
 	/**
@@ -1026,6 +1120,35 @@ function navigationTiles(block: HTMLElement, icon: string): void {
 		setIcon(span, icon);
 		link.prepend(span);
 	}
+}
+
+interface ClipboardImage {
+	file: File;
+	ext: string;
+}
+
+/**
+ * The image files on the clipboard, with their extension. None when the
+ * clipboard also holds HTML: Office and Numbers add a picture of copied text.
+ */
+function clipboardImages(data: DataTransfer | null): ClipboardImage[] {
+	const images: ClipboardImage[] = [];
+	if (data?.types.includes("text/html")) return images;
+	for (const file of Array.from(data?.files ?? [])) {
+		const ext = mimeExtension(file.type) ?? imageExtension(file.name);
+		if (ext) images.push({ file, ext });
+	}
+	return images;
+}
+
+/** Node's file reading and home folder on desktop; null on mobile. */
+function nodeModules(): { readFile(path: string): Promise<Uint8Array>; home: string } | null {
+	if (!Platform.isDesktopApp) return null;
+	const load = (globalThis as unknown as { require?: (id: string) => unknown }).require;
+	if (!load) return null;
+	const fs = load("fs") as { promises: { readFile(path: string): Promise<Uint8Array> } };
+	const os = load("os") as { homedir(): string };
+	return { readFile: (path) => fs.promises.readFile(path), home: os.homedir() };
 }
 
 function fail(error: unknown, duration = 8000): void {
