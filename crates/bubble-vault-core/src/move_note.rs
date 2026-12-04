@@ -12,7 +12,7 @@ use crate::frontmatter::{self, yaml_string};
 use crate::links::{LinkIndex, link_to, plan_link_updates, rewrite_links, stem};
 use crate::profile::{Locale, NameCase, Profile};
 use crate::rules::folders::dated;
-use crate::rules::layout::{NoteKind, fixed_shortcuts, note_kind};
+use crate::rules::layout::{NoteKind, after_buttons, fixed_shortcuts, note_kind};
 use crate::rules::{Entry, EntryKind, Snapshot, is_skipped};
 use crate::slug::slugify;
 use crate::task::is_task;
@@ -369,6 +369,51 @@ fn wiki_note(folder: &str) -> String {
     format!("{folder}/{name}.md")
 }
 
+/// The Base whose status view the owner block embeds, when the vault has it.
+const STATUS_BASE: &str = "vault-event-status.base";
+const OWNER_HEAD: &str = "> [!event-owner]";
+
+/// Point the `[!event-owner]` block at `link`: update the owner line of an
+/// existing block, or add the block right below the buttons (with the
+/// status Base when `status`).
+fn set_event_owner(text: &str, link: &str, status: bool) -> String {
+    let owner = format!("> **[[{link}]]**");
+    let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+    let head = lines
+        .iter()
+        .position(|l| l.trim().to_ascii_lowercase().starts_with(OWNER_HEAD));
+    if let Some(head) = head {
+        let mut end = head + 1;
+        while end < lines.len() && lines[end].starts_with('>') {
+            end += 1;
+        }
+        let line = (head + 1..end).find(|&i| {
+            let l = lines[i].trim_start_matches('>').trim_start();
+            l.contains("[[") && !l.starts_with("![[")
+        });
+        match line {
+            Some(i) => lines[i] = owner,
+            None => lines.insert(head + 1, owner),
+        }
+        return lines.join("\n");
+    }
+    let refs: Vec<&str> = text.split('\n').collect();
+    let at = after_buttons(&refs);
+    let mut block = vec![OWNER_HEAD.to_string(), owner];
+    if status {
+        block.push(">".to_string());
+        block.push(format!("> ![[{STATUS_BASE}#Wiki status]]"));
+    }
+    if at > 0 && !lines[at - 1].trim().is_empty() {
+        block.insert(0, String::new());
+    }
+    if lines.get(at).is_some_and(|l| !l.trim().is_empty()) {
+        block.push(String::new());
+    }
+    lines.splice(at..at, block);
+    lines.join("\n")
+}
+
 /// Plan the move of an event or task package into the wiki `m.owner`:
 /// first the note's own edits at its current path (Back and Finder for the
 /// new folder, frontmatter links to the old owner pointed at the new one, a
@@ -478,6 +523,10 @@ pub fn plan_owner_move(
     if let Some((_, _, fixed)) = fixed_shortcuts(profile, m.base, &dest, &text, Some(&package)) {
         text = fixed;
     }
+    let status = files_before
+        .iter()
+        .any(|f| f.rsplit('/').next() == Some(STATUS_BASE));
+    text = set_event_owner(&text, &new_link, status);
     let nl = profile.locale == Locale::Nl;
     let (message, source) = match m.action {
         OwnerAction::Move if nl => (
@@ -628,6 +677,34 @@ mod tests {
             Change::Rename { from, to } => (from, to),
             other => panic!("{other:?}"),
         }
+    }
+
+    const HEAD: &str = "---\ntype: event\n---\n\n# Call\n\n> [!navigation|shortcuts]\n> - [[inbox|Back]]\n\n## Activity\n";
+
+    #[test]
+    fn owner_block_is_added_below_the_buttons() {
+        let out = set_event_owner(HEAD, "house", true);
+        assert!(
+            out.contains("> - [[inbox|Back]]\n\n> [!event-owner]\n> **[[house]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n\n## Activity\n"),
+            "{out}"
+        );
+        let plain = set_event_owner(HEAD, "house", false);
+        assert!(plain.contains("> [!event-owner]\n> **[[house]]**\n\n## Activity"), "{plain}");
+    }
+
+    #[test]
+    fn owner_block_owner_line_is_updated_in_place() {
+        let text = HEAD.replace(
+            "\n## Activity",
+            "\n> [!event-owner]\n> **[[old#Part|Old]]** · McCoy\n>\n> ![[vault-event-status.base#Wiki status]]\n\n## Activity",
+        );
+        let out = set_event_owner(&text, "house", true);
+        assert_eq!(out.matches("[!event-owner]").count(), 1, "{out}");
+        assert!(out.contains("> [!event-owner]\n> **[[house]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n"), "{out}");
+        assert!(!out.contains("old"), "{out}");
+        let bare = HEAD.replace("\n## Activity", "\n> [!event-owner]\n\n## Activity");
+        let out = set_event_owner(&bare, "house", false);
+        assert!(out.contains("> [!event-owner]\n> **[[house]]**\n\n## Activity"), "{out}");
     }
 
     #[test]
@@ -1233,6 +1310,7 @@ mod tests {
             let wanted = category.map_or("inbox-task".to_string(), |(_, t)| t);
             assert_eq!(frontmatter::get(note, "category"), Some(wanted), "{note}");
             assert!(note.contains("> - [[dossiers/house/house|"), "{note}");
+            assert!(note.contains("> [!event-owner]\n> **[[house]]**"), "{note}");
         }
 
         #[test]
