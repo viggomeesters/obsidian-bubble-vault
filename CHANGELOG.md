@@ -13,6 +13,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Quick Note and Quick Task always go in the inbox, also when a wiki or an event in one is open (#119).
 - Move and Assign to dossier add the `> [!event-owner]` block with the new owner below the buttons (with `![[vault-event-status.base#Wiki status]]` when the vault has that Base), or update the owner line of an existing block (#120).
 
+### Fixed
+
+- Note to bubbles moves a paragraph with an image embed into a bubble in its place, instead of leaving it above Activity and breaking the order. Other embeds (Bases, notes) still stay (#122).
+
 ## [2.4.0] - 2026-12-03
 
 ### Added
