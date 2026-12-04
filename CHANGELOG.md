@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `bvault wiki new <title> --in <folder> [--at] [--dry-run] [--allow-findings] [--json]`: make a dossier or a person or organization contact card from the CLI, the way **+ New wiki** does from the navigation page of that folder: the folder's wiki template with a new `{id}`, its Bases and a tile. It writes like `apply`; `assign --new` now uses the same planner, so it refuses a dossiers folder that is no navigation page instead of making an event there (#115).
 
+### Changed
+
+- Quick Note and Quick Task always go in the inbox, also when a wiki or an event in one is open (#119).
+- Move and Assign to dossier add the `> [!event-owner]` block with the new owner below the buttons (with `![[vault-event-status.base#Wiki status]]` when the vault has that Base), or update the owner line of an existing block (#120).
+
 ## [2.4.0] - 2026-12-03
 
 ### Added

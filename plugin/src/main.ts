@@ -625,8 +625,8 @@ export default class BubbleVaultPlugin extends Plugin {
 		const profile = await this.profile();
 		if (!profile) return;
 		try {
-			// From a wiki (or an event in one) the capture goes in that wiki.
-			const from = this.app.workspace.getActiveFile()?.path;
+			// A quick capture always lands in the inbox, whatever note is open;
+			// Assign to dossier gives it an owner afterwards.
 			const plan = core.planCapture(
 				profile.toml,
 				task,
@@ -634,8 +634,8 @@ export default class BubbleVaultPlugin extends Plugin {
 				stamp(new Date()),
 				this.vaultPaths(),
 				vaultBase(this.app),
-				from,
-				this.ownerCategory(profile.toml, from),
+				undefined,
+				undefined,
 			);
 			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
 			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
