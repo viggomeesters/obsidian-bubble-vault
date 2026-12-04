@@ -36,7 +36,7 @@ impl std::fmt::Display for ToBubblesError {
         match self {
             Self::NothingToMove => write!(
                 f,
-                "no loose paragraph to move (headings, callouts, code, tables, comments and embeds stay)"
+                "no loose paragraph to move (headings, callouts, code, tables, comments and embeds other than images stay)"
             ),
             Self::Activity(e) => e.fmt(f),
         }
@@ -289,13 +289,32 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
 }
 
 /// Lines that never move, and that also end a paragraph above them:
-/// callouts, quotes, tables, comments and embeds.
+/// callouts, quotes, tables, comments and embeds other than images.
 fn stays(line: &str) -> bool {
     line.starts_with('>')
         || line.starts_with('|')
         || line.starts_with("<!--")
-        || line.starts_with("![[")
+        || (line.starts_with("![[") && !image_embed(line))
         || line.starts_with("%%")
+}
+
+const IMAGE_EXTENSIONS: [&str; 11] = [
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "heic", "tif", "tiff",
+];
+
+/// Whether a line starting with `![[` embeds an image: those are loose
+/// content and move into a bubble with their paragraph.
+fn image_embed(line: &str) -> bool {
+    let target = line
+        .strip_prefix("![[")
+        .and_then(|rest| rest.split("]]").next())
+        .unwrap_or("");
+    let path = target.split(['|', '#']).next().unwrap_or("").trim();
+    path.rsplit_once('.').is_some_and(|(_, ext)| {
+        IMAGE_EXTENSIONS
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(ext))
+    })
 }
 
 /// The closer of a comment or math block opened but not closed on this line.
@@ -409,9 +428,31 @@ mod tests {
     #[test]
     fn nothing_loose_is_an_error() {
         assert_eq!(
-            run("# N\n\n> [!info] x\n\n![[img.png]]\n\n---\n", None),
+            run(
+                "# N\n\n> [!info] x\n\n![[x.base]]\n\n![[other note]]\n\n---\n",
+                None
+            ),
             Err(ToBubblesError::NothingToMove)
         );
+    }
+
+    #[test]
+    fn image_paragraphs_move_in_order() {
+        let note = "# N\n\nBefore.\n\n![[shot.PNG|300]]\nCaption.\n\n![[x.base]]\n\nAfter.\n";
+        let moved = run(note, None).unwrap();
+        assert_eq!(moved.count, 3);
+        assert_eq!(
+            moved.note,
+            "# N\n\n![[x.base]]\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> Before.\n>\n> *14:05 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> ![[shot.PNG|300]]\n> Caption.\n>\n> *14:05 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> After.\n>\n> *14:05 · Alex · Note to Bubbles*\n"
+        );
+        // Text directly followed by an image: one bubble with both lines.
+        let moved = run("# N\n\nText.\n![[x.png]]\n", None).unwrap();
+        assert_eq!(moved.count, 1);
+        assert!(moved.note.contains("> Text.\n> ![[x.png]]\n>\n"));
+        // Text followed by a note embed: the embed still stays.
+        let moved = run("# N\n\nText.\n![[note#Part]]\n", None).unwrap();
+        assert_eq!(moved.count, 1);
+        assert!(moved.note.starts_with("# N\n\n![[note#Part]]\n"));
     }
 
     #[test]
