@@ -233,11 +233,7 @@ export default class BubbleVaultPlugin extends Plugin {
 				const activity =
 					kind === "event" ||
 					(kind === "wiki" &&
-						inActivity(
-							editor.getValue(),
-							editor.getCursor().line,
-							core.loadProfile(toml).heading,
-						));
+						inActivity(editor.getValue(), editor.getCursor().line, core.loadProfile(toml).heading));
 				if (!activity) return;
 				evt.preventDefault();
 				void this.pasteBubble(images, "", info.file.path);
@@ -249,16 +245,9 @@ export default class BubbleVaultPlugin extends Plugin {
 			if (!view?.file || view.getMode() !== "preview") return;
 			const into = evt.target;
 			// Reading view often leaves the focus on the body.
-			if (
-				!(into instanceof Node) ||
-				!(view.containerEl.contains(into) || into === document.body)
-			)
+			if (!(into instanceof Node) || !(view.containerEl.contains(into) || into === document.body))
 				return;
-			if (
-				into instanceof HTMLElement &&
-				into.closest("input, textarea, [contenteditable='true']")
-			)
-				return;
+			if (into instanceof HTMLElement && into.closest("input, textarea, [contenteditable='true']")) return;
 			const kind = core.noteKind(this.toml, view.file.path);
 			if (kind !== "event" && kind !== "wiki") return;
 			const images = clipboardImages(evt.clipboardData);
@@ -269,9 +258,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		});
 		this.app.workspace.onLayoutReady(() => void this.profile());
 		// Keep the cached profile current for the paste handlers.
-		this.registerEvent(
-			this.app.workspace.on("file-open", () => void this.profile()),
-		);
+		this.registerEvent(this.app.workspace.on("file-open", () => void this.profile()));
 
 		this.addSettingTab(new BubbleVaultSettingTab(this.app, this));
 
@@ -301,19 +288,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			scope =
 				kind === "note"
 					? { kind, path: file.path }
-					: {
-							kind,
-							path: file.parent?.path === "/" ? "" : (file.parent?.path ?? ""),
-						};
+					: { kind, path: file.parent?.path === "/" ? "" : (file.parent?.path ?? "") };
 		}
 		const existing = this.app.workspace.getLeavesOfType(CHECKER_VIEW)[0];
 		const leaf = existing ?? this.app.workspace.getRightLeaf(false);
 		if (!leaf) return;
-		await leaf.setViewState({
-			type: CHECKER_VIEW,
-			active: true,
-			state: { scope },
-		});
+		await leaf.setViewState({ type: CHECKER_VIEW, active: true, state: { scope } });
 		await this.app.workspace.revealLeaf(leaf);
 	}
 
@@ -342,14 +322,11 @@ export default class BubbleVaultPlugin extends Plugin {
 	 * again after a few seconds rather than on every render. */
 	renderInfo(): Promise<ProfileInfo> {
 		const now = Date.now();
-		if (this.infoCache && now - this.infoCache.at < 5000)
-			return this.infoCache.info;
+		if (this.infoCache && now - this.infoCache.at < 5000) return this.infoCache.info;
 		const info = (async () => {
 			const adapter = this.app.vault.adapter;
 			try {
-				const toml = (await adapter.exists(PROFILE_PATH))
-					? await adapter.read(PROFILE_PATH)
-					: "";
+				const toml = (await adapter.exists(PROFILE_PATH)) ? await adapter.read(PROFILE_PATH) : "";
 				return core.loadProfile(toml);
 			} catch {
 				return core.loadProfile("");
@@ -384,11 +361,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		const profile = await this.profile();
 		if (!profile) return;
 		try {
-			const { done, skipped } = await fixNote(
-				this.app,
-				profile.toml,
-				file.path,
-			);
+			const { done, skipped } = await fixNote(this.app, profile.toml, file.path);
 			// On disk, like the fixes before it: an editor may not show them yet.
 			// A fix may have deleted the note (a moved note keeps its TFile).
 			let moved = 0;
@@ -396,19 +369,12 @@ export default class BubbleVaultPlugin extends Plugin {
 				await this.app.vault.process(file, (note) => {
 					moved = looseCount(profile.toml, note);
 					if (moved === 0) return note;
-					return core.noteToBubbles(
-						profile.toml,
-						note,
-						stamp(new Date()),
-						SOURCE_TO_BUBBLES,
-						null,
-					).note;
+					return core.noteToBubbles(profile.toml, note, stamp(new Date()), SOURCE_TO_BUBBLES, null)
+						.note;
 				});
 			}
 			if (moved > 0)
-				done.push(
-					`Moved ${moved} ${moved === 1 ? "paragraph" : "paragraphs"} into bubbles`,
-				);
+				done.push(`Moved ${moved} ${moved === 1 ? "paragraph" : "paragraphs"} into bubbles`);
 			const lines = [
 				done.length === 0 ? "Nothing to fix." : `Fixed ${done.length}:`,
 				...done.map((d) => `• ${d}`),
@@ -445,9 +411,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			await navigator.clipboard.writeText(built.text);
 			const nl = core.profileSettings(profile.toml).values.locale === "nl";
 			const n = built.events.length;
-			new Notice(
-				nl ? `Prompt gekopieerd (${n} events)` : `Prompt copied (${n} events)`,
-			);
+			new Notice(nl ? `Prompt gekopieerd (${n} events)` : `Prompt copied (${n} events)`);
 		} catch (error) {
 			fail(error);
 		}
@@ -475,9 +439,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			return;
 		}
 		if (!what) {
-			new Notice(
-				"Bubble Vault: Add works on a navigation page, wiki or event.",
-			);
+			new Notice("Bubble Vault: Add works on a navigation page, wiki or event.");
 			return;
 		}
 		if (what === "bubble") {
@@ -524,8 +486,7 @@ export default class BubbleVaultPlugin extends Plugin {
 	 */
 	async create(toml: string, plan: AddPlan): Promise<TFile> {
 		const changes = [...plan.changes];
-		const page =
-			plan.tile && this.app.vault.getAbstractFileByPath(plan.tile.page);
+		const page = plan.tile && this.app.vault.getAbstractFileByPath(plan.tile.page);
 		if (plan.tile && page instanceof TFile) {
 			const tile = core.addTile(
 				page.path,
@@ -537,8 +498,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 		await applyFix(this.app, changes);
 		const made = this.app.vault.getAbstractFileByPath(plan.path);
-		if (!(made instanceof TFile))
-			throw new Error(`${plan.path} was not created`);
+		if (!(made instanceof TFile)) throw new Error(`${plan.path} was not created`);
 		await fixNote(this.app, toml, made.path);
 		return made;
 	}
@@ -572,13 +532,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		if (!profile) return;
 		const embed = await this.embedPath(body, target.file.path);
 		await this.rewrite(target, (note) =>
-			core.addBubble(
-				profile.toml,
-				note,
-				stamp(new Date()),
-				embed ?? body,
-				SOURCE_ADD,
-			),
+			core.addBubble(profile.toml, note, stamp(new Date()), embed ?? body, SOURCE_ADD),
 		);
 	}
 
@@ -605,38 +559,19 @@ export default class BubbleVaultPlugin extends Plugin {
 	}
 
 	/** Save image bytes as an attachment of `source`; returns the embed. */
-	async saveImage(
-		data: ArrayBuffer,
-		original: string,
-		ext: string,
-		source: string,
-	): Promise<string> {
+	async saveImage(data: ArrayBuffer, original: string, ext: string, source: string): Promise<string> {
 		const name = attachmentName(original, ext, new Date());
-		const path = await this.app.fileManager.getAvailablePathForAttachment(
-			name,
-			source,
-		);
+		const path = await this.app.fileManager.getAvailablePathForAttachment(name, source);
 		const file = await this.app.vault.createBinary(path, data);
 		return `!${this.app.fileManager.generateMarkdownLink(file, source)}`;
 	}
 
 	/** Pasted images, or else pasted text, as one new bubble. */
-	async pasteBubble(
-		images: ClipboardImage[],
-		text: string,
-		path: string,
-	): Promise<void> {
+	async pasteBubble(images: ClipboardImage[], text: string, path: string): Promise<void> {
 		try {
 			const embeds: string[] = [];
 			for (const image of images)
-				embeds.push(
-					await this.saveImage(
-						await image.file.arrayBuffer(),
-						image.file.name,
-						image.ext,
-						path,
-					),
-				);
+				embeds.push(await this.saveImage(await image.file.arrayBuffer(), image.file.name, image.ext, path));
 			await this.addBubble(embeds.length ? embeds.join("\n\n") : text, path);
 		} catch (error) {
 			fail(error);
@@ -652,13 +587,12 @@ export default class BubbleVaultPlugin extends Plugin {
 		if (!target) return false;
 		const profile = await this.profile();
 		if (!profile) return false;
-		const lines =
-			target.editor && !whole
-				? selectedLines(
-						target.editor.getCursor("from"),
-						target.editor.getCursor("to"),
-					)
-				: null;
+		const lines = target.editor && !whole
+			? selectedLines(
+					target.editor.getCursor("from"),
+					target.editor.getCursor("to"),
+				)
+			: null;
 		let count = 0;
 		const done = await this.rewrite(target, (note) => {
 			const moved = core.noteToBubbles(
@@ -722,12 +656,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		if (!link?.trim()) return;
 		const name =
 			title ??
-			(await askText(
-				this.app,
-				"Title",
-				"Title (optional; empty uses the URL)",
-				true,
-			));
+			(await askText(this.app, "Title", "Title (optional; empty uses the URL)", true));
 		if (name === null) return;
 		const profile = await this.profile();
 		if (!profile) return;
@@ -748,8 +677,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			if (plan.existing || plan.content === undefined) {
 				const file = this.app.vault.getAbstractFileByPath(plan.path);
 				new Notice(`Already bookmarked: ${plan.path}`);
-				if (file instanceof TFile)
-					await this.app.workspace.getLeaf(false).openFile(file);
+				if (file instanceof TFile) await this.app.workspace.getLeaf(false).openFile(file);
 				return;
 			}
 			const dir = plan.path.slice(0, plan.path.lastIndexOf("/"));
@@ -774,26 +702,17 @@ export default class BubbleVaultPlugin extends Plugin {
 		for (const child of dir.children) {
 			const note =
 				child instanceof TFolder
-					? this.app.vault.getAbstractFileByPath(
-							`${child.path}/${child.name}.md`,
-						)
+					? this.app.vault.getAbstractFileByPath(`${child.path}/${child.name}.md`)
 					: child;
 			if (note instanceof TFile && note.extension === "md") {
-				notes.push({
-					path: note.path,
-					text: await this.app.vault.cachedRead(note),
-				});
+				notes.push({ path: note.path, text: await this.app.vault.cachedRead(note) });
 			}
 		}
 		return notes;
 	}
 
 	/** Set the status; asks for the state and an optional reason when missing. */
-	async taskStatus(
-		state?: string,
-		reason?: string,
-		path?: string,
-	): Promise<void> {
+	async taskStatus(state?: string, reason?: string, path?: string): Promise<void> {
 		const target = this.target(path);
 		if (!target) return;
 		const profile = await this.profile();
@@ -810,17 +729,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			id = picked.id;
 		}
 		const why =
-			reason ?? (await askText(this.app, "Reason", "Why? (optional)", true));
+			reason ??
+			(await askText(this.app, "Reason", "Why? (optional)", true));
 		if (why === null) return;
 		const chosen = id;
 		await this.rewrite(target, (note) =>
-			core.taskStatus(
-				profile.toml,
-				note,
-				chosen,
-				why.trim(),
-				stamp(new Date()),
-			),
+			core.taskStatus(profile.toml, note, chosen, why.trim(), stamp(new Date())),
 		);
 	}
 
@@ -867,14 +781,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 		const chosen = value;
 		await this.rewrite(target, (text) =>
-			core.taskDate(
-				profile.toml,
-				text,
-				field,
-				chosen,
-				why.trim(),
-				stamp(new Date()),
-			),
+			core.taskDate(profile.toml, text, field, chosen, why.trim(), stamp(new Date())),
 		);
 	}
 
@@ -887,10 +794,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			return;
 		}
 		const editor = target.editor;
-		const lines = selectedLines(
-			editor.getCursor("from"),
-			editor.getCursor("to"),
-		);
+		const lines = selectedLines(editor.getCursor("from"), editor.getCursor("to"));
 		if (!lines) {
 			new Notice("Bubble Vault: select the lines for the task first.");
 			return;
@@ -927,9 +831,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			const file = await this.app.vault.create(plan.path, plan.content);
 			const done = await this.rewrite(target, (note) => {
 				if (note !== plan.before)
-					throw new Error(
-						`the note changed; task ${file.basename} has no link here`,
-					);
+					throw new Error(`the note changed; task ${file.basename} has no link here`);
 				return plan.after;
 			});
 			if (done) new Notice(`Task created: ${file.basename}`);
@@ -956,12 +858,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			const folders = this.app.vault
 				.getAllLoadedFiles()
 				.filter((f): f is TFolder => f instanceof TFolder);
-			const picked = await pick(
-				this.app,
-				folders,
-				(f) => f.path,
-				"Move to folder",
-			);
+			const picked = await pick(this.app, folders, (f) => f.path, "Move to folder");
 			if (!picked) return;
 			folder = picked.path;
 		}
@@ -1033,8 +930,7 @@ export default class BubbleVaultPlugin extends Plugin {
 						taken,
 						vaultBase(this.app),
 					);
-					if ("bubble" in plan)
-						throw new Error(`${found.dossiers} is not a navigation page`);
+					if ("bubble" in plan) throw new Error(`${found.dossiers} is not a navigation page`);
 					made = await this.create(profile.toml, plan);
 					folder = made.parent?.path ?? "";
 				}
@@ -1043,14 +939,10 @@ export default class BubbleVaultPlugin extends Plugin {
 			// metadata cache yet.
 			const read = async (path: string | null): Promise<string | undefined> => {
 				const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
-				return file instanceof TFile
-					? await this.app.vault.read(file)
-					: undefined;
+				return file instanceof TFile ? await this.app.vault.read(file) : undefined;
 			};
 			const oldWiki = await read(core.captureOwner(profile.toml, note));
-			const newWiki = await read(
-				`${folder}/${folder.slice(folder.lastIndexOf("/") + 1)}.md`,
-			);
+			const newWiki = await read(`${folder}/${folder.slice(folder.lastIndexOf("/") + 1)}.md`);
 			const changes = core.planOwnerMove(
 				profile.toml,
 				note,
@@ -1066,10 +958,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			await applyFix(this.app, changes);
 			new Notice(`${assign ? "Assigned to" : "Moved to"} ${folder}.`);
 		} catch (error) {
-			if (made)
-				new Notice(
-					`Bubble Vault: the new dossier ${made.path} was made; the note did not move.`,
-				);
+			if (made) new Notice(`Bubble Vault: the new dossier ${made.path} was made; the note did not move.`);
 			fail(error);
 		}
 	}
@@ -1088,16 +977,9 @@ export default class BubbleVaultPlugin extends Plugin {
 			case "capture.task":
 				return this.capture(true, text);
 			case "capture.bookmark":
-				return this.bookmark(
-					params.url || text || undefined,
-					params.title ?? "",
-				);
+				return this.bookmark(params.url || text || undefined, params.title ?? "");
 			case "task.status":
-				return this.taskStatus(
-					params.state || undefined,
-					params.reason ?? "",
-					file,
-				);
+				return this.taskStatus(params.state || undefined, params.reason ?? "", file);
 			case "task.plan":
 			case "task.deadline":
 				return this.taskDate(
@@ -1173,16 +1055,9 @@ export default class BubbleVaultPlugin extends Plugin {
 				const shown = this.app.workspace
 					.getLeavesOfType("markdown")
 					.map((leaf) => leaf.view)
-					.find(
-						(view) => view instanceof MarkdownView && view.editor === editor,
-					);
-				if (
-					!(shown instanceof MarkdownView) ||
-					shown.file?.path !== target.file.path
-				)
-					throw new Error(
-						`${target.file.path} is no longer open in that editor; nothing changed`,
-					);
+					.find((view) => view instanceof MarkdownView && view.editor === editor);
+				if (!(shown instanceof MarkdownView) || shown.file?.path !== target.file.path)
+					throw new Error(`${target.file.path} is no longer open in that editor; nothing changed`);
 				const before = editor.getValue();
 				const after = change(before);
 				const edit = minimalEdit(before, after);
@@ -1200,9 +1075,7 @@ export default class BubbleVaultPlugin extends Plugin {
 					editor.setValue(after);
 					editor.setCursor(Math.min(cursor.line, editor.lastLine()), cursor.ch);
 					if (editor.getValue() !== after)
-						throw new Error(
-							"Obsidian did not accept the edit; nothing changed",
-						);
+						throw new Error("Obsidian did not accept the edit; nothing changed");
 				}
 			} else {
 				await this.app.vault.process(target.file, change);
@@ -1232,15 +1105,14 @@ export default class BubbleVaultPlugin extends Plugin {
 				: undefined;
 		return typeof value === "string" ? value : undefined;
 	}
+
 }
 
 /** Mark a `[!navigation]` tile block and put `icon` in front of each tile. */
 function navigationTiles(block: HTMLElement, icon: string): void {
 	if (block.hasClass("bv-tiles")) return;
 	block.addClass("bv-tiles");
-	for (const item of Array.from(
-		block.querySelectorAll<HTMLElement>(".callout-content li"),
-	)) {
+	for (const item of Array.from(block.querySelectorAll<HTMLElement>(".callout-content li"))) {
 		// One icon per tile, in front of its first link.
 		const link = item.querySelector<HTMLElement>(":scope > a, :scope > p > a");
 		if (!link) continue;
@@ -1270,17 +1142,11 @@ function clipboardImages(data: DataTransfer | null): ClipboardImage[] {
 }
 
 /** Node's file reading and home folder on desktop; null on mobile. */
-function nodeModules(): {
-	readFile(path: string): Promise<Uint8Array>;
-	home: string;
-} | null {
+function nodeModules(): { readFile(path: string): Promise<Uint8Array>; home: string } | null {
 	if (!Platform.isDesktopApp) return null;
-	const load = (globalThis as unknown as { require?: (id: string) => unknown })
-		.require;
+	const load = (globalThis as unknown as { require?: (id: string) => unknown }).require;
 	if (!load) return null;
-	const fs = load("fs") as {
-		promises: { readFile(path: string): Promise<Uint8Array> };
-	};
+	const fs = load("fs") as { promises: { readFile(path: string): Promise<Uint8Array> } };
 	const os = load("os") as { homedir(): string };
 	return { readFile: (path) => fs.promises.readFile(path), home: os.homedir() };
 }
@@ -1346,10 +1212,7 @@ class ActionsView extends ItemView {
 		let info: ReturnType<typeof core.taskInfo> | null = null;
 		if (profile && file?.extension === "md") {
 			try {
-				info = core.taskInfo(
-					profile.toml,
-					await this.app.vault.cachedRead(file),
-				);
+				info = core.taskInfo(profile.toml, await this.app.vault.cachedRead(file));
 			} catch (error) {
 				console.error("Bubble Vault", error);
 			}
@@ -1389,8 +1252,7 @@ class ActionsView extends ItemView {
 				];
 			}
 			// The loose-text row already covers the Activity section.
-			if (loose > 0)
-				checks = checks.filter((f) => f.rule !== "loose-activity-text");
+			if (loose > 0) checks = checks.filter((f) => f.rule !== "loose-activity-text");
 		}
 		if (generation !== this.generation) return;
 
@@ -1439,10 +1301,7 @@ class ActionsView extends ItemView {
 			cls: `bv-kind bv-kind-${kind ?? "note"}`,
 			text: kind ? KIND_LABEL[kind] : "Note",
 		});
-		head.createSpan({
-			cls: "bv-note-name",
-			text: file?.basename ?? "No note open",
-		});
+		head.createSpan({ cls: "bv-note-name", text: file?.basename ?? "No note open" });
 		const state = fixState(checks, loose);
 		const runFix = () => {
 			void this.plugin.fixNote(file?.path).then(() => this.render());
@@ -1453,48 +1312,18 @@ class ActionsView extends ItemView {
 			const line = root.createDiv({ cls: "bv-in-order" });
 			setIcon(line.createSpan({ cls: "bv-in-order-icon" }), "check");
 			line.createSpan({ cls: "bv-in-order-text", text: "In order" });
-			const again = button(
-				line,
-				"bv-fix-small",
-				"wand-sparkles",
-				"Fix",
-				"note.fix",
-				runFix,
-			);
-			again.setAttr(
-				"aria-label",
-				`${this.tooltip("note.fix")}: check again and apply every fix`,
-			);
+			const again = button(line, "bv-fix-small", "wand-sparkles", "Fix", "note.fix", runFix);
+			again.setAttr("aria-label", `${this.tooltip("note.fix")}: check again and apply every fix`);
 		} else {
-			const fix = button(
-				root,
-				"bv-fix mod-cta",
-				state.icon,
-				state.label,
-				"note.fix",
-				runFix,
-			);
-			fix.setAttr(
-				"aria-label",
-				`${this.tooltip("note.fix")}: check again and apply every fix`,
-			);
+			const fix = button(root, "bv-fix mod-cta", state.icon, state.label, "note.fix", runFix);
+			fix.setAttr("aria-label", `${this.tooltip("note.fix")}: check again and apply every fix`);
 		}
 		if (adds && file) {
 			const path = file.path;
-			const add = button(
-				root,
-				"bv-add",
-				"plus",
-				ADD_LABEL[adds],
-				"note.add",
-				() => {
-					void this.plugin.add(path).then(() => this.render());
-				},
-			);
-			add.setAttr(
-				"aria-label",
-				`${ADD_LABEL[adds]} (${this.tooltip("note.add")})`,
-			);
+			const add = button(root, "bv-add", "plus", ADD_LABEL[adds], "note.add", () => {
+				void this.plugin.add(path).then(() => this.render());
+			});
+			add.setAttr("aria-label", `${ADD_LABEL[adds]} (${this.tooltip("note.add")})`);
 		}
 		// Navigation pages and plain notes have nothing to process.
 		if (file && (kind === "wiki" || kind === "event")) {
@@ -1517,10 +1346,7 @@ class ActionsView extends ItemView {
 			});
 			const list = details.createDiv({ cls: "bv-checks" });
 			const row = (message: string, run: (() => Promise<unknown>) | null) => {
-				const line = list.createDiv({
-					cls: "bv-check-row",
-					attr: { title: message },
-				});
+				const line = list.createDiv({ cls: "bv-check-row", attr: { title: message } });
 				line.createSpan({ cls: "bv-check-message", text: message });
 				if (!run) return;
 				const one = line.createEl("button", {
@@ -1538,10 +1364,7 @@ class ActionsView extends ItemView {
 			}
 			for (const f of checks) {
 				const path = file?.path;
-				row(
-					f.message,
-					f.fix && path ? () => this.plugin.fixFinding(path, f.id) : null,
-				);
+				row(f.message, f.fix && path ? () => this.plugin.fixFinding(path, f.id) : null);
 			}
 		}
 
@@ -1585,10 +1408,7 @@ class ActionsView extends ItemView {
 				"task.deadline",
 				() => void this.plugin.taskDate("deadline"),
 			);
-			deadline.createSpan({
-				cls: "bv-action-value",
-				text: info.deadline ?? "—",
-			});
+			deadline.createSpan({ cls: "bv-action-value", text: info.deadline ?? "—" });
 		}
 
 		// Everything else, folded away.
@@ -1601,13 +1421,7 @@ class ActionsView extends ItemView {
 		const outer = root;
 		root = details;
 		const note = section("This note");
-		row(
-			note,
-			"message-square-plus",
-			"Add bubble",
-			"bubble.add",
-			() => void this.plugin.addBubble(),
-		);
+		row(note, "message-square-plus", "Add bubble", "bubble.add", () => void this.plugin.addBubble());
 		row(
 			note,
 			"messages-square",
@@ -1622,13 +1436,7 @@ class ActionsView extends ItemView {
 			"task.from-selection",
 			() => void this.plugin.taskFromSelection(),
 		);
-		row(
-			note,
-			"folder-input",
-			"Move note",
-			"note.move",
-			() => void this.plugin.moveNote(),
-		);
+		row(note, "folder-input", "Move note", "note.move", () => void this.plugin.moveNote());
 		if (file && kind === "event") {
 			row(
 				note,
@@ -1640,50 +1448,14 @@ class ActionsView extends ItemView {
 		}
 
 		const capture = section("Capture");
-		row(
-			capture,
-			"sticky-note",
-			"Quick note",
-			"capture.note",
-			() => void this.plugin.capture(false),
-		);
-		row(
-			capture,
-			"square-check",
-			"Quick task",
-			"capture.task",
-			() => void this.plugin.capture(true),
-		);
-		row(
-			capture,
-			"bookmark",
-			"Quick bookmark",
-			"capture.bookmark",
-			() => void this.plugin.bookmark(),
-		);
+		row(capture, "sticky-note", "Quick note", "capture.note", () => void this.plugin.capture(false));
+		row(capture, "square-check", "Quick task", "capture.task", () => void this.plugin.capture(true));
+		row(capture, "bookmark", "Quick bookmark", "capture.bookmark", () => void this.plugin.bookmark());
 
 		const check = section("Check");
-		row(
-			check,
-			"file-search",
-			"This note",
-			"check.note",
-			() => void this.plugin.check("note"),
-		);
-		row(
-			check,
-			"folder-search",
-			"This folder",
-			"check.folder",
-			() => void this.plugin.check("folder"),
-		);
-		row(
-			check,
-			"scan-search",
-			"Whole vault",
-			"check.vault",
-			() => void this.plugin.check("vault"),
-		);
+		row(check, "file-search", "This note", "check.note", () => void this.plugin.check("note"));
+		row(check, "folder-search", "This folder", "check.folder", () => void this.plugin.check("folder"));
+		row(check, "scan-search", "Whole vault", "check.vault", () => void this.plugin.check("vault"));
 		root = outer;
 
 		const footer = root.createDiv({ cls: "bv-status" });
@@ -1738,12 +1510,9 @@ function commands(app: App): NonNullable<AppInternals["commands"]> {
 /** The first hotkey of a command, as "Cmd+Shift+F"; null when it has none. */
 function hotkeys(app: App, id: string): string | null {
 	const manager = (app as unknown as AppInternals).hotkeyManager;
-	const keys =
-		manager?.getHotkeys?.(id) ?? manager?.getDefaultHotkeys?.(id) ?? [];
+	const keys = manager?.getHotkeys?.(id) ?? manager?.getDefaultHotkeys?.(id) ?? [];
 	const first = keys[0];
-	return first
-		? hotkeyLabel(first.modifiers, first.key, Platform.isMacOS)
-		: null;
+	return first ? hotkeyLabel(first.modifiers, first.key, Platform.isMacOS) : null;
 }
 
 // ---- Text input ----------------------------------------------------------
@@ -1867,14 +1636,8 @@ class PickModal<T> extends FuzzySuggestModal<T> {
 }
 
 /** A date as YYYY-MM-DD, "" to clear, or null when cancelled. */
-function askDate(
-	app: App,
-	title: string,
-	current: string | null,
-): Promise<string | null> {
-	return new Promise((resolve) =>
-		new DateModal(app, title, current, resolve).open(),
-	);
+function askDate(app: App, title: string, current: string | null): Promise<string | null> {
+	return new Promise((resolve) => new DateModal(app, title, current, resolve).open());
 }
 
 class DateModal extends Modal {
@@ -1903,9 +1666,7 @@ class DateModal extends Modal {
 		);
 		const buttons = new Setting(this.contentEl);
 		if (this.current)
-			buttons.addButton((b) =>
-				b.setButtonText("Clear").onClick(() => this.finish("")),
-			);
+			buttons.addButton((b) => b.setButtonText("Clear").onClick(() => this.finish("")));
 		buttons
 			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
 			.addButton((b) =>

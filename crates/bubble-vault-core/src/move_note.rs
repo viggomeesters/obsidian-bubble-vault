@@ -379,10 +379,20 @@ const OWNER_HEAD: &str = "> [!event-owner]";
 fn set_event_owner(text: &str, link: &str, status: bool) -> String {
     let owner = format!("> **[[{link}]]**");
     let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
-    let head = lines
+    // Only the top of the note: stop at the first section or code fence.
+    let top = lines
         .iter()
-        .position(|l| l.trim().to_ascii_lowercase().starts_with(OWNER_HEAD));
+        .position(|l| l.starts_with("## ") || l.trim_start().starts_with("```"))
+        .unwrap_or(lines.len());
+    let head = lines[..top].iter().position(|l| {
+        let tag = l.trim().trim_start_matches('>').trim_start().to_ascii_lowercase();
+        tag.starts_with("[!event-owner]") || tag.starts_with("[!event-owner|")
+    });
     if let Some(head) = head {
+        // A link in the header line itself would stay stale.
+        if lines[head].contains("[[") {
+            lines[head] = OWNER_HEAD.to_string();
+        }
         let mut end = head + 1;
         while end < lines.len() && lines[end].starts_with('>') {
             end += 1;
@@ -702,6 +712,14 @@ mod tests {
         assert_eq!(out.matches("[!event-owner]").count(), 1, "{out}");
         assert!(out.contains("> [!event-owner]\n> **[[house]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n"), "{out}");
         assert!(!out.contains("old"), "{out}");
+        let variant = HEAD.replace("\n## Activity", "\n>[!event-owner|meta]\n> **[[old]]**\n\n## Activity");
+        let out = set_event_owner(&variant, "house", false);
+        assert_eq!(out.matches("event-owner").count(), 1, "{out}");
+        assert!(out.contains(">[!event-owner|meta]\n> **[[house]]**\n"), "{out}");
+        let fenced = HEAD.replace("## Activity\n", "## Activity\n\n```\n> [!event-owner]\n> **[[x]]**\n```\n");
+        let out = set_event_owner(&fenced, "house", false);
+        assert!(out.contains("```\n> [!event-owner]\n> **[[x]]**\n```"), "{out}");
+        assert!(out.contains("> - [[inbox|Back]]\n\n> [!event-owner]\n> **[[house]]**\n\n## Activity"), "{out}");
         let bare = HEAD.replace("\n## Activity", "\n> [!event-owner]\n\n## Activity");
         let out = set_event_owner(&bare, "house", false);
         assert!(out.contains("> [!event-owner]\n> **[[house]]**\n\n## Activity"), "{out}");

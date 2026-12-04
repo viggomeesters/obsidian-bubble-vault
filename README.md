@@ -240,12 +240,12 @@ Then enable **Bubble Vault** under Settings → Community plugins. The sidebar o
 | --- | --- |
 | **Add bubble** | Appends a bubble to the Activity of the open note, with a day header when the day is new. |
 | **Note to bubbles** | Moves the loose paragraphs below the title and those typed inside the Activity section, or the selected ones, into bubbles. A list stays one bubble. Headings, callouts, code, tables, comments and embeds stay where they are. |
-| **Quick note / Quick task** | Creates a new event note in the inbox, or in the wiki that is open, and opens it. A task shows its status as a bubble too. |
+| **Quick note / Quick task** | Creates a new event note in the inbox, whatever note is open, and opens it. A task shows its status as a bubble too. |
 | **Task status** | Changes the status of a task and logs it as a bubble, with an optional reason. |
 | **Plan / Today / Deadline** | Sets or clears the plan date (`work_date`) or deadline (`due`) of a task. |
 | **Task from selection** | Asks for a task name (the selection's first line is proposed), makes a task note next to the note with the selection in its first bubble, and replaces the selection with a link to the task. |
 | **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. An event or task moves into another dossier or contact wiki instead (or a new dossier), with Back, Finder, its owner links and a "Moved from" bubble. |
-| **Assign to dossier** | On an event or task: the same move into a dossier or contact wiki (or a new dossier), sets the task category for that wiki and adds the bubble "Assigned to [[wiki]]". `bvault assign <note> <owner> [--new]` does it from the command line. |
+| **Assign to dossier** | On an event or task: the same move into a dossier or contact wiki (or a new dossier), sets the task category for that wiki, puts the `[!event-owner]` block with the wiki below the buttons and adds the bubble "Assigned to [[wiki]]". `bvault assign <note> <owner> [--new]` does it from the command line. |
 
 Launchers reach the open note through the CLI, which opens the link in the background:
 
