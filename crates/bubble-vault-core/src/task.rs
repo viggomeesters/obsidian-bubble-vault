@@ -15,6 +15,8 @@ use crate::writeset::{Change, WriteSet};
 pub const STATUS_SOURCE: &str = "Task status";
 /// Source label on a task made from a selection.
 pub const FROM_NOTE_SOURCE: &str = "Task from Note";
+/// Source label on a task typed from a note, and on the bubble linking it.
+pub const NEW_TASK_SOURCE: &str = "New Task";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum TaskError {
@@ -402,8 +404,32 @@ pub fn from_note(
     taken: impl Fn(&str) -> bool,
 ) -> Result<WriteSet, TaskError> {
     let selection = selection_text(input.source, input.from, input.to)?;
+    let (path, content, link) = linked_task(profile, input, &selection, FROM_NOTE_SOURCE, taken)?;
+    let after = replace_selection(input.source, input.from, input.to, &link);
+    Ok(WriteSet {
+        changes: vec![
+            Change::Create { path, content },
+            Change::Replace {
+                path: input.source_path.to_string(),
+                before: input.source.to_string(),
+                after,
+            },
+        ],
+    })
+}
+
+/// The task package for `text`, typed or selected in `input.source`: its
+/// path, its content (with `source_note` back to the source) and the
+/// shortest link to it from the source.
+fn linked_task(
+    profile: &Profile,
+    input: &FromNote<'_>,
+    text: &str,
+    source: &str,
+    taken: impl Fn(&str) -> bool,
+) -> Result<(String, String, String), TaskError> {
     let back = link_to(input.files, input.source_path);
-    let text = format!("{selection}\n\nFrom [[{back}]]");
+    let text = format!("{text}\n\nFrom [[{back}]]");
     let parent = task_parent(input.source_path);
     // When the source is the wiki the task goes in, its category is the owner's.
     let (_, name) = crate::rules::split(&parent);
@@ -420,8 +446,8 @@ pub fn from_note(
         title: input.title,
         owner: input.owner.or(own.as_deref()),
     };
-    let create = capture::plan_in(profile, &capture, &parent, FROM_NOTE_SOURCE, taken)
-        .map_err(TaskError::Capture)?;
+    let create =
+        capture::plan_in(profile, &capture, &parent, source, taken).map_err(TaskError::Capture)?;
     let Change::Create { path, content } = create else {
         unreachable!("a capture plans one Create");
     };
@@ -434,7 +460,31 @@ pub fn from_note(
     let mut files = input.files.to_vec();
     files.push(&path);
     let link = link_to(&files, &path);
-    let after = replace_selection(input.source, input.from, input.to, &link);
+    Ok((path, content, link))
+}
+
+/// Plan a new task from typed `text` while `input.source` is open: the task
+/// package goes where Task from Selection puts one, and the source gets a
+/// bubble that links to it. `input.from` and `input.to` are not used.
+pub fn new_task(
+    profile: &Profile,
+    input: &FromNote<'_>,
+    text: &str,
+    taken: impl Fn(&str) -> bool,
+) -> Result<WriteSet, TaskError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(TaskError::EmptySelection);
+    }
+    let (path, content, link) = linked_task(profile, input, text, NEW_TASK_SOURCE, taken)?;
+    let bubble = Bubble {
+        at: input.at,
+        speaker: Speaker::Human,
+        author: input.author,
+        source: NEW_TASK_SOURCE,
+        text: &format!("[[{link}]]"),
+    };
+    let after = add_bubble(profile, input.source, &bubble).map_err(TaskError::Activity)?;
     Ok(WriteSet {
         changes: vec![
             Change::Create { path, content },
@@ -874,6 +924,85 @@ mod tests {
         assert_eq!(before, source);
         // The selection becomes a bare link, with its list mark.
         assert_eq!(after, "# House\n\n- [[20261202-fix-the-roof]]\n");
+    }
+
+    #[test]
+    fn new_task_from_an_event_links_both_ways_and_passes_every_check() {
+        let event = "dossiers/house/20261201-roof/20261201-roof.md";
+        let source = "---\ntype: event\n---\n# Roof\n";
+        let files = ["dossiers/house/house.md", event];
+        let set = new_task(
+            &profile(),
+            &FromNote {
+                source_path: event,
+                source,
+                from: 0,
+                to: 0,
+                at: at(),
+                author: "Alex",
+                base: Some("/vault"),
+                files: &files,
+                title: None,
+                owner: None,
+            },
+            "  Call the roofer\nabout the leak  ",
+            |_| false,
+        )
+        .unwrap();
+        let Change::Create { path, content } = &set.changes[0] else {
+            panic!("{set:?}")
+        };
+        // Next to the event's package, in the same dossier.
+        assert_eq!(
+            path,
+            "dossiers/house/20261202-call-the-roofer/20261202-call-the-roofer.md"
+        );
+        assert!(content.contains("type: task\n"), "{content}");
+        assert!(content.contains("source: \"New Task\"\n"), "{content}");
+        assert!(
+            content.contains("source_note: \"[[20261201-roof]]\"\n"),
+            "{content}"
+        );
+        assert!(content.contains("> about the leak\n"), "{content}");
+        let found = crate::rules::findings_for(&profile(), &[(path, content)], Some("/vault"));
+        assert!(found.is_empty(), "{found:#?}\n{content}");
+        let Change::Replace {
+            path: at_path,
+            before,
+            after,
+        } = &set.changes[1]
+        else {
+            panic!("{set:?}")
+        };
+        assert_eq!(at_path, event);
+        assert_eq!(before, source);
+        assert!(after.starts_with(source), "{after}");
+        assert!(
+            after.contains("> [[20261202-call-the-roofer]]\n"),
+            "{after}"
+        );
+        assert!(after.contains(" · New Task*"), "{after}");
+    }
+
+    #[test]
+    fn new_task_needs_text() {
+        let files = ["dossiers/house/house.md"];
+        let input = FromNote {
+            source_path: "dossiers/house/house.md",
+            source: "# House\n",
+            from: 0,
+            to: 0,
+            at: at(),
+            author: "Alex",
+            base: None,
+            files: &files,
+            title: None,
+            owner: None,
+        };
+        assert_eq!(
+            new_task(&profile(), &input, " \n ", |_| false),
+            Err(TaskError::EmptySelection)
+        );
     }
 
     #[test]

@@ -26,6 +26,7 @@ import {
 	findings,
 	fixNote,
 	prompt,
+	ruleName,
 	vaultBase,
 } from "./checker.ts";
 import {
@@ -46,7 +47,7 @@ import {
 	mimeExtension,
 } from "./images.ts";
 import { hotkeyLabel, submitOnEnter } from "./keys.ts";
-import { fixState, looseMessage } from "./state.ts";
+import { checkReport, fixState, looseMessage } from "./state.ts";
 import { BubbleVaultSettingTab, PROFILE_PATH } from "./settings.ts";
 
 const VIEW_TYPE = "bubble-vault-actions";
@@ -191,6 +192,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			callback: () => void this.taskFromSelection(),
 		});
 		this.addCommand({
+			id: "task.new",
+			name: "New task",
+			icon: "square-plus",
+			callback: () => void this.newTask(),
+		});
+		this.addCommand({
 			id: "note.move",
 			name: "Move note",
 			icon: "folder-input",
@@ -219,6 +226,18 @@ export default class BubbleVaultPlugin extends Plugin {
 			name: "Check vault",
 			icon: "scan-search",
 			callback: () => void this.check("vault"),
+		});
+		this.addCommand({
+			id: "report.folder",
+			name: "Check report: this folder",
+			icon: "folder-search",
+			callback: () => void this.checkReport("folder"),
+		});
+		this.addCommand({
+			id: "report.vault",
+			name: "Check report: whole vault",
+			icon: "scan-search",
+			callback: () => void this.checkReport("vault"),
 		});
 
 		// Paste an image into an event, or under Activity, and it becomes a
@@ -295,6 +314,51 @@ export default class BubbleVaultPlugin extends Plugin {
 		if (!leaf) return;
 		await leaf.setViewState({ type: CHECKER_VIEW, active: true, state: { scope } });
 		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	/**
+	 * Check the active note's folder (and everything under it) or the whole
+	 * vault, and keep the findings as a report note in the inbox.
+	 */
+	async checkReport(kind: "folder" | "vault"): Promise<void> {
+		let scope: Scope = { kind: "vault" };
+		if (kind === "folder") {
+			const file = this.app.workspace.getActiveFile();
+			if (!file) {
+				new Notice("Bubble Vault: open a note first.");
+				return;
+			}
+			// A package note checks the folder around its package.
+			let folder = file.parent;
+			if (folder && folder.name === file.basename) folder = folder.parent;
+			scope = { kind, path: !folder || folder.path === "/" ? "" : folder.path };
+		}
+		const profile = await this.profile();
+		if (!profile) return;
+		try {
+			const list = await findings(this.app, profile.toml, scope);
+			const name =
+				scope.kind === "vault" ? "whole vault" : scope.path === "" ? "vault root" : scope.path;
+			const plan = core.planCapture(
+				profile.toml,
+				false,
+				checkReport(name, list, ruleName),
+				stamp(new Date()),
+				this.vaultPaths(),
+				vaultBase(this.app),
+				undefined,
+				undefined,
+			);
+			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
+			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
+				await this.app.vault.createFolder(folder);
+			}
+			const file = await this.app.vault.create(plan.path, plan.content);
+			new Notice(`Check report saved: ${list.length} ${list.length === 1 ? "finding" : "findings"}`);
+			await this.app.workspace.getLeaf(false).openFile(file);
+		} catch (error) {
+			fail(error);
+		}
 	}
 
 	/** The last profile read, for paste handlers that must decide at once. */
@@ -649,7 +713,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 	}
 
-	/** Keep a URL as a note; the same URL in the target folder opens that note. */
+	/** Keep a URL as a note in the inbox; the same URL anywhere opens that note. */
 	async bookmark(url?: string, title?: string): Promise<void> {
 		const link =
 			url ?? (await askText(this.app, "Quick bookmark", "https://…"));
@@ -661,18 +725,15 @@ export default class BubbleVaultPlugin extends Plugin {
 		const profile = await this.profile();
 		if (!profile) return;
 		try {
-			// From a wiki (or an event in one) the bookmark goes in that wiki.
-			const from = this.app.workspace.getActiveFile()?.path;
-			const folder = core.bookmarkFolder(profile.toml, from);
+			// A bookmark always lands in the inbox, like a quick note.
 			const plan = core.planBookmark(
 				profile.toml,
 				link,
 				name,
 				stamp(new Date()),
-				folder,
 				this.vaultPaths(),
 				vaultBase(this.app),
-				await this.notesIn(folder),
+				await this.withUrl(),
 			);
 			if (plan.existing || plan.content === undefined) {
 				const file = this.app.vault.getAbstractFileByPath(plan.path);
@@ -692,21 +753,12 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 	}
 
-	/** The notes directly in `folder`: package notes and loose notes. */
-	async notesIn(folder: string): Promise<{ path: string; text: string }[]> {
-		const dir = folder
-			? this.app.vault.getAbstractFileByPath(folder)
-			: this.app.vault.getRoot();
-		if (!(dir instanceof TFolder)) return [];
+	/** The notes whose frontmatter has a `url`: the bookmark candidates. */
+	async withUrl(): Promise<{ path: string; text: string }[]> {
 		const notes: { path: string; text: string }[] = [];
-		for (const child of dir.children) {
-			const note =
-				child instanceof TFolder
-					? this.app.vault.getAbstractFileByPath(`${child.path}/${child.name}.md`)
-					: child;
-			if (note instanceof TFile && note.extension === "md") {
-				notes.push({ path: note.path, text: await this.app.vault.cachedRead(note) });
-			}
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			if (this.app.metadataCache.getFileCache(file)?.frontmatter?.url === undefined) continue;
+			notes.push({ path: file.path, text: await this.app.vault.cachedRead(file) });
 		}
 		return notes;
 	}
@@ -841,8 +893,54 @@ export default class BubbleVaultPlugin extends Plugin {
 	}
 
 	/**
+	 * Type a task: it becomes a task note next to this wiki or event, and a
+	 * bubble here links to it.
+	 */
+	async newTask(text?: string, path?: string): Promise<void> {
+		const target = this.target(path);
+		if (!target) return;
+		const profile = await this.profile();
+		if (!profile) return;
+		const kind = core.noteKind(profile.toml, target.file.path);
+		if (kind !== "wiki" && kind !== "event") {
+			new Notice("Bubble Vault: New task works on a wiki or an event.");
+			return;
+		}
+		const body = text ?? (await askText(this.app, "New task", "What needs doing?"));
+		if (!body?.trim()) return;
+		try {
+			// The editor's text, as rewrite() compares against it.
+			const source = target.editor?.getValue() ?? (await this.app.vault.read(target.file));
+			const plan = core.newTask(
+				profile.toml,
+				target.file.path,
+				source,
+				body,
+				stamp(new Date()),
+				this.app.vault.getFiles().map((f) => f.path),
+				this.vaultPaths(),
+				vaultBase(this.app),
+				this.ownerCategory(profile.toml, target.file.path),
+			);
+			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
+			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
+				await this.app.vault.createFolder(folder);
+			}
+			const file = await this.app.vault.create(plan.path, plan.content);
+			const done = await this.rewrite(target, (note) => {
+				if (note !== plan.before)
+					throw new Error(`the note changed; task ${file.basename} has no bubble here`);
+				return plan.after;
+			});
+			if (done) new Notice(`Task created: ${file.basename}`);
+		} catch (error) {
+			fail(error);
+		}
+	}
+
+	/**
 	 * Move the note (its package or folder for a folder note) to another
-	 * folder. An event or task goes to another wiki instead.
+	 * folder. An event or task is assigned to a dossier instead.
 	 */
 	async moveNote(to?: string, path?: string): Promise<void> {
 		const target = this.target(path);
@@ -850,7 +948,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		const profile = await this.profile();
 		if (!profile) return;
 		if (core.noteKind(profile.toml, target.file.path) === "event") {
-			await this.toOwner(false, to, target.file.path);
+			await this.toOwner(true, to, target.file.path);
 			return;
 		}
 		let folder = to;
@@ -1312,21 +1410,20 @@ class ActionsView extends ItemView {
 		const runFix = () => {
 			void this.plugin.fixNote(file?.path).then(() => this.render());
 		};
-		// The button shows the state but is always clickable: a click runs a
-		// full round on the note, whatever the state says.
-		if (state.inOrder) {
-			const line = root.createDiv({ cls: "bv-in-order" });
-			setIcon(line.createSpan({ cls: "bv-in-order-icon" }), "check");
-			line.createSpan({ cls: "bv-in-order-text", text: "In order" });
-			const again = button(line, "bv-fix-small", "wand-sparkles", "Fix", "note.fix", runFix);
-			again.setAttr("aria-label", `${this.tooltip("note.fix")}: check again and apply every fix`);
-		} else {
-			const fix = button(root, "bv-fix mod-cta", state.icon, state.label, "note.fix", runFix);
-			fix.setAttr("aria-label", `${this.tooltip("note.fix")}: check again and apply every fix`);
-		}
+		// Green when in order, red with checks. The button only shows the
+		// state: a click always runs a full round on the note.
+		const fix = button(
+			root,
+			`bv-fix ${state.inOrder ? "bv-fix-ok" : "bv-fix-problem"}`,
+			state.icon,
+			state.label,
+			"note.fix",
+			runFix,
+		);
+		fix.setAttr("aria-label", `${this.tooltip("note.fix")}: check again and apply every fix`);
 		if (adds && file) {
 			const path = file.path;
-			const add = button(root, "bv-add", "plus", ADD_LABEL[adds], "note.add", () => {
+			const add = button(root, "bv-add mod-cta", "plus", ADD_LABEL[adds], "note.add", () => {
 				void this.plugin.add(path).then(() => this.render());
 			});
 			add.setAttr("aria-label", `${ADD_LABEL[adds]} (${this.tooltip("note.add")})`);
@@ -1427,14 +1524,10 @@ class ActionsView extends ItemView {
 		const outer = root;
 		root = details;
 		const note = section("This note");
-		row(note, "message-square-plus", "Add bubble", "bubble.add", () => void this.plugin.addBubble());
-		row(
-			note,
-			"messages-square",
-			"Note to bubbles",
-			"note.to-bubbles",
-			() => void this.plugin.noteToBubbles(),
-		);
+		if (file && (kind === "wiki" || kind === "event")) {
+			const path = file.path;
+			row(note, "square-plus", "New task", "task.new", () => void this.plugin.newTask(undefined, path));
+		}
 		row(
 			note,
 			"list-plus",
@@ -1442,7 +1535,10 @@ class ActionsView extends ItemView {
 			"task.from-selection",
 			() => void this.plugin.taskFromSelection(),
 		);
-		row(note, "folder-input", "Move note", "note.move", () => void this.plugin.moveNote());
+		// An event always moves to a dossier: Assign covers it.
+		if (kind !== "event") {
+			row(note, "folder-input", "Move note", "note.move", () => void this.plugin.moveNote());
+		}
 		if (file && kind === "event") {
 			row(
 				note,
@@ -1454,9 +1550,15 @@ class ActionsView extends ItemView {
 		}
 
 		const check = section("Check");
-		row(check, "file-search", "This note", "check.note", () => void this.plugin.check("note"));
-		row(check, "folder-search", "This folder", "check.folder", () => void this.plugin.check("folder"));
-		row(check, "scan-search", "Whole vault", "check.vault", () => void this.plugin.check("vault"));
+		// Fix covers this note; folder and vault get a report note in the inbox.
+		row(
+			check,
+			"folder-search",
+			"This folder",
+			"report.folder",
+			() => void this.plugin.checkReport("folder"),
+		);
+		row(check, "scan-search", "Whole vault", "report.vault", () => void this.plugin.checkReport("vault"));
 		root = outer;
 
 		const footer = root.createDiv({ cls: "bv-status" });

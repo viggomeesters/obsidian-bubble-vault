@@ -690,7 +690,7 @@ function confirm(app: App, list: Finding[], auto: boolean): Promise<boolean> {
 	return new Promise((resolve) => new ConfirmModal(app, list, auto, resolve).open());
 }
 
-function ruleName(rule: string): string {
+export function ruleName(rule: string): string {
 	return RULES[rule]?.[0] ?? rule;
 }
 

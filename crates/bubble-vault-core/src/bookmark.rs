@@ -303,13 +303,6 @@ pub fn find_anywhere<'a>(
     found
 }
 
-/// The folder a bookmark made while `from` is open goes in: its wiki (see
-/// [`capture::owner`]), else the inbox.
-pub fn folder(profile: &Profile, from: Option<&str>) -> String {
-    from.and_then(|f| capture::owner(profile, f))
-        .unwrap_or_else(|| profile.folders.inbox.clone())
-}
-
 /// Plan a bookmark under `parent` (vault-relative, empty for the root).
 /// `notes` are the notes already in that folder, to find the same URL;
 /// `taken` says whether a package folder exists (a taken name gets `-2`, …).
@@ -673,17 +666,6 @@ mod tests {
         assert!(!content.contains("\n# Injected"), "{content}");
         b.title = Some("\n\u{0}\r");
         assert!(inbox(&b).0.contains("example-com-x"));
-    }
-
-    #[test]
-    fn folder_follows_the_open_wiki() {
-        let p = Profile::default();
-        assert_eq!(folder(&p, None), "inbox");
-        assert_eq!(
-            folder(&p, Some("dossiers/house/house.md")),
-            "dossiers/house"
-        );
-        assert_eq!(folder(&p, Some("dossiers/dossiers.md")), "inbox");
     }
 
     #[test]

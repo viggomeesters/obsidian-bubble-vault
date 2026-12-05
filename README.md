@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" alt="Bubble Vault: a note with an Activity timeline of message bubbles, next to a sidebar with Add bubble, Note to bubbles, Task from selection and task status actions" width="100%">
+  <img src="assets/hero.png" alt="Bubble Vault: a note with an Activity timeline of message bubbles, next to a sidebar with Fix, New bubble, New task and task status actions" width="100%">
 </p>
 
 <p align="center">
@@ -81,12 +81,14 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 | Add bubble | `bubble.add` | Appends a bubble to Activity |
 | Note to bubbles | `note.to-bubbles` | Moves loose paragraphs into bubbles |
 | Task from selection | `task.from-selection` | Turns the selection into a task, with a link back |
+| New task | `task.new` | Makes a task from typed text next to the wiki or event, with a bubble linking to it |
 | Task status | `task.status <state>` | Sets the status and logs the change as a bubble |
 | Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | Sets date fields |
 | Move note | `note.move` | Moves a package and updates links |
 | Assign to dossier | `note.assign` | Moves an event or task into a dossier or contact wiki |
 | AI prompt | `note.ai-prompt` | Copies a prompt to process the unprocessed events of a wiki, or one event, into the wiki |
-| Check | `check.note`, `check.folder`, `check.vault` | Runs the rules |
+| Check | `check.note`, `check.folder`, `check.vault` | Runs the rules in the checker panel |
+| Check report | `report.folder`, `report.vault` | Runs the rules on a folder (and below it) or the whole vault and keeps the findings as a note in the inbox |
 
 ## Code blocks
 
@@ -244,14 +246,18 @@ Then enable **Bubble Vault** under Settings → Community plugins. The sidebar o
 
 | Action | What it does |
 | --- | --- |
-| **Add bubble** | Appends a bubble to the Activity of the open note, with a day header when the day is new. |
-| **Note to bubbles** | Moves the loose paragraphs below the title and those typed inside the Activity section, or the selected ones, into bubbles. A list stays one bubble. Headings, callouts, code, tables, comments and embeds stay where they are; an image embed is loose content and moves with its paragraph. |
+| **Add bubble** | Appends a bubble to the Activity of the open note, with a day header when the day is new. In the sidebar, **New bubble** does this. |
+| **Note to bubbles** | A command; in the sidebar, Fix does it as part of its round. Moves the loose paragraphs below the title and those typed inside the Activity section, or the selected ones, into bubbles. A list stays one bubble. Headings, callouts, code, tables, comments and embeds stay where they are; an image embed is loose content and moves with its paragraph. |
 | **Quick note / Quick task** | Creates a new event note in the inbox, whatever note is open, and opens it. A task shows its status as a bubble too. |
 | **Task status** | Changes the status of a task and logs it as a bubble, with an optional reason. |
 | **Plan / Today / Deadline** | Sets or clears the plan date (`work_date`) or deadline (`due`) of a task. |
 | **Task from selection** | Asks for a task name (the selection's first line is proposed), makes a task note next to the note with the selection in its first bubble, and replaces the selection with a link to the task. |
-| **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. An event or task moves into another dossier or contact wiki instead (or a new dossier), with Back, Finder, its owner links and a "Moved from" bubble. |
+| **New task** | On a wiki or event: asks what needs doing, makes a task note in the same dossier with a link back, and adds a bubble here that links to the task. |
+| **Quick bookmark** | Keeps a URL as a note in the inbox. The same URL anywhere in the vault (ignored folders and templates left out) opens that note instead. |
+| **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. On an event or task it does Assign to dossier, so the sidebar shows only Assign there. |
 | **Assign to dossier** | On an event or task: the same move into a dossier or contact wiki (or a new dossier), sets the task category for that wiki, puts the `[!event-owner]` block with the wiki below the buttons and adds the bubble "Assigned to [[wiki]]". `bvault assign <note> <owner> [--new]` does it from the command line. |
+| **Fix** | Green ("In order") when the note has no checks, red while it has: `Fix (n)` or, when nothing can be fixed automatically, `n checks · see Details`. A click always runs a full round. |
+| **Check: This folder / Whole vault** | Makes a check report note in the inbox: totals, then per rule every note with its message. The checker panel stays under the commands `check.*`. |
 
 Launchers reach the open note through the CLI, which opens the link in the background:
 

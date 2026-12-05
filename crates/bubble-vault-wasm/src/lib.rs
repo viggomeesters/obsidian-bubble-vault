@@ -182,17 +182,11 @@ pub fn plan_capture(
     }
 }
 
-/// The folder a Quick Bookmark made while `from` is open goes in: that
-/// wiki's folder, else the inbox.
-#[wasm_bindgen(js_name = bookmarkFolder)]
-pub fn bookmark_folder(toml: &str, from: Option<String>) -> Result<String, JsError> {
-    Ok(bookmark::folder(&profile(toml)?, from.as_deref()))
-}
-
 /// `{ "path": …, "content": …, "existing": false }` for a new Quick
-/// Bookmark in `folder`, or `{ "path": …, "existing": true }` when one of
-/// the notes in that folder (`paths` with their `texts`) has the same URL.
-/// An empty `title` names the note after the URL's host and path.
+/// Bookmark in the inbox, or `{ "path": …, "existing": true }` when one of
+/// `paths` (with their `texts`, anywhere in the vault) has the same URL.
+/// Ignored folders and templates do not count. An empty `title` names the
+/// note after the URL's host and path.
 #[wasm_bindgen(js_name = planBookmark)]
 #[allow(clippy::too_many_arguments)]
 pub fn plan_bookmark(
@@ -200,18 +194,20 @@ pub fn plan_bookmark(
     url: &str,
     title: &str,
     at_text: &str,
-    folder: &str,
     taken: Vec<String>,
     base: Option<String>,
     paths: Vec<String>,
     texts: Vec<String>,
 ) -> Result<String, JsError> {
     let p = profile(toml)?;
-    let notes: Vec<(&str, &str)> = paths
+    let clean = bookmark::normalize(url).map_err(js)?;
+    let notes = paths
         .iter()
         .zip(&texts)
-        .map(|(a, b)| (a.as_str(), b.as_str()))
-        .collect();
+        .map(|(a, b)| (a.as_str(), b.as_str()));
+    if let Some(path) = bookmark::find_anywhere(&p, &clean, notes).first() {
+        return Ok(json!({ "path": path, "existing": true }).to_string());
+    }
     let planned = bookmark::plan(
         &p,
         &Bookmark {
@@ -221,8 +217,8 @@ pub fn plan_bookmark(
             author: &p.author,
             base: base.as_deref(),
         },
-        folder,
-        &notes,
+        &p.folders.inbox,
+        &[],
         |path| taken.iter().any(|t| t == path),
     )
     .map_err(js)?;
@@ -312,6 +308,57 @@ pub fn capture_owner(toml: &str, from: &str) -> Result<Option<String>, JsError> 
 pub fn task_title(note: &str, from: u32, to: u32) -> Result<String, JsError> {
     let (from, to) = (from.min(to) as usize, from.max(to) as usize);
     task::suggested_title(note, from, to).map_err(js)
+}
+
+/// `{ path, content, before, after }`: a new task from typed `text`, next
+/// to the package or folder of `source_path`, and the source with a bubble
+/// that links to it. See `task::new_task`.
+#[wasm_bindgen(js_name = newTask)]
+#[allow(clippy::too_many_arguments)]
+pub fn new_task(
+    toml: &str,
+    source_path: &str,
+    source: &str,
+    text: &str,
+    at_text: &str,
+    files: Vec<String>,
+    taken: Vec<String>,
+    base: Option<String>,
+    owner: Option<String>,
+) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let set = task::new_task(
+        &p,
+        &FromNote {
+            source_path,
+            source,
+            from: 0,
+            to: 0,
+            at: at(&p, at_text)?,
+            author: &p.author,
+            files: &files,
+            base: base.as_deref(),
+            title: None,
+            owner: owner.as_deref(),
+        },
+        text,
+        |path| taken.iter().any(|t| t.eq_ignore_ascii_case(path)),
+    )
+    .map_err(js)?;
+    match set.changes.as_slice() {
+        [
+            Change::Create { path, content },
+            Change::Replace { before, after, .. },
+        ] => Ok(serde_json::json!({
+            "path": path,
+            "content": content,
+            "before": before,
+            "after": after,
+        })
+        .to_string()),
+        _ => Err(JsError::new("New task planned an unexpected change")),
+    }
 }
 
 /// `{ path, content, before, after }`: the new task and the source note's

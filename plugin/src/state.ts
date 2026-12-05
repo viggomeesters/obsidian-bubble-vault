@@ -6,19 +6,27 @@ export interface FixState {
 	count: number;
 	label: string;
 	icon: string;
-	/** True when nothing is left to do. */
+	/** True when nothing is left to do: the sidebar shows it green. */
 	inOrder: boolean;
 }
 
 /**
- * The state of the Fix button. It never decides whether the button can be
+ * The state of the Fix button: red with a label while the note has checks,
+ * green ("In order") without. It never decides whether the button can be
  * clicked: a click always runs a full round.
  */
 export function fixState(checks: Finding[], loose: number): FixState {
 	const count = checks.filter((f) => f.fix).length + (loose > 0 ? 1 : 0);
 	if (count > 0) return { count, label: `Fix (${count})`, icon: "wand-sparkles", inOrder: false };
 	if (checks.length === 0) return { count, label: "In order", icon: "check", inOrder: true };
-	return { count, label: "Fix · see Checks", icon: "info", inOrder: false };
+	// Nothing a click can fix: say how many checks need a hand instead.
+	const n = checks.length;
+	return {
+		count,
+		label: `${n} ${n === 1 ? "check" : "checks"} · see Details`,
+		icon: "triangle-alert",
+		inOrder: false,
+	};
 }
 
 /** The check line for loose text that Note to Bubbles can move. */
@@ -86,4 +94,48 @@ export function groupFindings(
 		groups.set(key, group);
 	}
 	return [...groups.values()];
+}
+
+/** At most this many lines per rule in a check report. */
+export const REPORT_LIMIT = 200;
+
+/**
+ * A check report as plain Markdown: the first line is the title, then the
+ * totals and one section per rule with a line per finding. Notes are
+ * wikilinks; other paths stay code.
+ */
+export function checkReport(
+	scope: string,
+	list: Finding[],
+	ruleName: (rule: string) => string,
+): string {
+	const lines = [`Check report ${scope}`, ""];
+	if (list.length === 0) {
+		lines.push("No findings.");
+		return lines.join("\n");
+	}
+	const notes = new Set(list.map((f) => f.path)).size;
+	const fixable = list.filter((f) => f.fix).length;
+	lines.push(
+		`${list.length} ${list.length === 1 ? "finding" : "findings"} in ${notes} ${notes === 1 ? "note" : "notes"}; ${fixable} can be fixed with Fix.`,
+	);
+	for (const group of groupFindings(list, "rule", "", ruleName)) {
+		lines.push("", `## ${group.name} (${group.findings.length})`, "");
+		for (const f of group.findings.slice(0, REPORT_LIMIT)) {
+			const name = (f.path.split("/").pop() ?? f.path).replace(/\.md$/, "");
+			const linkable = f.path.endsWith(".md") && !/[|#^[\]`]/.test(f.path);
+			const where = linkable ? `[[${name}]]` : code(f.path);
+			// Code, so links in a message stay text and the report adds no checks.
+			lines.push(`- ${where}: ${code(f.message.replace(/\s+/g, " ").trim())}`);
+		}
+		const rest = group.findings.length - REPORT_LIMIT;
+		if (rest > 0) lines.push(`- … and ${rest} more`);
+	}
+	return lines.join("\n");
+}
+
+/** Inline code that survives backticks in `text`. */
+function code(text: string): string {
+	const ticks = text.includes("`") ? "``" : "`";
+	return `${ticks}${ticks === "``" ? ` ${text} ` : text}${ticks}`;
 }
