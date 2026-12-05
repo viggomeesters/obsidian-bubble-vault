@@ -57,9 +57,7 @@ pub fn find<'a>(
                 && !is_skipped(path, &profile.folders.ignore)
                 && !profile.is_template(path)
         })
-        .filter(|(_, text)| {
-            frontmatter::get(text, &id.key).is_some_and(|v| v.trim() == id.value)
-        })
+        .filter(|(_, text)| frontmatter::get(text, &id.key).is_some_and(|v| v.trim() == id.value))
         .map(|(path, _)| path)
         .collect();
     found.sort_unstable();
