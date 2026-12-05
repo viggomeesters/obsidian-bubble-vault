@@ -1,5 +1,6 @@
 //! `bvault capture bookmark <url>`: keep a URL as a new note, or give back
-//! the note in the target folder that already has it.
+//! the note in the target folder (or, with `--anywhere` or `url` as an
+//! identity key, anywhere in the vault) that already has it.
 
 use std::fs;
 use std::path::Path;
@@ -9,6 +10,7 @@ use bubble_vault_core::bookmark::{self, Bookmark, Planned};
 use bubble_vault_fs::{CreateError, apply_create, inside};
 use serde_json::json;
 
+use crate::checker::{snapshot, today};
 use crate::{Flags, clock, load, report};
 
 pub(crate) fn capture(flags: &Flags, url: &str) -> Result<(), String> {
@@ -37,6 +39,36 @@ pub(crate) fn capture(flags: &Flags, url: &str) -> Result<(), String> {
     {
         crate::identity::print_existing(flags, &path, id);
         return Ok(());
+    }
+    // Over the whole vault when asked, or when `url` identifies a note.
+    if flags.has("anywhere")
+        || profile
+            .identity
+            .keys
+            .iter()
+            .any(|k| k == bookmark::URL_FIELD)
+    {
+        let clean = bookmark::normalize(url).map_err(|e| e.to_string())?;
+        let snap = snapshot(&root, &profile, today(flags)?)?;
+        let notes = crate::raw::all_notes(&root, &snap);
+        let found = bookmark::find_anywhere(
+            &profile,
+            &clean,
+            notes.iter().map(|(p, t)| (p.as_str(), t.as_str())),
+        );
+        match found.as_slice() {
+            [] => {}
+            [path] => {
+                print_result(flags, false, path, &[], true);
+                return Ok(());
+            }
+            more => {
+                return Err(format!(
+                    "{clean} is on more than one note: {}",
+                    more.join(", ")
+                ));
+            }
+        }
     }
     let request = Bookmark {
         url,

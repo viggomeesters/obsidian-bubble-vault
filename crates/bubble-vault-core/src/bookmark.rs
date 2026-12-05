@@ -8,6 +8,7 @@ use crate::capture::{self, Capture, CaptureError, Extra, Kind};
 use crate::date::DateTime;
 use crate::frontmatter;
 use crate::profile::Profile;
+use crate::rules::is_skipped;
 use crate::writeset::Change;
 
 /// The frontmatter key that holds a bookmark's URL.
@@ -280,6 +281,28 @@ pub fn find_existing<'a>(url: &str, notes: &[(&'a str, &str)]) -> Option<&'a str
     })
 }
 
+/// Every note in `notes` with the same URL (see [`same_url`]), in path
+/// order, for a search over the whole vault. Ignored and hidden folders and
+/// templates are left out.
+pub fn find_anywhere<'a>(
+    profile: &Profile,
+    url: &str,
+    notes: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Vec<&'a str> {
+    let mut found: Vec<&str> = notes
+        .into_iter()
+        .filter(|(path, _)| {
+            path.ends_with(".md")
+                && !is_skipped(path, &profile.folders.ignore)
+                && !profile.is_template(path)
+        })
+        .filter(|(_, text)| frontmatter::get(text, URL_FIELD).is_some_and(|f| same_url(&f, url)))
+        .map(|(path, _)| path)
+        .collect();
+    found.sort_unstable();
+    found
+}
+
 /// The folder a bookmark made while `from` is open goes in: its wiki (see
 /// [`capture::owner`]), else the inbox.
 pub fn folder(profile: &Profile, from: Option<&str>) -> String {
@@ -335,6 +358,28 @@ pub fn plan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn find_anywhere_skips_ignored_folders_and_templates() {
+        let mut profile = Profile::default();
+        profile.folders.ignore = vec!["archive".into()];
+        profile.folders.templates = "templates".into();
+        let notes = [
+            ("templates/t.md", "---\nurl: https://example.org/a\n---\n"),
+            (".hidden/h.md", "---\nurl: https://example.org/a\n---\n"),
+            ("dossiers/b/b.md", "---\nurl: https://Example.org/a/\n---\n"),
+            ("archive/a.md", "---\nurl: https://example.org/a\n---\n"),
+            ("inbox/c.md", "---\nurl: https://example.org/other\n---\n"),
+            (
+                "dossiers/a.md",
+                "---\nurl: \"https://example.org/a\"\n---\n",
+            ),
+        ];
+        assert_eq!(
+            find_anywhere(&profile, "https://example.org/a", notes),
+            ["dossiers/a.md", "dossiers/b/b.md"]
+        );
+    }
 
     fn bookmark(url: &str) -> Bookmark<'_> {
         Bookmark {
