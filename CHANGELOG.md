@@ -7,7 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `bvault wiki new <title> --in <folder> [--at] [--dry-run] [--allow-findings] [--json]`: make a dossier or a person or organization contact card from the CLI, the way **+ New wiki** does from the navigation page of that folder: the folder's wiki template with a new `{id}`, its Bases and a tile. It writes like `apply`; `assign --new` now uses the same planner, so it refuses a dossiers folder that is no navigation page instead of making an event there (#115).
-- Rule `event-owner` (report by default): an event without a `> [!event-owner]` block at the top gets a fix that adds it under the buttons, with the inbox or wiki it is in and the status embed, so an unassigned inbox event shows its place and "Onverwerkt" as an assigned one does. New profile key `templates.event_status` sets that embed (default: `vault-event-status.base#Wiki status` when the vault has that Base). Quick Note, Quick Task, Add and `folder-note-missing` write the block in every new event; Move and Assign then point it at the new owner (#124).
+- Rule `event-owner` (report by default): an event without a `> [!event-owner]` block at the top gets a fix that adds it under the buttons, with the inbox or wiki it is in and the status embed, so an unassigned inbox event shows its place and "Onverwerkt" as an assigned one does. New profile key `templates.event_status` sets that embed; the check, `folder-note-missing`, Move and Assign fall back to `vault-event-status.base#Wiki status` when the vault has that Base, while Quick Note, Quick Task and Add write the embed only when the key is set. Every new event gets the block; Move and Assign then point it at the new owner (#124).
 
 ### Changed
 

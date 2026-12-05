@@ -123,7 +123,7 @@ activity_contract = "provenance-v1"
 event_cssclasses = ["vault-navigation", "vault-dashboard", "vault-event", "vault-event-v1-1", "vault-event-compact"]
 note_category = "source"          # category of a new note event
 task_category = "task"            # category of a new task (a wiki template may set its own)
-# event_status = "vault-event-status.base#Wiki status"  # embed under the owner of an event
+# event_status = "vault-event-status.base#Wiki status"  # embed under the owner of an event; new captures need this key, checks and moves fall back to that view when the Base exists
 wiki_cssclasses = ["folder-note", "vault-navigation", "vault-dashboard", "vault-wiki", "vault-wiki-direct", "vault-wiki-events"]
 project_meta = ["status", "start"]  # frontmatter fields of the [!info|project-meta] bar
 # [templates.project_meta_labels]   # field → label, before the built-in labels of the locale

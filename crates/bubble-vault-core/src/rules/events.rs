@@ -19,8 +19,8 @@
 //!   unassigned event shows its place and status as an assigned one does.
 
 use super::folders::dated;
-use super::layout::{NoteKind, note_kind};
-use super::{Finding, Snapshot, finding, split};
+use super::layout::{NoteKind, back_target, note_kind};
+use super::{EntryKind, Finding, Snapshot, finding, split};
 use crate::date::Date;
 use crate::frontmatter::{self, yaml_string};
 use crate::profile::Profile;
@@ -36,7 +36,13 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         profile,
         crate::template::has_status_base(snapshot.entries.iter().map(|e| e.path.as_str())),
     );
-    let files: Vec<&str> = snapshot.entries.iter().map(|e| e.path.as_str()).collect();
+    let files: Vec<&str> = snapshot
+        .entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::File)
+        .map(|e| e.path.as_str())
+        .collect();
+    let known: std::collections::BTreeSet<&str> = files.iter().copied().collect();
     for (path, text) in &snapshot.notes {
         if note_kind(profile, path) != Some(NoteKind::Event) {
             continue;
@@ -70,7 +76,23 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             ));
         }
         if !crate::move_note::has_event_owner(text) {
-            let owner = crate::template::owner_link(profile, split(path).0, Some(&files));
+            // The nearest wiki or navigation note that exists: a package in a
+            // `sources/` folder of another package belongs to that package's
+            // owner.
+            let mut folder = split(path).0;
+            while !folder.is_empty() && {
+                let target = format!("{}.md", back_target(profile, folder));
+                !known.contains(target.as_str())
+                    || note_kind(profile, &target) == Some(NoteKind::Event)
+            } {
+                folder = split(folder).0;
+            }
+            let folder = if folder.is_empty() {
+                split(path).0
+            } else {
+                folder
+            };
+            let owner = crate::template::owner_link(profile, folder, Some(&files));
             let after = crate::move_note::set_event_owner(text, &owner, status.as_deref());
             out.extend(finding(
                 profile,
@@ -553,6 +575,73 @@ mod tests {
             owner_findings(&Profile::default(), &[(PATH, &late)]).len(),
             1
         );
+    }
+
+    #[test]
+    fn a_second_fix_adds_no_second_block() {
+        // Buttons below a section or a fence: found where they are added.
+        for top in [
+            "## Summary\n\nText.\n\n",
+            "```\ncode\n```\n\n",
+            "~~~\n## x\n~~~\n\n",
+        ] {
+            let note = BUTTONS.replace("# Call\n\n", &format!("# Call\n\n{top}"));
+            let found = owner_findings(&Profile::default(), &[(PATH, &note)]);
+            assert_eq!(found.len(), 1, "{top}");
+            let once = apply(&found[0]);
+            assert!(
+                owner_findings(&Profile::default(), &[(PATH, &once)]).is_empty(),
+                "{once}"
+            );
+        }
+    }
+
+    #[test]
+    fn folders_do_not_make_the_owner_link_long_and_nested_packages_find_their_wiki() {
+        let pkg = "dossiers/house/20261111-quote";
+        let nested = format!("{pkg}/sources/20261110-mail/20261110-mail.md");
+        let snap = Snapshot {
+            entries: [
+                ("dossiers", EntryKind::Folder),
+                ("dossiers/house", EntryKind::Folder),
+                ("dossiers/house/house.md", EntryKind::File),
+                (pkg, EntryKind::Folder),
+                (format!("{pkg}/20261111-quote.md").as_str(), EntryKind::File),
+                (format!("{pkg}/sources").as_str(), EntryKind::Folder),
+                (nested.as_str(), EntryKind::File),
+            ]
+            .iter()
+            .map(|(p, kind)| Entry {
+                path: p.to_string(),
+                kind: *kind,
+            })
+            .collect(),
+            notes: BTreeMap::from([(nested.clone(), BUTTONS.to_string())]),
+            today: Date::new(2026, 12, 2).unwrap(),
+            time: None,
+            snippets: BTreeMap::new(),
+            base: None,
+        };
+        let found: Vec<_> = check(&Profile::default(), &snap)
+            .into_iter()
+            .filter(|f| f.rule == OWNER)
+            .collect();
+        assert!(
+            apply(&found[0]).contains("> **[[house]]**\n"),
+            "{}",
+            apply(&found[0])
+        );
+    }
+
+    #[test]
+    fn crlf_notes_keep_their_line_endings() {
+        let note = BUTTONS.replace('\n', "\r\n");
+        let found = owner_findings(&Profile::default(), &[(PATH, &note)]);
+        let after = apply(&found[0]);
+        assert!(!after.replace("\r\n", "").contains('\n'), "{after:?}");
+        let moved = crate::move_note::set_event_owner(&after, "house", None);
+        assert!(!moved.replace("\r\n", "").contains('\n'), "{moved:?}");
+        assert!(moved.contains("> **[[house]]**\r\n"));
     }
 
     #[test]

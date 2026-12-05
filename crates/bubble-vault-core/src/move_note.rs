@@ -370,15 +370,18 @@ fn wiki_note(folder: &str) -> String {
 }
 
 /// The line of the `[!event-owner]` block at the top of the note (above the
-/// first section or code fence), if it has one.
+/// first section or code fence after the buttons, where the block is added),
+/// if it has one.
 fn owner_head<S: AsRef<str>>(lines: &[S]) -> Option<usize> {
-    let top = lines
+    let refs: Vec<&str> = lines.iter().map(AsRef::as_ref).collect();
+    let at = after_buttons(&refs);
+    let top = refs[at.min(refs.len())..]
         .iter()
         .position(|l| {
-            let l = l.as_ref();
-            l.starts_with("## ") || l.trim_start().starts_with("```")
+            let t = l.trim_start();
+            l.starts_with("## ") || t.starts_with("```") || t.starts_with("~~~")
         })
-        .unwrap_or(lines.len());
+        .map_or(refs.len(), |i| at + i);
     lines[..top].iter().position(|l| {
         let tag = l
             .as_ref()
@@ -404,7 +407,8 @@ pub(crate) fn set_event_owner(text: &str, link: &str, status: Option<&str>) -> S
     if let Some(head) = owner_head(&lines) {
         // A link in the header line itself would stay stale.
         if lines[head].contains("[[") {
-            lines[head] = OWNER_HEAD.to_string();
+            let cr = if lines[head].ends_with('\r') { "\r" } else { "" };
+            lines[head] = format!("{OWNER_HEAD}{cr}");
         }
         let mut end = head + 1;
         while end < lines.len() && lines[end].starts_with('>') {
@@ -415,8 +419,14 @@ pub(crate) fn set_event_owner(text: &str, link: &str, status: Option<&str>) -> S
             l.contains("[[") && !l.starts_with("![[")
         });
         match line {
-            Some(i) => lines[i] = owner,
-            None => lines.insert(head + 1, owner),
+            Some(i) => {
+                let cr = if lines[i].ends_with('\r') { "\r" } else { "" };
+                lines[i] = format!("{owner}{cr}");
+            }
+            None => {
+                let cr = if lines[head].ends_with('\r') { "\r" } else { "" };
+                lines.insert(head + 1, format!("{owner}{cr}"));
+            }
         }
         return lines.join("\n");
     }
@@ -432,6 +442,12 @@ pub(crate) fn set_event_owner(text: &str, link: &str, status: Option<&str>) -> S
     }
     if lines.get(at).is_some_and(|l| !l.trim().is_empty()) {
         block.push(String::new());
+    }
+    // Keep the note's line endings.
+    if text.contains("\r\n") {
+        for line in &mut block {
+            line.push('\r');
+        }
     }
     lines.splice(at..at, block);
     lines.join("\n")
