@@ -11,8 +11,7 @@ use crate::event::is_package_note;
 use crate::frontmatter::{self, yaml_string};
 use crate::links::{LinkIndex, link_to, plan_link_updates, rewrite_links, stem};
 use crate::profile::{Locale, NameCase, Profile};
-use crate::rules::folders::dated;
-use crate::rules::layout::{NoteKind, after_buttons, fixed_shortcuts, note_kind};
+use crate::rules::layout::{NoteKind, after_buttons, fixed_shortcuts, in_event_package, note_kind};
 use crate::rules::{Entry, EntryKind, Snapshot, is_skipped};
 use crate::slug::slugify;
 use crate::task::is_task;
@@ -340,7 +339,7 @@ pub fn owner_wiki(profile: &Profile, path: &str) -> bool {
     let folder = path.rsplit_once('/').map_or("", |(d, _)| d);
     note_kind(profile, path) == Some(NoteKind::Wiki)
         && (within(folder, &f.dossiers) || within(folder, &f.contacts))
-        && !folder.split('/').any(|part| dated(part).is_some())
+        && !in_event_package(path)
 }
 
 /// The wiki folder that owns `note` now, if any (an inbox event has none).
