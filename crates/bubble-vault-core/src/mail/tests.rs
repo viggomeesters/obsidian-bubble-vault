@@ -260,6 +260,7 @@ fn snap(paths: &[&str], notes: &[(&str, &str)]) -> Snapshot {
         time: None,
         snippets: Default::default(),
         bases: Default::default(),
+        peers: Default::default(),
     }
 }
 

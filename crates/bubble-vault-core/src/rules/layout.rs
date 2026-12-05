@@ -831,6 +831,7 @@ mod tests {
             time: None,
             snippets: Default::default(),
             bases: Default::default(),
+            peers: Default::default(),
             base: base.map(str::to_string),
         }
     }

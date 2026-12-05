@@ -19,7 +19,7 @@ import { minimalEdit, stamp } from "./diff.ts";
 import { safeSnippetName, writableHidden } from "./paths.ts";
 import { isSubmitKey } from "./keys.ts";
 import { RULES } from "./settings.ts";
-import { type GroupBy, groupFindings, isFolderNote, shortFolder, splitPath } from "./state.ts";
+import { type GroupBy, groupFindings, isFolderNote, PeerCache, shortFolder, splitPath } from "./state.ts";
 import { log, logError } from "./log.ts";
 
 export const CHECKER_VIEW = "bubble-vault-checker";
@@ -64,11 +64,15 @@ function scopeLabel(scope: Scope): string {
 	}
 }
 
+/** Reduced wiki texts for `peers`, across checks. */
+const peerCache = new PeerCache((text) => core.peerText(text));
+
 /**
- * The vault tree plus the text of the notes in scope, every folder note
- * (the wikis that rules compare a wiki with, see `isFolderNote`), the
- * `.base` files next to a wiki in scope, and the `reference` files (the reference wikis'
- * notes and Bases, see `referenceFiles`). Findings stay filtered by scope.
+ * The vault tree plus the text of the notes in scope, the `.base` files
+ * next to a wiki in scope, and the `reference` files (the reference wikis'
+ * notes and Bases, see `referenceFiles`). When a note or folder scope holds
+ * a wiki, the other wikis go along as `peers`, reduced (see `isFolderNote`,
+ * `PeerCache`). Findings stay filtered by scope.
  */
 async function snapshot(
 	app: App,
@@ -78,35 +82,50 @@ async function snapshot(
 	const entries: Snapshot["entries"] = [];
 	const notes: Record<string, string> = {};
 	const baseFiles: TFile[] = [];
+	const wikis: TFile[] = [];
 	const wanted = new Set(reference);
+	let scopeHasWiki = false;
 	for (const item of app.vault.getAllLoadedFiles()) {
 		if (item instanceof TFolder) {
 			if (!item.isRoot()) entries.push({ path: item.path, kind: "folder" });
 		} else if (item instanceof TFile) {
 			entries.push({ path: item.path, kind: "file" });
-			if (
-				item.extension === "md" &&
-				(inScope(item.path, scope) || wanted.has(item.path) || isFolderNote(item.path))
-			) {
-				notes[item.path] = await app.vault.cachedRead(item);
+			if (item.extension === "md") {
+				const wiki = isFolderNote(item.path);
+				const mine = inScope(item.path, scope);
+				if (mine || wanted.has(item.path)) {
+					notes[item.path] = await app.vault.cachedRead(item);
+				}
+				if (wiki && mine) scopeHasWiki = true;
+				if (wiki && !mine) wikis.push(item);
 			} else if (item.extension === "base") {
 				baseFiles.push(item);
 			}
 		}
 	}
+	let peers: Record<string, string> | undefined;
+	if (scope.kind !== "vault" && scopeHasWiki) {
+		peers = {};
+		for (const file of wikis) {
+			if (file.path in notes) continue;
+			peers[file.path] = await peerCache.get(file.path, file.stat.mtime, () =>
+				app.vault.cachedRead(file),
+			);
+		}
+		peerCache.keep(new Set(wikis.map((f) => f.path)));
+	}
 	const bases: Record<string, string> = {};
 	for (const file of baseFiles) {
 		const folder = file.parent?.path ?? "";
 		const name = folder.slice(folder.lastIndexOf("/") + 1);
-		const wiki = `${folder}/${name}.md`;
-		if (wanted.has(file.path) || (folder !== "/" && wiki in notes && inScope(wiki, scope))) {
+		if (wanted.has(file.path) || (folder !== "/" && `${folder}/${name}.md` in notes)) {
 			bases[file.path] = await app.vault.cachedRead(file);
 		}
 	}
 	const base = vaultBase(app);
 	const now = stamp(new Date());
 	const snippets = await enabledSnippets(app);
-	return { entries, notes, today: now.slice(0, 10), now, base, snippets, bases };
+	return { entries, notes, today: now.slice(0, 10), now, base, snippets, bases, peers };
 }
 
 /** The reference wikis' notes and Bases of the profile; none when it does not load. */

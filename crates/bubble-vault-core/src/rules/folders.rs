@@ -472,6 +472,7 @@ mod tests {
             time: None,
             snippets: BTreeMap::new(),
             bases: Default::default(),
+            peers: Default::default(),
             base: None,
         }
     }

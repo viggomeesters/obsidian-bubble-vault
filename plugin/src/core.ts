@@ -93,6 +93,8 @@ export interface Snapshot {
   snippets?: Record<string, string>;
   /** `.base` files next to the wikis in scope and of the reference wikis, by vault path. */
   bases?: Record<string, string>;
+  /** Wikis outside `notes`, reduced by `peerText`, for a note or folder check. */
+  peers?: Record<string, string>;
 }
 
 /** Who owns an event, and where it can go. */
@@ -117,6 +119,10 @@ export interface ProfileSettings {
 export const core = {
   check(toml: string, snapshot: Snapshot): Finding[] {
     return JSON.parse(init().check(toml, JSON.stringify(snapshot))) as Finding[];
+  },
+  /** A wiki reduced to its `category` and project-meta bars, for `Snapshot.peers`. */
+  peerText(text: string): string {
+    return init().peerText(text);
   },
   /** The kind of a folder note, or null for other notes. */
   noteKind(toml: string, path: string): NoteKind | null {

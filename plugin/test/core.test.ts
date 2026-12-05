@@ -319,35 +319,44 @@ test("image embeds make one bubble", () => {
   assert.equal(out.match(/· Add Bubble/g)?.length, 1);
 });
 
-test("a check on one wiki finds the same project bars as on the vault", () => {
+test("a check on one wiki with reduced peers finds the same as on the vault", () => {
   const profile =
     'locale = "nl"\n[templates]\nproject_meta = ["project-month", "program"]\n[templates.project_meta_labels]\nproject-month = "Startmaand"\nprogram = "Programma"\n';
+  const app = "dossiers/app/app.md";
   const notes: Record<string, string> = {
-    "dossiers/app/app.md":
-      "---\ntype: project\nproject-month: 2026-10\nprogram: Communications\n---\n# App\n> [!info|project-meta] Startmaand\n> oktober 2026\n",
-    // The other wiki's bars leave `program` out of the house design.
+    [app]:
+      "---\ntype: project\nproject-month: 2026-10\nprogram: Communications\n---\n# App\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n\n> [!info|project-meta] Startmaand\n> oktober 2026\n",
+    // The other wiki's bars leave `program` out of the house design; its
+    // broken link and missing blocks must not leak into the note's check.
     "dossiers/web/web.md":
-      "---\ntype: project\nproject-month: 2026-09\n---\n# Web\n> [!info|project-meta] Startmaand\n> september 2026\n",
+      "---\ntype: project\nproject-month: 2026-09\n---\n# Web\n[[gone]]\n> [!info|project-meta] Startmaand\n> september 2026\n\n## Body\nlong text\n",
     "dossiers/web/20261201-x/20261201-x.md": "# X\n",
+    "dossiers/dossiers.md": "# Dossiers\n",
   };
-  const run = (picked: Record<string, string>) =>
+  const run = (picked: Record<string, string>, peers?: Record<string, string>) =>
     (JSON.parse(wasm.check(profile, JSON.stringify({
       entries: Object.keys(notes).map((path) => ({ path, kind: "file" })),
       notes: picked,
       today: "2026-12-02",
-    }))) as { rule: string; path: string; message: string }[])
-      .filter((f) => f.path === "dossiers/app/app.md")
-      .map((f) => `${f.rule} ${f.message}`)
-      .sort();
-  const vault = run(notes);
-  // The note scope as `snapshot` reads it: the note plus every folder note.
-  const scoped = Object.fromEntries(
-    Object.entries(notes).filter(([p]) => p === "dossiers/app/app.md" || isFolderNote(p)),
+      peers,
+    }))) as { id: string; path: string; message: string }[]);
+  const mine = (found: { id: string; path: string; message: string }[]) =>
+    found.filter((f) => f.path === app).map((f) => `${f.id} ${f.message}`).sort();
+  const vault = mine(run(notes));
+  const peers = Object.fromEntries(
+    Object.entries(notes)
+      .filter(([p]) => p !== app && isFolderNote(p))
+      .map(([p, t]) => [p, wasm.peerText(t)]),
   );
-  assert.equal(Object.keys(scoped).length, 2);
-  assert.deepEqual(run(scoped), vault);
+  assert.deepEqual(Object.keys(peers).sort(), ["dossiers/dossiers.md", "dossiers/web/web.md"]);
+  assert.equal(
+    peers["dossiers/web/web.md"],
+    "> [!info|project-meta] Startmaand\n> september 2026\n",
+  );
+  const scoped = run({ [app]: notes[app] }, peers);
+  assert.deepEqual(mine(scoped), vault);
+  assert.ok(scoped.every((f) => f.path === app || !f.path.startsWith("dossiers/web")));
   assert.ok(!vault.some((f) => f.startsWith("wiki-project-meta-missing")), vault.join("\n"));
-  // The note alone would see no peers and report `program`.
-  const alone = run({ "dossiers/app/app.md": notes["dossiers/app/app.md"] });
-  assert.ok(alone.some((f) => f.startsWith("wiki-project-meta-missing")), alone.join("\n"));
+  // The note alone sees no peers and reports `program`.
+  assert.ok(mine(run({ [app]: notes[app] })).some((f) => f.startsWith("wiki-project-meta-missing")));
 });

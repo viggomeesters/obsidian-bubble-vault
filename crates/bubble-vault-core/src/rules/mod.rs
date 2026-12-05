@@ -51,6 +51,12 @@ pub struct Snapshot {
     /// wikis to check and those of the reference wikis (`bases_from`).
     /// Bases left out are not checked; a rule never guesses their views.
     pub bases: BTreeMap<String, String>,
+    /// Other wikis, outside `notes`, as [`wikis::peer_text`] reduces them
+    /// (`category` and project-meta bars). Only the rules that compare a
+    /// wiki with the other wikis read them; nothing is reported on them and
+    /// a note in `notes` wins. A caller checking one note fills it so those
+    /// rules find the same as on the whole vault.
+    pub peers: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,6 +207,7 @@ pub(crate) fn findings_for(
         base: base.map(String::from),
         snippets: BTreeMap::new(),
         bases: Default::default(),
+        peers: Default::default(),
     };
     check_all(profile, &snapshot)
         .into_iter()

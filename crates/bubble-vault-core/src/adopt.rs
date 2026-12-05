@@ -303,6 +303,7 @@ mod tests {
             time: None,
             snippets: Default::default(),
             bases: Default::default(),
+            peers: Default::default(),
         }
     }
 

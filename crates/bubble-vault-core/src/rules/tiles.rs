@@ -296,6 +296,7 @@ mod tests {
             base: None,
             snippets: [(SNIPPET.to_string(), css.to_string())].into(),
             bases: Default::default(),
+            peers: Default::default(),
         }
     }
 

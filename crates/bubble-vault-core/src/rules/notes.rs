@@ -538,6 +538,7 @@ mod tests {
             base: None,
             snippets: Default::default(),
             bases: Default::default(),
+            peers: Default::default(),
         }
     }
 

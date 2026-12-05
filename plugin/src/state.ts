@@ -157,3 +157,34 @@ function code(text: string): string {
 	const ticks = text.includes("`") ? "``" : "`";
 	return `${ticks}${ticks === "``" ? ` ${text} ` : text}${ticks}`;
 }
+
+/**
+ * Reduced peer texts by path, kept while a file's mtime stays the same, so
+ * repeated side-panel renders read and reduce each wiki once.
+ */
+export class PeerCache {
+	private readonly entries = new Map<string, { mtime: number; text: string }>();
+	private readonly reduce: (text: string) => string;
+
+	constructor(reduce: (text: string) => string) {
+		this.reduce = reduce;
+	}
+
+	/** The reduced text of `path`; `read` runs only when the mtime changed. */
+	async get(path: string, mtime: number, read: () => Promise<string>): Promise<string> {
+		const hit = this.entries.get(path);
+		if (hit && hit.mtime === mtime) return hit.text;
+		const text = this.reduce(await read());
+		this.entries.set(path, { mtime, text });
+		return text;
+	}
+
+	/** Forget paths that are no longer wikis in the vault. */
+	keep(paths: Set<string>): void {
+		for (const path of this.entries.keys()) if (!paths.has(path)) this.entries.delete(path);
+	}
+
+	get size(): number {
+		return this.entries.size;
+	}
+}

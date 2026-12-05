@@ -110,6 +110,7 @@ pub fn snapshot_with(
             .and_then(|p| p.to_str().map(str::to_string)),
         snippets: snippets(vault),
         bases,
+        peers: Default::default(),
     })
 }
 

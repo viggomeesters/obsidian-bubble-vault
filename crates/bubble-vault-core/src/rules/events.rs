@@ -301,6 +301,7 @@ mod tests {
             time: None,
             snippets: BTreeMap::new(),
             bases: Default::default(),
+            peers: Default::default(),
             base: None,
         };
         // The owner block has its own tests.
@@ -388,6 +389,7 @@ mod tests {
             time: None,
             snippets: BTreeMap::new(),
             bases: Default::default(),
+            peers: Default::default(),
             base: None,
         };
         let fixed = |category: &str| {
@@ -582,6 +584,7 @@ mod tests {
             time: None,
             snippets: BTreeMap::new(),
             bases: Default::default(),
+            peers: Default::default(),
             base: None,
         };
         check(profile, &snap)
@@ -684,6 +687,7 @@ mod tests {
             time: None,
             snippets: BTreeMap::new(),
             bases: Default::default(),
+            peers: Default::default(),
             base: None,
         };
         let found: Vec<_> = check(&Profile::default(), &snap)

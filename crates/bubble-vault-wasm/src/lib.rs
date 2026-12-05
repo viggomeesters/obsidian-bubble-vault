@@ -715,6 +715,7 @@ fn parse_snapshot(snapshot_json: &str) -> Result<bubble_vault_core::rules::Snaps
         base: input["base"].as_str().map(str::to_string),
         snippets: texts(&input["snippets"]),
         bases: texts(&input["bases"]),
+        peers: texts(&input["peers"]),
     })
 }
 
@@ -745,11 +746,19 @@ pub fn prompt(toml: &str, snapshot_json: &str, path: &str) -> Result<String, JsE
     )
 }
 
+/// A wiki reduced to what the rules comparing wikis read (`category` and
+/// project-meta bars), for the snapshot's `peers`.
+#[wasm_bindgen(js_name = peerText)]
+pub fn peer_text(text: &str) -> String {
+    bubble_vault_core::rules::wikis::peer_text(text)
+}
+
 /// Run every rule over a snapshot and return the findings as JSON.
 ///
 /// The snapshot is `{ "entries": [{ "path", "kind": "file" | "folder" }],
 /// "notes": { path: text }, "today": "YYYY-MM-DD", "base"?: "/vault/dir",
-/// "snippets"?: { path: css }, "bases"?: { path: text } }`. Each finding is
+/// "snippets"?: { path: css }, "bases"?: { path: text }, "peers"?: { path:
+/// peerText(text) } }`. Each finding is
 /// `{ id, rule, path, line, message, auto, fix }`, where `fix` is null or a
 /// list of `{ op: "create" | "replace" | "rename" | "delete-empty-folder", … }`.
 #[wasm_bindgen]

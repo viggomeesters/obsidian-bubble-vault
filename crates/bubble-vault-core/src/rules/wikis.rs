@@ -53,12 +53,7 @@ pub const PROJECT_META: &str = "wiki-project-meta-missing";
 
 pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     let mut out = Vec::new();
-    let wikis = || {
-        snapshot
-            .notes
-            .iter()
-            .filter(|(p, _)| note_kind(profile, p) == Some(NoteKind::Wiki) && !in_event_package(p))
-    };
+    let wikis = || wiki_texts(profile, snapshot);
     // The project-meta fields each wiki with a bar shows: the house design.
     // Per field the number of wikis showing it, and the number of wikis
     // with a bar, so each wiki can leave out its own share.
@@ -112,6 +107,47 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out
 }
 
+/// Every wiki the snapshot knows: those in `notes`, and the reduced
+/// `peers` that `notes` does not hold.
+fn wiki_texts<'s>(
+    profile: &'s Profile,
+    snapshot: &'s Snapshot,
+) -> impl Iterator<Item = (&'s String, &'s String)> {
+    snapshot
+        .notes
+        .iter()
+        .chain(
+            snapshot
+                .peers
+                .iter()
+                .filter(|(p, _)| !snapshot.notes.contains_key(*p)),
+        )
+        .filter(|(p, _)| note_kind(profile, p) == Some(NoteKind::Wiki) && !in_event_package(p))
+}
+
+/// A wiki reduced to what the rules comparing wikis read: its `category`
+/// (the category of a template folder) and its project-meta callouts, head
+/// and body lines (the house design). The rest is left out, so a check on
+/// one note can carry every other wiki cheaply.
+pub fn peer_text(text: &str) -> String {
+    let mut out = frontmatter::get(text, "category").map_or_else(String::new, |c| {
+        format!("---\ncategory: {}\n---\n", frontmatter::yaml_string(&c))
+    });
+    let mut inside = false;
+    for line in frontmatter::body(text).unwrap_or(text).split('\n') {
+        if let Some((_, meta)) = callout_head(line) {
+            inside = meta == "project-meta";
+        } else if !line.starts_with('>') {
+            inside = false;
+        }
+        if inside {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 /// The template whose (non-empty) folder lies closest around `folder`,
 /// that folder itself excluded (its folder note indexes the wikis).
 fn folder_template<'a>(profile: &'a Profile, folder: &str) -> Option<&'a WikiTemplate> {
@@ -129,10 +165,7 @@ type Peers<'a> = BTreeMap<&'a str, (usize, usize)>;
 
 fn peers<'a>(profile: &'a Profile, snapshot: &Snapshot) -> Peers<'a> {
     let mut out = Peers::new();
-    for (path, text) in &snapshot.notes {
-        if note_kind(profile, path) != Some(NoteKind::Wiki) || in_event_package(path) {
-            continue;
-        }
+    for (path, text) in wiki_texts(profile, snapshot) {
         if let Some(t) = folder_template(profile, split(path).0) {
             let entry = out.entry(t.folder.as_str()).or_default();
             entry.0 += 1;
@@ -728,6 +761,7 @@ mod tests {
             time: None,
             snippets: BTreeMap::new(),
             bases: Default::default(),
+            peers: Default::default(),
             base: None,
         };
         check(&Profile::default(), &snap)
@@ -751,6 +785,7 @@ mod tests {
             time: None,
             snippets: BTreeMap::new(),
             bases: Default::default(),
+            peers: Default::default(),
             base: None,
         };
         check(&Profile::default(), &snap)
@@ -917,6 +952,7 @@ mod tests {
                 .map(|(p, t)| (p.to_string(), t.to_string()))
                 .collect(),
             base: None,
+            peers: BTreeMap::new(),
         };
         check(profile, &snap)
             .into_iter()
@@ -1203,6 +1239,86 @@ mod tests {
     }
 
     const META_PROFILE: &str = "locale = \"nl\"\n[templates]\nproject_meta = [\"project-month\", \"program\"]\n[templates.project_meta_labels]\nproject-month = \"Startmaand\"\nprogram = \"Programma\"\n";
+
+    #[test]
+    fn peers_are_reduced_and_give_the_vault_result_for_one_note() {
+        let web = "---\ntype: project\nproject-month: 2026-09\ncategory: dossier\n---\n# Web\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n> - [[missing-note]]\n\n> [!info|project-meta] Startmaand\n> september 2026\n> [!info|other] Other\n> no\n\n## Body\n[[gone]] text\n";
+        assert_eq!(
+            peer_text(web),
+            "---\ncategory: \"dossier\"\n---\n> [!info|project-meta] Startmaand\n> september 2026\n"
+        );
+        assert_eq!(
+            peer_text("---\ncategory: \"a: b\"\n---\n"),
+            "---\ncategory: \"a: b\"\n---\n"
+        );
+        assert_eq!(peer_text("# No frontmatter\n"), "");
+        let profile = Profile::from_toml(META_PROFILE).unwrap();
+        const P: &str = "dossiers/app/app.md";
+        let app = "---\ntype: project\nproject-month: 2026-10\nprogram: Communications\n---\n# App\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n> - [[dossiers/web/web|Web]]\n\n> [!info|project-meta] Startmaand\n> oktober 2026\n";
+        let notes = [
+            (P, app),
+            ("dossiers/web/web.md", web),
+            ("dossiers/dossiers.md", "# Dossiers\n"),
+        ];
+        let snap = |notes: &[(&str, &str)], peers: &[(&str, String)]| Snapshot {
+            entries: ["dossiers", "dossiers/app", "dossiers/web"]
+                .iter()
+                .map(|p| Entry {
+                    path: p.to_string(),
+                    kind: EntryKind::Folder,
+                })
+                .chain(
+                    ["dossiers/dossiers.md", P, "dossiers/web/web.md"]
+                        .iter()
+                        .map(|p| Entry {
+                            path: p.to_string(),
+                            kind: EntryKind::File,
+                        }),
+                )
+                .collect(),
+            notes: notes
+                .iter()
+                .map(|(p, t)| (p.to_string(), t.to_string()))
+                .collect(),
+            today: Date::new(2026, 12, 2).unwrap(),
+            time: None,
+            snippets: BTreeMap::new(),
+            bases: BTreeMap::new(),
+            base: None,
+            peers: peers
+                .iter()
+                .map(|(p, t)| (p.to_string(), t.clone()))
+                .collect(),
+        };
+        let mine = |s: &Snapshot| -> Vec<(String, String)> {
+            crate::rules::check_all(&profile, s)
+                .into_iter()
+                .filter(|f| f.path == P)
+                .map(|f| (f.id(), f.message))
+                .collect()
+        };
+        let vault = mine(&snap(&notes, &[]));
+        let peers: Vec<(&str, String)> =
+            notes[1..].iter().map(|(p, t)| (*p, peer_text(t))).collect();
+        let scoped = snap(&notes[..1], &peers);
+        assert_eq!(mine(&scoped), vault);
+        // The house design leaves `program` out; alone the note would get it.
+        assert!(!vault.iter().any(|(id, _)| id.starts_with(PROJECT_META)));
+        assert!(
+            mine(&snap(&notes[..1], &[]))
+                .iter()
+                .any(|(id, _)| id.starts_with(PROJECT_META))
+        );
+        // Nothing is reported on a peer, also not its broken links.
+        assert!(
+            crate::rules::check_all(&profile, &scoped)
+                .iter()
+                .all(|f| f.path == P || !f.path.starts_with("dossiers/web")),
+        );
+        // A note in `notes` wins over its peer text.
+        let both = snap(&notes, &peers);
+        assert_eq!(mine(&both), vault);
+    }
 
     #[test]
     fn titled_project_bars_get_a_callout_per_missing_field() {
