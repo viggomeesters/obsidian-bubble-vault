@@ -256,6 +256,7 @@ With `--json` these print one object as well:
 | `find <question>` | `bubble-vault.find.v1` | `query`, `scope` (`null` = whole vault), `status` (`found` or `no_evidence`), `hits` (`path`, `title`, `heading`, `line`, `quote`, `matched` (the question stems found), `score`), `note` (only with `no_evidence`) |
 | `task list` | `bubble-vault.tasks.v1` | `today`, `scope` (`null` = whole vault), `tasks` (`path`, `title`, `state` (the profile state id, `null` when the status matches none), `status` (the raw value), `plan`, `deadline`, `closed`, `bucket`) |
 | `inbox list` | `bubble-vault.inbox.v1` | `today`, `inbox` (the folder), `items` (`path`, `package`, `title`, `type`, `date`, `age`, `files`) |
+| `log` | `bubble-vault.log.v1` | `total` (entries after `--action`), `unreadable` (lines that are not JSON objects), `entries` (the last `--lines`, oldest first: `at`, `action`, and when set `path`, `result`, `messages`, `error`, `stack`) |
 | `prompt <note>` | `bubble-vault.prompt.v1` | `note`, `wiki`, `events` (the unprocessed events it covers), `prompt` (the text) |
 | `profile check` | `bubble-vault.profile.v1` | `ok`, `source`, `version`, `locale`, `templates` (`""` = none), `layers` (`raw`, `wiki`; `""` = off) |
 | `version` | `bubble-vault.version.v1` | `version`, `commit`, `profile_version`, `schemas` |

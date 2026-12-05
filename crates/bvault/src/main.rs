@@ -25,6 +25,7 @@ mod find;
 mod identity;
 mod inbox;
 mod journal;
+mod log;
 mod mail;
 mod processed;
 mod raw;
@@ -70,6 +71,7 @@ USAGE:
   bvault task convert task|note --vault <dir> --note <path> [--at <YYYY-MM-DDTHH:MM>] [--dry-run]
   bvault task list --vault <dir> [--scope <folder>] [--all] [--today <YYYY-MM-DD>] [--json]
   bvault inbox list --vault <dir> [--today <YYYY-MM-DD>] [--json]
+  bvault log --vault <dir> [--lines <n>] [--action <name>] [--json]
   bvault move --vault <dir> --to <folder> [--note <path>] [--plain] [--at <YYYY-MM-DDTHH:MM>]
                 [--include-ignored] [--dry-run] [--allow-findings] [--json]
   bvault move <folder> <target> --vault <dir> [--include-ignored] [--dry-run] [--allow-findings] [--json]
@@ -186,6 +188,9 @@ inbox list prints what still waits in the inbox folder: each package (by its
 main note) or loose note, with its date (created, else the YYYYMMDD prefix),
 age in days, title, type and the other files in the package, oldest first.
 It reads only; file an item away with assign or move.
+log prints the latest entries of the action log the plugin writes to
+.bubble-vault/log.jsonl (actions, Fix results and errors with their stack),
+oldest first; --lines sets how many (default 20), --action keeps one action.
 find lists the notes whose words match the question, best first, each with
 its path, line, heading and a quote as source. It searches words locally
 (common words of the profile's locale dropped, simple word forms and
@@ -385,6 +390,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["task", "convert", to @ ("task" | "note")] => tasks::convert(&flags, to),
         ["task", "list"] => tasks::list(&flags),
         ["inbox", "list"] => inbox::list(&flags),
+        ["log"] => log::show(&flags),
         ["resolve", _] if flags.has("key") => {
             Err("resolve takes an id or --key key=value, not both".into())
         }

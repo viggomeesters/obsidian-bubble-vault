@@ -223,6 +223,8 @@ To bring an existing vault in line with the profile, `bvault adopt plan --vault 
 
 Tools that write notes themselves can let `bvault` check and apply their changes: `bvault write-check` lists the findings a write set would add, and `bvault apply` writes it as one transaction that is undone completely when a step fails. `bvault fix --stdin --path <note>` cleans a note's text before it is saved. The JSON formats are in [`docs/cli-json.md`](docs/cli-json.md).
 
+The plugin keeps an action log in `.bubble-vault/log.jsonl`: one JSON line per applied change set, Fix result (what was done, skipped and left to fix by hand) and error with its stack, moved to `log.1.jsonl` past about 1 MB. It holds paths and messages, never note text. `bvault log --vault <dir> [--lines <n>] [--action <name>] [--json]` prints the latest entries, so you (or an agent) can read what went wrong without the developer console.
+
 Both write atomically and never outside the vault, also not through a symbolic link. `bubble` also refuses when the note changed while it was planning. Add `--dry-run` to print the result instead. Without `--at` they read the local clock on macOS and Linux; on Windows, pass `--at` for now.
 
 ## Install

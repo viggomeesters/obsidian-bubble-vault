@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Action log: the plugin appends applied change sets, Fix results and errors (with stack) to `.bubble-vault/log.jsonl`, rotated to `log.1.jsonl` at about 1 MB; `bvault log [--lines] [--action] [--json]` prints the latest entries (schema `bubble-vault.log.v1`) (#160).
 - Convert (commands `task.convert-to-task`, `task.convert-to-note`, sidebar row in This note on an event): an event becomes a task with the task category of its owner and the capture status, a task becomes a note again without status, plan and deadline; both log a bubble with the old values. CLI: `bvault task convert task|note --note <path> [--at] [--dry-run] [--expect-sha256]`. Core: `task::to_task`, `task::to_note` (#156).
 - Fix repairs `bubble-malformed` when a line in a bubble lost its `> ` and the footer follows without a blank line, and `event-source` on an event with bubbles, from the source in the first bubble footer (#154).
 - Move journal: `move`, `package` and `assign` keep their plan in `.bubble-vault/move-recovery.json` while they write and remove it when the transaction ends. A run that stopped halfway (a crash or a killed process) leaves it behind; the next move then refuses, and `bvault move recover [--dry-run] [--json]` undoes the part that was applied in one transaction. New files go aside to `.bubble-vault/move-recovered-<n>/`, nothing is deleted, deleted empty folders come back, and the journal is kept as `move-recovered-<n>.json` (#134).
