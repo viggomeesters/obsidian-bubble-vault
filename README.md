@@ -170,6 +170,7 @@ The settings tab writes into the same file and keeps your comments and other key
 | `wiki-blocks` | a wiki without the blocks in `layout.wiki_blocks` | insert them after the buttons |
 | `event-frontmatter` | an event without `type`, `category`, `created`, `event_date`, `activity_contract` or the event classes in `cssclasses` (`[templates]`), or with a wiki class such as `folder-note` | add what is missing and drop the wiki classes; other fields stay |
 | `event-source` | an event without `source` | empty event: its package folder; otherwise report only |
+| `event-owner` | an event without an `[!event-owner]` block at the top | add the block under the buttons: the wiki or inbox the event is in and the status embed (`templates.event_status`, else `vault-event-status.base#Wiki status` when the vault has that Base) |
 | `wiki-frontmatter` | a wiki without `type` or the wiki classes in `cssclasses`, or with a `type` other than its category's template (`[[templates.wiki]]`) | add what is missing from the template; a wrong type is reported only |
 | `wiki-bases-missing` | a wiki without its own `<slug>-events.base` or `<slug>-taken.base`, their embeds or their buttons (template `blocks`) | create the Bases and add the embeds and buttons; an existing Base stays |
 | `wiki-locations-missing` | a wiki whose template has `locations` but no `[!navigation\|locations]` block | add the block |

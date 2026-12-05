@@ -333,7 +333,7 @@ mod tests {
         );
         assert_eq!(
             content,
-            "---\ntype: note\ncategory: \"source\"\ncreated: 2026-12-02\nevent_date: 2026-12-02\ncaptured: \"2026-12-02T14:05\"\nsource: \"Quick Note\"\ncssclasses: [vault-navigation, vault-dashboard, vault-event, vault-event-v1-1, vault-event-compact]\nactivity_contract: \"provenance-v1\"\n---\n\n# Call supplier\n\n> [!navigation|shortcuts]\n> - [[inbox/inbox|Back]]\n> - [Finder](file:///vault/inbox/20261202-call-supplier)\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> Call supplier\n> Delivery moves to Friday.\n>\n> *14:05 · Alex · Quick Note*\n"
+            "---\ntype: note\ncategory: \"source\"\ncreated: 2026-12-02\nevent_date: 2026-12-02\ncaptured: \"2026-12-02T14:05\"\nsource: \"Quick Note\"\ncssclasses: [vault-navigation, vault-dashboard, vault-event, vault-event-v1-1, vault-event-compact]\nactivity_contract: \"provenance-v1\"\n---\n\n# Call supplier\n\n> [!navigation|shortcuts]\n> - [[inbox/inbox|Back]]\n> - [Finder](file:///vault/inbox/20261202-call-supplier)\n\n> [!event-owner]\n> **[[inbox]]**\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> Call supplier\n> Delivery moves to Friday.\n>\n> *14:05 · Alex · Quick Note*\n"
         );
     }
 

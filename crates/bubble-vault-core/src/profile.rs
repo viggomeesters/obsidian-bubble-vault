@@ -409,6 +409,10 @@ pub struct Templates {
     pub note_category: String,
     /// `category` of a new task.
     pub task_category: String,
+    /// The embed under the owner in an event's `[!event-owner]` block, such
+    /// as `vault-event-status.base#Wiki status`. Empty: the status view of
+    /// `vault-event-status.base` when the vault has that Base, else none.
+    pub event_status: String,
     /// The classes every wiki has in `cssclasses`.
     pub wiki_cssclasses: Vec<String>,
     /// The wiki templates, one per `category`. The first is the fallback.
@@ -504,6 +508,7 @@ impl Default for Templates {
             .to_vec(),
             note_category: "source".into(),
             task_category: "task".into(),
+            event_status: String::new(),
             wiki_cssclasses: [
                 "folder-note",
                 "vault-navigation",

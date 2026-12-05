@@ -55,6 +55,7 @@ export const RULES: Record<string, [string, string]> = {
 	"wiki-blocks": ["Wiki blocks", "Blocks from layout.wiki_blocks in every wiki."],
 	"event-frontmatter": ["Event frontmatter", "Events have type, category, dates, activity_contract and the event classes, and no wiki classes."],
 	"event-source": ["Event source", "Events say where they came from in source."],
+	"event-owner": ["Event owner", "Events show their wiki or inbox and status under the buttons."],
 	"wiki-frontmatter": ["Wiki frontmatter", "Wikis have the type and classes of their wiki template."],
 	"wiki-bases-missing": ["Wiki Bases", "Wikis have their own events and tasks Base, embedded and linked."],
 	"wiki-locations-missing": ["Wiki locations", "Wikis whose template has locations show a locations block."],
