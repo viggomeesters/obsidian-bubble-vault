@@ -194,14 +194,13 @@ fn activity(
     // Problems per line, so each line gets one finding (and one id).
     let mut problems: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     let mut last_day: Option<Date> = None;
+    let raw: Vec<&str> = text.lines().collect();
     for (i, (number, line)) in section.iter().enumerate() {
         if !line.starts_with("> [!") {
             continue;
         }
-        let quote_above = i > 0 && {
-            let (above, text) = section[i - 1];
-            above + 1 == *number && text.starts_with('>')
-        };
+        // The raw line above: a code line between two callouts glues them too.
+        let quote_above = i > 0 && *number >= 2 && raw[number - 2].starts_with('>');
         if quote_above {
             glued.push(*number);
         }
@@ -226,15 +225,18 @@ fn activity(
                     .push("Bubble comes before the first day header.".into());
             }
             // The bubble's last line: the end of the run of quote lines,
-            // stopping at the next callout.
+            // stopping at the next callout. Walk the raw lines: code lines
+            // inside a quoted fence are not in `section` but still belong
+            // to the bubble, and a callout-looking code line starts nothing.
             let mut last = *line;
-            let mut expect = number + 1;
-            for (n, l) in &section[i + 1..] {
-                if *n != expect || !l.starts_with('>') || l.starts_with("> [!") {
+            let mut prose = section[i + 1..].iter().peekable();
+            for (index, l) in raw.iter().enumerate().skip(*number) {
+                let is_prose = prose.next_if(|(n, _)| *n == index + 1).is_some();
+                if !l.starts_with('>') || (is_prose && l.starts_with("> [!")) {
                     break;
                 }
-                last = l;
-                expect += 1;
+                // A footer-looking line inside code is no footer.
+                last = if is_prose { l } else { "" };
             }
             if !is_footer(last) {
                 problems
@@ -528,6 +530,44 @@ mod tests {
         assert!(found[1].message.contains("footer"));
         assert_eq!(found[2].line, Some(13));
         assert!(found[2].message.contains("ascend"));
+    }
+
+    #[test]
+    fn footer_after_a_quoted_code_fence_is_seen() {
+        let fenced = "> [!activity-message|codex] C\n> > [!info]- More\n> > ````markdown\n> > ## Heading in code\n> > [!not-a-callout]\n> > ````\n>\n";
+        let ok = format!("## Activity\n\n{DAY}\n\n{fenced}> *— · C · S*\n");
+        let found = run(&[("n.md", &ok)], &[]);
+        assert!(found.is_empty(), "{found:?}");
+        let top = "> [!activity-message|codex] C\n> ```\n> [!looks-like-a-callout]\n> ```\n>\n> *— · C · S*\n";
+        let found = run(&[("n.md", &format!("## Activity\n\n{DAY}\n\n{top}"))], &[]);
+        assert!(found.is_empty(), "{found:?}");
+        let crlf = ok.replace('\n', "\r\n");
+        let found = run(&[("n.md", &crlf)], &[]);
+        assert!(found.is_empty(), "{found:?}");
+        let in_code = "> [!activity-message|codex] C\n> ```\n> *a · b · c*\n";
+        let found = run(
+            &[("n.md", &format!("## Activity\n\n{DAY}\n\n{in_code}"))],
+            &[],
+        );
+        assert!(
+            found.iter().any(|f| f.message.contains("footer")),
+            "{found:?}"
+        );
+        let glued = "> [!activity-message|codex] C\n>\n> *a · b · c*\n> ```\n> ```\n> [!activity-message|codex] D\n>\n> *a · b · c*\n";
+        let found = run(
+            &[("n.md", &format!("## Activity\n\n{DAY}\n\n{glued}"))],
+            &[],
+        );
+        assert!(
+            found
+                .iter()
+                .any(|f| f.message.contains("without a blank line")),
+            "{found:?}"
+        );
+        let missing = format!("## Activity\n\n{DAY}\n\n{fenced}> no footer\n");
+        let found = run(&[("n.md", &missing)], &[]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].message.contains("footer"));
     }
 
     #[test]
