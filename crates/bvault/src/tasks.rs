@@ -36,8 +36,13 @@ fn edit(
         return Err(format!("not a note file: {rel}"));
     }
     let before = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let expects = crate::expect::parse(flags)?;
+    crate::expect::check(&expects, &vault, Some(rel), |p| {
+        (p == rel).then(|| before.clone())
+    })?;
     let after = change(&before)?;
     let unchanged = after == before;
+    let before_text = before.clone();
     let change = Change::Replace {
         path: rel.to_string(),
         before,
@@ -49,7 +54,7 @@ fn edit(
         std::slice::from_ref(&change)
     };
     if flags.has("dry-run") {
-        if !report::result(flags, false, Some(rel), changes)
+        if !report::result_with(flags, false, Some(rel), changes, Some(&before_text))
             && let Change::Replace { after, .. } = &change
         {
             print!("{after}");
@@ -57,7 +62,7 @@ fn edit(
         return Ok(());
     }
     if unchanged {
-        if !report::result(flags, false, Some(rel), changes) {
+        if !report::result_with(flags, false, Some(rel), changes, Some(&before_text)) {
             println!("{rel} unchanged");
         }
         return Ok(());
@@ -235,6 +240,8 @@ pub(crate) fn move_note(flags: &Flags) -> Result<Exit, String> {
     let rel = rel.trim_start_matches("./").trim_matches('/');
     inside(&root, rel)?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
+    let expects = crate::expect::parse(flags)?;
+    crate::expect::check(&expects, &root, Some(rel), |p| snap.notes.get(p).cloned())?;
     if !flags.has("plain") && note_kind(&profile, rel) == Some(NoteKind::Event) {
         return move_to_owner(flags, &root, &profile, &snap, rel, to);
     }
@@ -248,7 +255,8 @@ pub(crate) fn move_note(flags: &Flags) -> Result<Exit, String> {
     for path in &skipped {
         eprintln!("{}", writes::skipped_note(path));
     }
-    if report::result(flags, !dry, Some(rel), &plan.changes) {
+    let primary = snap.notes.get(rel).map(|t| (rel, t.as_str()));
+    if report::result_plan(flags, !dry, Some(rel), &plan, primary) {
         return Ok(Exit::Clean);
     }
     for change in &plan.changes {
@@ -294,7 +302,7 @@ fn move_to_owner(
         other => other.to_string(),
     })?;
     let skipped = writes::add_scope_links(flags, root, profile, snap, &mut plan)?;
-    writes::apply_plan(flags, root, profile, &plan, &skipped)
+    writes::apply_plan(flags, root, profile, &plan, &skipped, Some((note, text)))
 }
 
 /// `bvault move <folder> <target>`: move or rename a whole folder and
@@ -306,9 +314,21 @@ pub(crate) fn move_folder(flags: &Flags, from: &str, to: &str) -> Result<Exit, S
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
+    // A bare --expect-sha256 is for the folder note.
+    let from_clean = from.trim_start_matches("./").trim_matches('/');
+    let name = from_clean.rsplit('/').next().unwrap_or(from_clean);
+    let folder_note = format!("{from_clean}/{name}.md");
+    let primary = snap
+        .notes
+        .get(&folder_note)
+        .map(|t| (folder_note.as_str(), t.as_str()));
+    let expects = crate::expect::parse(flags)?;
+    crate::expect::check(&expects, &root, primary.map(|p| p.0), |p| {
+        snap.notes.get(p).cloned()
+    })?;
     let mut plan = plan_folder_move(&profile, &snap, from, to).map_err(|e| e.to_string())?;
     let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
-    writes::apply_plan(flags, &root, &profile, &plan, &skipped)
+    writes::apply_plan(flags, &root, &profile, &plan, &skipped, primary)
 }
 
 /// `bvault package <note>`: turn a loose note into `<slug>/<slug>.md` and
@@ -318,9 +338,12 @@ pub(crate) fn package(flags: &Flags, note: &str) -> Result<Exit, String> {
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     inside(&root, note)?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
+    let expects = crate::expect::parse(flags)?;
+    crate::expect::check(&expects, &root, Some(note), |p| snap.notes.get(p).cloned())?;
     let mut plan = plan_package(&profile, &snap, note).map_err(|e| e.to_string())?;
     let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
-    writes::apply_plan(flags, &root, &profile, &plan, &skipped)
+    let primary = snap.notes.get(note).map(|t| (note, t.as_str()));
+    writes::apply_plan(flags, &root, &profile, &plan, &skipped, primary)
 }
 
 /// `bvault task list`: the task notes and when each open one is due. Reads

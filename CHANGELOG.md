@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `bvault wiki new <title> --in <folder> [--at] [--dry-run] [--allow-findings] [--json]`: make a dossier or a person or organization contact card from the CLI, the way **+ New wiki** does from the navigation page of that folder: the folder's wiki template with a new `{id}`, its Bases and a tile. It writes like `apply`; `assign --new` now uses the same planner, so it refuses a dossiers folder that is no navigation page instead of making an event there (#115).
+- `--expect-sha256 <sha256>` or `<path>=<sha256>` on `bubble`, `apply`, `move`, `package`, `assign` and `task status|plan|deadline|today --note`: refuses the write with exit 3 and `code: "changed_since_read"` when the file changed since it was read. `apply.v1` and `result.v1` list the new `sha256` of every file written (#125).
 
 ### Changed
 

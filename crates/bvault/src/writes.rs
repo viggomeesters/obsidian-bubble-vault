@@ -134,7 +134,27 @@ pub(crate) fn apply(flags: &Flags) -> Result<Exit, String> {
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let plan = parse_write_set(&read_stdin()?)?;
-    apply_plan(flags, &root, &profile, &plan, &[])
+    // A bare --expect-sha256 is for the one note the write set edits.
+    let edited: Vec<(&str, &str)> = plan
+        .changes
+        .iter()
+        .filter_map(|c| match c {
+            Change::Replace { path, before, .. } => Some((path.as_str(), before.as_str())),
+            _ => None,
+        })
+        .collect();
+    let primary = match edited.as_slice() {
+        [one] => Some(one.0),
+        _ => None,
+    };
+    let expects = crate::expect::parse(flags)?;
+    crate::expect::check(&expects, &root, primary, |p| {
+        edited
+            .iter()
+            .find(|(path, _)| *path == p)
+            .map(|(_, before)| (*before).to_string())
+    })?;
+    apply_plan(flags, &root, &profile, &plan, &[], None)
 }
 
 /// Add the link updates the renames in `plan` need in `.base` and `.canvas`
@@ -167,6 +187,7 @@ pub(crate) fn apply_plan(
     profile: &Profile,
     plan: &WriteSet,
     skipped: &[String],
+    primary: Option<(&str, &str)>,
 ) -> Result<Exit, String> {
     let new = new_findings(root, profile, plan, today(flags)?)?;
     let dry = flags.has("dry-run");
@@ -183,6 +204,7 @@ pub(crate) fn apply_plan(
             "changes": plan.changes.iter().map(change_summary).collect::<Vec<_>>(),
             "findings": new.iter().map(|f| finding_json(profile, f)).collect::<Vec<_>>(),
             "skipped_links": skipped,
+            "sha256": crate::expect::hashes(plan, primary),
         });
         println!("{out}");
     } else {

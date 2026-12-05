@@ -20,6 +20,7 @@ mod bookmark;
 mod changed;
 mod checker;
 mod clock;
+mod expect;
 mod find;
 mod inbox;
 mod mail;
@@ -127,6 +128,12 @@ wiki new makes a wiki as + New wiki does from the navigation page of
 card, from the profile's wiki template for that folder, with a new {id},
 its Bases and a tile on the navigation page. A taken name gets -2, -3 ….
 A wiki that would land outside --in is refused. It writes like apply.
+--expect-sha256 <sha256> or <path>=<sha256> (repeatable) on bubble, apply,
+move, package, assign and task status|plan|deadline|today --note refuses the
+write (exit 3, code changed_since_read, nothing written) when the file no
+longer has that SHA-256: read it again and retry. A bare hash is the
+command's own note. With --json the result lists the new `sha256` of every
+file written, at its final path, for the next --expect-sha256.
 adopt plan prints, as JSON, how the vault's folders would be renamed to the
 profile's folders (00-inbox -> inbox), the links that change and the
 folders left alone (conflicts); it writes nothing. adopt apply applies a
@@ -194,11 +201,16 @@ fn main() -> ExitCode {
         Ok(Exit::Findings) => ExitCode::from(1),
         Err(message) => {
             eprintln!("bvault: {message}");
+            let changed = message.starts_with(&format!("{}:", expect::CHANGED_SINCE_READ));
             if args.iter().any(|a| a == "--json") {
-                let out = serde_json::json!({"schema": report::ERROR_SCHEMA, "error": message});
+                let mut out = serde_json::json!({"schema": report::ERROR_SCHEMA, "error": message});
+                if changed {
+                    out["code"] = serde_json::json!(expect::CHANGED_SINCE_READ);
+                }
                 println!("{out}");
             }
-            ExitCode::from(2)
+            // A note changed since it was read: read again and retry.
+            ExitCode::from(if changed { 3 } else { 2 })
         }
     }
 }
@@ -210,6 +222,21 @@ fn run(args: &[String]) -> Result<Exit, String> {
         .map(String::as_str)
         .collect();
     let flags = Flags::parse(&args[words.len()..])?;
+    if flags.has("expect-sha256") {
+        let supported = match words.as_slice() {
+            ["task", "status" | "plan" | "deadline" | "today", ..] => flags.has("note"),
+            ["task", ..] => false,
+            ["move"] => flags.has("note"),
+            [first, ..] => expect::COMMANDS.contains(first),
+            [] => false,
+        };
+        if !supported {
+            return Err(format!(
+                "--expect-sha256 is not supported by '{}'; it works with move, assign, package, bubble, apply and task status|plan|deadline|today --note",
+                words.join(" ")
+            ));
+        }
+    }
     match words.as_slice() {
         ["write-check"] => return writes::write_check(&flags),
         ["apply"] => return writes::apply(&flags),
@@ -446,6 +473,10 @@ fn bubble(flags: &Flags) -> Result<(), String> {
     };
     let before =
         fs::read_to_string(&note_path).map_err(|e| format!("{}: {e}", note_path.display()))?;
+    let expects = expect::parse(flags)?;
+    expect::check(&expects, &vault, Some(note_rel), |p| {
+        (p == note_rel).then(|| before.clone())
+    })?;
     let provenance = Provenance {
         time_unknown: !stamp.known,
         invocation: flags.get("invocation"),
@@ -453,7 +484,7 @@ fn bubble(flags: &Flags) -> Result<(), String> {
     let after =
         add_bubble_with(&profile, &before, &bubble, &provenance).map_err(|e| e.to_string())?;
     if after == before {
-        if !report::result(flags, false, Some(note_rel), &[]) {
+        if !report::result_with(flags, false, Some(note_rel), &[], Some(&before)) {
             println!("bubble already in {note_rel} (same invocation)");
         }
         return Ok(());
