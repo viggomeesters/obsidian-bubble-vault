@@ -232,6 +232,7 @@ mod tests {
             base: Some("/vault".into()),
             time: None,
             snippets: Default::default(),
+            bases: Default::default(),
         }
     }
 

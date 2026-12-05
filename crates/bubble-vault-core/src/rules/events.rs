@@ -300,6 +300,7 @@ mod tests {
             today: Date::new(2026, 12, 2).unwrap(),
             time: None,
             snippets: BTreeMap::new(),
+            bases: Default::default(),
             base: None,
         };
         // The owner block has its own tests.
@@ -386,6 +387,7 @@ mod tests {
             today: Date::new(2026, 12, 2).unwrap(),
             time: None,
             snippets: BTreeMap::new(),
+            bases: Default::default(),
             base: None,
         };
         let fixed = |category: &str| {
@@ -579,6 +581,7 @@ mod tests {
             today: Date::new(2026, 12, 2).unwrap(),
             time: None,
             snippets: BTreeMap::new(),
+            bases: Default::default(),
             base: None,
         };
         check(profile, &snap)
@@ -680,6 +683,7 @@ mod tests {
             today: Date::new(2026, 12, 2).unwrap(),
             time: None,
             snippets: BTreeMap::new(),
+            bases: Default::default(),
             base: None,
         };
         let found: Vec<_> = check(&Profile::default(), &snap)

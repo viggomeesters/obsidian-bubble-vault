@@ -818,6 +818,7 @@ mod tests {
             time: None,
             base: None,
             snippets: BTreeMap::new(),
+            bases: Default::default(),
         }
     }
 

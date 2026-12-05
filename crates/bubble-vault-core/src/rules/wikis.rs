@@ -12,28 +12,69 @@
 //! - `wiki-locations-missing`, `wiki-toc-missing`: a wiki whose template has
 //!   that block lacks it. The fix inserts it at its place in the template's
 //!   order.
+//! - `wiki-base-views`: an embed or link with a view anchor to the wiki's
+//!   own Base (`![[x-events.base#View]]`) names a view the Base lacks. The
+//!   fix renames the anchor when one view matches it loosely (case, spaces
+//!   and hyphens aside). With `bases_from` in the template, an own Base
+//!   whose views differ from the reference wiki's is one finding; its fix
+//!   copies the reference Base and sets the wiki's anchors as the reference
+//!   wiki's, keeping the labels.
+//! - `wiki-project-meta-missing`: a wiki whose template has the
+//!   `project-meta` block has a field of `templates.project_meta` in its
+//!   frontmatter that no project-meta bar shows. The fix adds it in the
+//!   bar's style (a titled callout per field, or `**Label** value` on the
+//!   one line), with the value from the frontmatter.
 //!
 //! A folder note inside a dated event package (a sources or attachments
 //! folder of that event) is no wiki of its own; these rules skip it.
 
-use super::layout::after_buttons;
-use super::layout::{NoteKind, in_event_package, note_kind};
-use super::{EntryKind, Finding, Snapshot, finding, split};
+use std::collections::BTreeMap;
+
+use super::layout::{NoteKind, after_buttons, in_event_package, meta_field, note_kind};
+use super::{EntryKind, Finding, Snapshot, callout_head, finding, split};
+use crate::bases::{
+    Anchor, align_anchors, anchors, copy_reference, reference, reference_note, rename_anchors,
+    unique_match, view_names, wiki_base_files,
+};
 use crate::frontmatter;
 use crate::profile::{Profile, WikiTemplate};
-use crate::template::{base_buttons, base_files, block_span, insert_blocks, wiki_template};
+use crate::template::{
+    base_buttons, block_span, events_base, insert_blocks, project_meta_label, project_meta_value,
+    tasks_base, wiki_template, within,
+};
 use crate::writeset::{Change, WriteSet};
 
 pub const FRONTMATTER: &str = "wiki-frontmatter";
 pub const BASES: &str = "wiki-bases-missing";
 pub const LOCATIONS: &str = "wiki-locations-missing";
 pub const TOC: &str = "wiki-toc-missing";
+pub const BASE_VIEWS: &str = "wiki-base-views";
+pub const PROJECT_META: &str = "wiki-project-meta-missing";
 
 pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     let mut out = Vec::new();
+    let wikis = || {
+        snapshot
+            .notes
+            .iter()
+            .filter(|(p, _)| note_kind(profile, p) == Some(NoteKind::Wiki) && !in_event_package(p))
+    };
+    // The project-meta fields each wiki with a bar shows: the house design.
+    let shown: BTreeMap<&str, Vec<String>> = wikis()
+        .filter_map(|(p, t)| {
+            let bars = bars(profile, t);
+            (!bars.is_empty()).then(|| {
+                (
+                    p.as_str(),
+                    bars.into_iter().flat_map(|b| b.fields).collect(),
+                )
+            })
+        })
+        .collect();
+    let peers = peers(profile, snapshot);
     for (path, text) in &snapshot.notes {
         if note_kind(profile, path) == Some(NoteKind::Wiki) && !in_event_package(path) {
-            fields(profile, path, text, &mut out);
+            fields(profile, &peers, path, text, &mut out);
             let folder = split(path).0;
             let template = wiki_template(
                 profile,
@@ -43,16 +84,60 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             );
             if let Some(t) = template {
                 bases(profile, snapshot, t, path, text, &mut out);
+                base_views(profile, snapshot, t, path, text, &mut out);
                 for (rule, kind) in [(LOCATIONS, "locations"), (TOC, "toc")] {
                     block(profile, t, rule, kind, path, text, &mut out);
                 }
+                // A field that no other wiki with a bar shows is not part of
+                // the house design; without other wikis with bars every
+                // field counts.
+                let others: Vec<&Vec<String>> = shown
+                    .iter()
+                    .filter(|(p, _)| **p != path.as_str())
+                    .map(|(_, f)| f)
+                    .collect();
+                let house =
+                    |f: &str| others.is_empty() || others.iter().any(|o| o.iter().any(|x| x == f));
+                project_meta(profile, t, path, text, &house, &mut out);
             }
         }
     }
     out
 }
 
-fn fields(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
+/// The template whose (non-empty) folder lies closest around `folder`,
+/// that folder itself excluded (its folder note indexes the wikis).
+fn folder_template<'a>(profile: &'a Profile, folder: &str) -> Option<&'a WikiTemplate> {
+    profile
+        .templates
+        .wiki
+        .iter()
+        .filter(|t| within(folder, &t.folder) && folder != t.folder.trim_matches('/'))
+        .max_by_key(|t| t.folder.trim_matches('/').len())
+}
+
+/// Per template folder: the wikis in it and those with its template's
+/// category.
+type Peers<'a> = BTreeMap<&'a str, (usize, usize)>;
+
+fn peers<'a>(profile: &'a Profile, snapshot: &Snapshot) -> Peers<'a> {
+    let mut out = Peers::new();
+    for (path, text) in &snapshot.notes {
+        if note_kind(profile, path) != Some(NoteKind::Wiki) || in_event_package(path) {
+            continue;
+        }
+        if let Some(t) = folder_template(profile, split(path).0) {
+            let entry = out.entry(t.folder.as_str()).or_default();
+            entry.0 += 1;
+            if frontmatter::get(text, "category").as_deref() == Some(t.category.as_str()) {
+                entry.1 += 1;
+            }
+        }
+    }
+    out
+}
+
+fn fields(profile: &Profile, peers: &Peers, path: &str, text: &str, out: &mut Vec<Finding>) {
     let folder = split(path).0;
     let category = frontmatter::get(text, "category");
     let kind = frontmatter::get(text, "type");
@@ -71,6 +156,25 @@ fn fields(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
         }
         _ => {}
     }
+    // A category no template has, in the folder of a template whose
+    // category most other wikis there have: probably the folder's category
+    // under another name. Where the other wikis share that unknown category
+    // too (index wikis among contacts, say), it is the folder's own design.
+    let all = &profile.templates.wiki;
+    let stray = category
+        .as_deref()
+        .filter(|c| !all.iter().any(|t| t.category == *c))
+        .and_then(|c| {
+            let t = folder_template(profile, folder)?;
+            // This wiki counts in the total, never in the matches.
+            let (total, matching) = peers.get(t.folder.as_str()).copied().unwrap_or_default();
+            (matching * 2 > total.saturating_sub(1)).then_some(())?;
+            Some(format!(
+                "`category` is `{c}`, which no wiki template has; the template of `{}` is `{}`",
+                t.folder.trim_matches('/'),
+                t.category
+            ))
+        });
     let have = frontmatter::list(text, "cssclasses").unwrap_or_default();
     let lacking: Vec<&str> = profile
         .templates
@@ -85,7 +189,7 @@ fn fields(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
             lacking.join(", ")
         ));
     }
-    if names.is_empty() && wrong.is_none() {
+    if names.is_empty() && wrong.is_none() && stray.is_none() {
         return;
     }
     let mut parts = Vec::new();
@@ -93,6 +197,7 @@ fn fields(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
         parts.push(format!("Wiki frontmatter misses {}.", names.join(", ")));
     }
     parts.extend(wrong.map(|w| format!("{w}.")));
+    parts.extend(stray.map(|w| format!("{w}.")));
     // A fix only for what is missing, when no key is present with an empty
     // or block value (that would be overwritten) and the block parses.
     let blocked = kind.is_none() && frontmatter::has(text, "type");
@@ -180,9 +285,12 @@ fn bases(
     };
     let mut changes = Vec::new();
     let mut names = Vec::new();
-    for (file, content) in base_files(profile, &t.blocks, folder) {
+    // The views of the Bases this fix creates, to set new anchors by.
+    let mut created = BTreeMap::new();
+    for (file, content) in wiki_base_files(profile, t, folder, &snapshot.bases) {
         let full = format!("{folder}/{file}");
         if !exists(&full) {
+            created.insert(file.clone(), view_names(&content));
             // The message names no file, so it stays the same when the wiki
             // is renamed.
             let what = if file.ends_with("-events.base") {
@@ -237,6 +345,14 @@ fn bases(
     if names.is_empty() {
         return;
     }
+    if !created.is_empty() {
+        after = align_anchors(
+            &after,
+            folder,
+            &created,
+            reference_wiki(snapshot, t, folder),
+        );
+    }
     if after != text {
         changes.push(replace(path, text, after));
     }
@@ -247,6 +363,322 @@ fn bases(
         None,
         format!("The wiki misses {}.", names.join(", ")),
         Some(WriteSet { changes }),
+    ));
+}
+
+/// The reference wiki's text and folder, when the template has one other
+/// than this wiki and the snapshot holds its note.
+fn reference_wiki<'s>(
+    snapshot: &'s Snapshot,
+    t: &'s WikiTemplate,
+    folder: &str,
+) -> Option<(&'s str, &'s str)> {
+    let (ref_folder, _) = reference(t).filter(|(f, _)| *f != folder)?;
+    let text = snapshot.notes.get(&reference_note(t)?)?;
+    Some((text.as_str(), ref_folder))
+}
+
+/// True when an anchor's link points at the wiki's own Base `name`.
+fn own(a: &Anchor, folder: &str, name: &str) -> bool {
+    a.file == name || a.file == format!("{folder}/{name}")
+}
+
+fn base_views(
+    profile: &Profile,
+    snapshot: &Snapshot,
+    t: &WikiTemplate,
+    path: &str,
+    text: &str,
+    out: &mut Vec<Finding>,
+) {
+    let folder = split(path).0;
+    // The own Bases the snapshot holds: file name → views.
+    let mut views: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for name in [events_base(folder), tasks_base(folder)] {
+        if let Some(base) = snapshot.bases.get(&format!("{folder}/{name}")) {
+            views.insert(name, view_names(base));
+        }
+    }
+    if views.is_empty() {
+        return;
+    }
+    // Against the reference wiki: Bases whose views differ get its copy.
+    let mut copies = Vec::new();
+    if let Some((ref_folder, _)) = reference(t).filter(|(f, _)| *f != folder) {
+        for (name, ref_name) in [
+            (events_base(folder), events_base(ref_folder)),
+            (tasks_base(folder), tasks_base(ref_folder)),
+        ] {
+            let (Some(have), Some(theirs)) = (
+                views.get(&name),
+                snapshot.bases.get(&format!("{ref_folder}/{ref_name}")),
+            ) else {
+                continue;
+            };
+            let copy = copy_reference(theirs, ref_folder, folder);
+            let wanted = view_names(&copy);
+            if *have != wanted {
+                copies.push((name, copy, wanted));
+            }
+        }
+    }
+    if !copies.is_empty() {
+        let mut changes = Vec::new();
+        let mut parts = Vec::new();
+        for (name, copy, wanted) in &copies {
+            let full = format!("{folder}/{name}");
+            parts.push(format!(
+                "`{name}` has the views {}, the reference wiki's has {}",
+                list(&views[name]),
+                list(wanted)
+            ));
+            changes.push(replace(&full, &snapshot.bases[&full], copy.clone()));
+            views.insert(name.clone(), wanted.clone());
+        }
+        let after = align_anchors(text, folder, &views, reference_wiki(snapshot, t, folder));
+        if after != text {
+            changes.push(replace(path, text, after));
+        }
+        out.extend(finding(
+            profile,
+            BASE_VIEWS,
+            path,
+            None,
+            format!(
+                "The wiki's own Bases differ from the reference wiki `{}`: {}.",
+                t.bases_from.trim_matches('/'),
+                parts.join("; ")
+            ),
+            Some(WriteSet { changes }),
+        ));
+        // The anchors follow with the copy; broken ones show after the fix.
+        return;
+    }
+    // Anchors to an own Base that name a view it lacks, per line.
+    let mut broken: BTreeMap<usize, Vec<(&Anchor, Option<String>)>> = BTreeMap::new();
+    let found = anchors(text);
+    for a in &found {
+        let Some((_, have)) = views.iter().find(|(name, _)| own(a, folder, name)) else {
+            continue;
+        };
+        if !have.contains(&a.view) {
+            broken
+                .entry(a.line)
+                .or_default()
+                .push((a, unique_match(have, &a.view)));
+        }
+    }
+    for (line, items) in broken {
+        let message = items
+            .iter()
+            .map(|(a, to)| {
+                let have = &views[a.name()];
+                match to {
+                    Some(to) => format!(
+                        "`{}#{}` names a view `{}` lacks; it has `{to}`",
+                        a.file,
+                        a.view,
+                        a.name()
+                    ),
+                    None => format!(
+                        "`{}#{}` names a view `{}` lacks (views: {})",
+                        a.file,
+                        a.view,
+                        a.name(),
+                        list(have)
+                    ),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        let fix = items
+            .iter()
+            .map(|(a, to)| Some((*a, to.clone()?)))
+            .collect::<Option<Vec<_>>>()
+            .map(|renames| WriteSet::single(replace(path, text, rename_anchors(text, &renames))));
+        out.extend(finding(
+            profile,
+            BASE_VIEWS,
+            path,
+            Some(line + 1),
+            format!("{message}."),
+            fix,
+        ));
+    }
+}
+
+fn list(names: &[String]) -> String {
+    if names.is_empty() {
+        return "none".to_string();
+    }
+    names
+        .iter()
+        .map(|n| format!("`{n}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A project-meta bar of the wiki.
+struct Bar {
+    /// One past its last line.
+    end: usize,
+    /// `> [!info|project-meta] Label` with the value below it.
+    titled: bool,
+    /// The fields of `templates.project_meta` it shows.
+    fields: Vec<String>,
+    /// Every part is such a field the frontmatter holds.
+    rendered: bool,
+}
+
+fn bars(profile: &Profile, text: &str) -> Vec<Bar> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        i += 1;
+        if callout_head(line).is_none_or(|(_, meta)| meta != "project-meta") {
+            continue;
+        }
+        let start = i;
+        while i < lines.len() && lines[i].starts_with('>') && callout_head(lines[i]).is_none() {
+            i += 1;
+        }
+        let body: Vec<&str> = lines[start..i]
+            .iter()
+            .map(|l| l[1..].trim().trim_end_matches('\r'))
+            .filter(|l| !l.is_empty())
+            .collect();
+        let title = line
+            .split_once(']')
+            .map_or("", |(_, t)| t.trim_start_matches(['-', '+']).trim());
+        let title_field = meta_field(profile, &format!("**{title}**"));
+        let item = |l: &str| ["- ", "* ", "+ "].iter().any(|m| l.starts_with(m));
+        let titled = title_field.is_some()
+            && body.len() == 1
+            && !item(body[0])
+            && !body[0].starts_with("**")
+            && !body[0].contains(" · ");
+        let parts: Vec<&str> = body
+            .iter()
+            .flat_map(|l| {
+                ["- ", "* ", "+ "]
+                    .iter()
+                    .find_map(|m| l.strip_prefix(m))
+                    .unwrap_or(l)
+                    .split(" · ")
+            })
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .collect();
+        let (fields, rendered) = if titled {
+            (vec![title_field.unwrap_or_default().to_string()], false)
+        } else {
+            let fields: Vec<String> = parts
+                .iter()
+                .filter_map(|p| meta_field(profile, p))
+                .map(String::from)
+                .collect();
+            let rendered = parts.iter().all(|p| {
+                meta_field(profile, p).is_some_and(|f| frontmatter::get(text, f).is_some())
+            });
+            (fields, rendered)
+        };
+        out.push(Bar {
+            end: i,
+            titled,
+            fields,
+            rendered,
+        });
+    }
+    out
+}
+
+fn project_meta(
+    profile: &Profile,
+    t: &WikiTemplate,
+    path: &str,
+    text: &str,
+    house: &dyn Fn(&str) -> bool,
+    out: &mut Vec<Finding>,
+) {
+    if !t.blocks.iter().any(|b| b == "project-meta") {
+        return;
+    }
+    let bars = bars(profile, text);
+    let shown: Vec<&str> = bars
+        .iter()
+        .flat_map(|b| b.fields.iter().map(String::as_str))
+        .collect();
+    let missing: Vec<(&str, String)> = profile
+        .templates
+        .project_meta
+        .iter()
+        .filter(|f| !shown.contains(&f.as_str()) && house(f))
+        .filter_map(|f| Some((f.as_str(), frontmatter::get(text, f)?)))
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    let folder = split(path).0;
+    let lines: Vec<&str> = text.split('\n').collect();
+    let after = if bars.is_empty() {
+        insert_blocks(profile, &t.blocks, text, folder, &["project-meta"])
+    } else if let Some(last) = bars.iter().rev().find(|b| b.titled) {
+        // A titled callout per field, after the last bar.
+        let mut new: Vec<String> = lines[..last.end].iter().map(|l| l.to_string()).collect();
+        for (field, value) in &missing {
+            new.push(String::new());
+            new.push(format!(
+                "> [!info|project-meta] {}",
+                project_meta_label(profile, field)
+            ));
+            new.push(format!("> {}", project_meta_value(profile, value)));
+        }
+        new.extend(lines[last.end..].iter().map(|l| l.to_string()));
+        new.join("\n")
+    } else if bars.iter().all(|b| b.rendered) {
+        // `project-meta-format` renders this bar from the frontmatter.
+        return;
+    } else {
+        // Manual text on the one line: add the fields at its end.
+        let bar = bars.iter().find(|b| !b.rendered).unwrap_or(&bars[0]);
+        let mut new: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        let last = (0..bar.end)
+            .rev()
+            .find(|&i| new[i].starts_with('>') && !new[i][1..].trim().is_empty())
+            .filter(|&i| callout_head(&new[i]).is_none());
+        let added: Vec<String> = missing
+            .iter()
+            .map(|(f, v)| {
+                format!(
+                    "**{}** {}",
+                    project_meta_label(profile, f),
+                    project_meta_value(profile, v)
+                )
+            })
+            .collect();
+        match last {
+            Some(i) => {
+                let cr = if new[i].ends_with('\r') { "\r" } else { "" };
+                let line = new[i].trim_end_matches('\r').trim_end().to_string();
+                new[i] = format!("{line} · {}{cr}", added.join(" · "));
+            }
+            None => new.insert(bar.end, format!("> {}", added.join(" · "))),
+        }
+        new.join("\n")
+    };
+    let names: Vec<String> = missing.iter().map(|(f, _)| format!("`{f}`")).collect();
+    out.extend(finding(
+        profile,
+        PROJECT_META,
+        path,
+        None,
+        format!(
+            "The project-meta bar does not show {} from the frontmatter.",
+            names.join(", ")
+        ),
+        (after != text).then(|| WriteSet::single(replace(path, text, after))),
     ));
 }
 
@@ -267,6 +699,7 @@ mod tests {
             today: Date::new(2026, 12, 2).unwrap(),
             time: None,
             snippets: BTreeMap::new(),
+            bases: Default::default(),
             base: None,
         };
         check(&Profile::default(), &snap)
@@ -289,6 +722,7 @@ mod tests {
             today: Date::new(2026, 12, 2).unwrap(),
             time: None,
             snippets: BTreeMap::new(),
+            bases: Default::default(),
             base: None,
         };
         check(&Profile::default(), &snap)
@@ -426,5 +860,357 @@ mod tests {
             found[0].message
         );
         assert!(found[0].fix.is_none());
+    }
+    /// The findings of `rule` for wiki notes (`notes`) and Bases (`bases`).
+    fn with_bases(
+        profile: &Profile,
+        rule: &str,
+        notes: &[(&str, &str)],
+        bases: &[(&str, &str)],
+    ) -> Vec<Finding> {
+        let snap = Snapshot {
+            entries: notes
+                .iter()
+                .chain(bases)
+                .map(|(p, _)| Entry {
+                    path: p.to_string(),
+                    kind: EntryKind::File,
+                })
+                .collect(),
+            notes: notes
+                .iter()
+                .map(|(p, t)| (p.to_string(), t.to_string()))
+                .collect(),
+            today: Date::new(2026, 12, 2).unwrap(),
+            time: None,
+            snippets: BTreeMap::new(),
+            bases: bases
+                .iter()
+                .map(|(p, t)| (p.to_string(), t.to_string()))
+                .collect(),
+            base: None,
+        };
+        check(profile, &snap)
+            .into_iter()
+            .filter(|f| f.rule == rule)
+            .collect()
+    }
+
+    /// The text a fix writes to `path`.
+    fn written(f: &Finding, path: &str) -> String {
+        f.fix
+            .as_ref()
+            .unwrap()
+            .changes
+            .iter()
+            .find_map(|c| match c {
+                Change::Replace { path: p, after, .. } if p == path => Some(after.clone()),
+                Change::Create { path: p, content } if p == path => Some(content.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no change to {path}"))
+    }
+
+    fn views(names: &[&str]) -> String {
+        let mut out = "filters:\n  and:\n    - file.ext == \"md\"\nviews:\n".to_string();
+        for n in names {
+            out.push_str(&format!(
+                "  - type: table\n    name: {n}\n    order:\n      - file.name\n"
+            ));
+        }
+        out
+    }
+
+    #[test]
+    fn base_view_anchors_are_renamed_when_one_view_matches() {
+        const P: &str = "dossiers/garden/garden.md";
+        let note = format!(
+            "---\ntype: collection\ncategory: dossier\ncssclasses: {CLASSES}\n---\n# Garden\n> [!navigation|shortcuts]\n> - [[garden-events.base#Events|Events →]]\n> - [[garden-taken.base#Taken|Taken →]]\n\n> [!info|event-summary] Event notes\n> ![[garden-events.base#eventnotes]]\n"
+        );
+        let events = views(&["Events", "Event notes"]);
+        let tasks = views(&["Alle dossiertaken", "Taaksamenvatting"]);
+        let bases = [
+            ("dossiers/garden/garden-events.base", events.as_str()),
+            ("dossiers/garden/garden-taken.base", tasks.as_str()),
+        ];
+        let found = with_bases(&Profile::default(), BASE_VIEWS, &[(P, &note)], &bases);
+        assert_eq!(found.len(), 2, "{found:#?}");
+        // `Taken` matches no view: reported only, with the views it has.
+        assert_eq!(found[0].line, Some(9));
+        assert!(found[0].fix.is_none());
+        assert!(
+            found[0]
+                .message
+                .contains("`Alle dossiertaken`, `Taaksamenvatting`")
+        );
+        // `eventnotes` matches `Event notes` loosely: renamed.
+        assert_eq!(found[1].line, Some(12));
+        let fixed = written(&found[1], P);
+        assert!(
+            fixed.ends_with("> ![[garden-events.base#Event notes]]\n"),
+            "{fixed}"
+        );
+        let again = with_bases(&Profile::default(), BASE_VIEWS, &[(P, &fixed)], &bases);
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].line, Some(9));
+        // A wiki whose anchors all name views is clean; Bases left out of
+        // the snapshot are not checked.
+        let clean = fixed.replace("#Taken|", "#Alle dossiertaken|");
+        assert!(with_bases(&Profile::default(), BASE_VIEWS, &[(P, &clean)], &bases).is_empty());
+        assert!(with_bases(&Profile::default(), BASE_VIEWS, &[(P, &note)], &[]).is_empty());
+    }
+
+    const REFERENCE_PROFILE: &str = "[[templates.wiki]]\ncategory = \"work\"\ntype = \"project\"\nfolder = \"dossiers\"\nfrontmatter = \"layer: wiki\"\nblocks = [\"events\", \"tasks\"]\nbases_from = \"dossiers/ref\"\n";
+
+    const REF_WIKI: &str = "---\ntype: project\ncategory: work\n---\n# Ref\n> [!navigation|shortcuts]\n> - [[ref-events.base#Events|Events →]]\n> - [[ref-taken.base#Alle dossiertaken|Taken →]]\n\n> [!info|event-summary] Eventnotes\n>\n> ![[ref-events.base#Event notes]]\n\n> [!info|event-summary] Taken\n>\n> ![[ref-taken.base#Taaksamenvatting]]\n";
+
+    fn reference_bases() -> [(String, String); 2] {
+        let events = format!(
+            "filters:\n  and:\n    - file.path == \"dossiers/ref/ref.md\" || file.folder == \"dossiers/ref/\" + file.name\n{}",
+            views(&["Events", "Event notes"]).replacen(
+                "filters:\n  and:\n    - file.ext == \"md\"\n",
+                "",
+                1
+            )
+        );
+        let tasks = format!(
+            "filters:\n  and:\n    - file.inFolder(\"dossiers/ref\")\n{}",
+            views(&["Alle dossiertaken", "Open dossiertaken", "Taaksamenvatting"]).replacen(
+                "filters:\n  and:\n    - file.ext == \"md\"\n",
+                "",
+                1
+            )
+        );
+        [
+            ("dossiers/ref/ref-events.base".into(), events),
+            ("dossiers/ref/ref-taken.base".into(), tasks),
+        ]
+    }
+
+    #[test]
+    fn bases_unlike_the_reference_wiki_are_copied_with_its_anchors() {
+        let profile = Profile::from_toml(REFERENCE_PROFILE).unwrap();
+        const P: &str = "dossiers/sales/sales.md";
+        let note = "---\ntype: project\ncategory: work\n---\n# Sales\n> [!navigation|shortcuts]\n> - [[sales-events.base#Events|Events →]]\n> - [[sales-taken.base#Alle taken|Mijn taken →]]\n\n> [!info|event-summary] Eventnotes\n>\n> ![[sales-events.base#Eventnotes]]\n\n> [!info|event-summary] Taken\n>\n> ![[sales-taken.base#Taaksamenvatting]]\n";
+        let [(re, ref_events), (rt, ref_tasks)] = reference_bases();
+        let own_events = views(&["Events", "Eventnotes"]);
+        let own_tasks = views(&["Alle taken", "Taaksamenvatting"]);
+        let bases = [
+            (re.as_str(), ref_events.as_str()),
+            (rt.as_str(), ref_tasks.as_str()),
+            ("dossiers/sales/sales-events.base", own_events.as_str()),
+            ("dossiers/sales/sales-taken.base", own_tasks.as_str()),
+        ];
+        let notes = [(P, note), ("dossiers/ref/ref.md", REF_WIKI)];
+        let found = with_bases(&profile, BASE_VIEWS, &notes, &bases);
+        // One finding for the wiki, none for the reference wiki itself.
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert_eq!((found[0].path.as_str(), found[0].line), (P, None));
+        let events = written(&found[0], "dossiers/sales/sales-events.base");
+        let tasks = written(&found[0], "dossiers/sales/sales-taken.base");
+        assert!(events.contains(
+            "file.path == \"dossiers/sales/sales.md\" || file.folder == \"dossiers/sales/\""
+        ));
+        assert!(tasks.contains("file.inFolder(\"dossiers/sales\")"));
+        assert!(!events.contains("ref") && !tasks.contains("ref"));
+        assert_eq!(
+            crate::bases::view_names(&tasks),
+            ["Alle dossiertaken", "Open dossiertaken", "Taaksamenvatting"]
+        );
+        let wiki = written(&found[0], P);
+        assert!(
+            wiki.contains("> - [[sales-taken.base#Alle dossiertaken|Mijn taken →]]\n"),
+            "{wiki}"
+        );
+        assert!(
+            wiki.contains("> ![[sales-events.base#Event notes]]\n"),
+            "{wiki}"
+        );
+        assert!(wiki.contains("> ![[sales-taken.base#Taaksamenvatting]]\n"));
+        // After the fix: clean.
+        let bases = [
+            (re.as_str(), ref_events.as_str()),
+            (rt.as_str(), ref_tasks.as_str()),
+            ("dossiers/sales/sales-events.base", events.as_str()),
+            ("dossiers/sales/sales-taken.base", tasks.as_str()),
+        ];
+        let notes = [(P, wiki.as_str()), ("dossiers/ref/ref.md", REF_WIKI)];
+        assert!(with_bases(&profile, BASE_VIEWS, &notes, &bases).is_empty());
+    }
+
+    #[test]
+    fn missing_bases_are_copied_from_the_reference_wiki() {
+        let profile = Profile::from_toml(REFERENCE_PROFILE).unwrap();
+        const P: &str = "dossiers/sales/sales.md";
+        let note = "---\ntype: project\ncategory: work\n---\n# Sales\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n";
+        let [(re, ref_events), (rt, ref_tasks)] = reference_bases();
+        let bases = [
+            (re.as_str(), ref_events.as_str()),
+            (rt.as_str(), ref_tasks.as_str()),
+        ];
+        let notes = [(P, note), ("dossiers/ref/ref.md", REF_WIKI)];
+        let found = with_bases(&profile, BASES, &notes, &bases);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        let tasks = written(&found[0], "dossiers/sales/sales-taken.base");
+        assert_eq!(
+            tasks,
+            crate::bases::copy_reference(&ref_tasks, "dossiers/ref", "dossiers/sales")
+        );
+        let wiki = written(&found[0], P);
+        assert!(
+            wiki.contains("> - [[sales-taken.base#Alle dossiertaken|Tasks →]]\n"),
+            "{wiki}"
+        );
+        assert!(
+            wiki.contains("> ![[sales-events.base#Event notes]]\n"),
+            "{wiki}"
+        );
+        // Only the Bases missing, the blocks all there with other view
+        // names: the created Bases come with aligned anchors.
+        let fixed = written(&found[0], P);
+        let off = fixed
+            .replace("#Alle dossiertaken|", "#Alle taken|")
+            .replace("#Event notes]]", "#Eventnotes]]");
+        assert_ne!(off, fixed);
+        let notes = [(P, off.as_str()), ("dossiers/ref/ref.md", REF_WIKI)];
+        let found = with_bases(&profile, BASES, &notes, &bases);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert_eq!(written(&found[0], P), fixed);
+        // A new wiki copies them the same way.
+        let t = crate::template::wiki_template(&profile, "dossiers", None, None);
+        let files: BTreeMap<String, String> = reference_bases().into_iter().collect();
+        let (new, made) = crate::bases::new_wiki(
+            &profile,
+            t,
+            "dossiers/sales",
+            note.replace(
+                "Back]]",
+                "Back]]\n> - [[sales-taken.base#Alle taken|Taken →]]",
+            ),
+            &files,
+            Some(REF_WIKI),
+        );
+        assert!(
+            new.contains("[[sales-taken.base#Alle dossiertaken|Taken →]]"),
+            "{new}"
+        );
+        assert_eq!(made[1].1, tasks);
+        // Without the reference Bases, the built-in ones.
+        let (_, made) = crate::bases::new_wiki(
+            &profile,
+            t,
+            "dossiers/sales",
+            String::new(),
+            &BTreeMap::new(),
+            None,
+        );
+        assert!(made[1].1.contains("Alle taken") || made[1].1.contains("All tasks"));
+    }
+
+    const META_PROFILE: &str = "locale = \"nl\"\n[templates]\nproject_meta = [\"project-month\", \"program\"]\n[templates.project_meta_labels]\nproject-month = \"Startmaand\"\nprogram = \"Programma\"\n";
+
+    #[test]
+    fn titled_project_bars_get_a_callout_per_missing_field() {
+        let profile = Profile::from_toml(META_PROFILE).unwrap();
+        const P: &str = "dossiers/app/app.md";
+        let note = "---\ntype: project\nproject-month: 2026-10\nprogram: Communications\n---\n# App\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n\n> [!info|project-meta] Startmaand\n> oktober 2026\n\n## Start\n";
+        let found = with_bases(&profile, PROJECT_META, &[(P, note)], &[]);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("`program`"));
+        let fixed = written(&found[0], P);
+        assert!(
+            fixed.contains("> [!info|project-meta] Startmaand\n> oktober 2026\n\n> [!info|project-meta] Programma\n> Communications\n\n## Start\n"),
+            "{fixed}"
+        );
+        assert!(with_bases(&profile, PROJECT_META, &[(P, &fixed)], &[]).is_empty());
+        // An empty field is no missing field.
+        let empty = note.replace("program: Communications", "program:");
+        assert!(with_bases(&profile, PROJECT_META, &[(P, &empty)], &[]).is_empty());
+        // Other wikis show a Programma bar: the house design has it.
+        const PEER: &str = "dossiers/web/web.md";
+        let peer = "---\ntype: project\nprogram: Sales\n---\n# Web\n> [!info|project-meta] Programma\n> Sales\n";
+        assert_eq!(
+            with_bases(&profile, PROJECT_META, &[(P, note), (PEER, peer)], &[]).len(),
+            1
+        );
+        // Other wikis with bars, none of them for `program` (or for any
+        // known field): a vault that does not show it, so no finding.
+        let peer = "---\ntype: project\nproject-month: 2026-09\n---\n# Web\n> [!info|project-meta] Startmaand\n> september 2026\n";
+        assert!(with_bases(&profile, PROJECT_META, &[(P, note), (PEER, peer)], &[]).is_empty());
+        let peer = "---\ntype: project\n---\n# Web\n> [!info|project-meta] Kaart vastgelegd\n> 2026-07-03\n";
+        assert!(with_bases(&profile, PROJECT_META, &[(P, note), (PEER, peer)], &[]).is_empty());
+    }
+
+    #[test]
+    fn one_line_project_bars_get_the_missing_part() {
+        let profile = Profile::from_toml(META_PROFILE).unwrap();
+        const P: &str = "dossiers/app/app.md";
+        let note = "---\ntype: project\nproject-month: 2026-10\nprogram: Communications\n---\n# App\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n\n> [!info|project-meta] Project\n> **Startmaand** 2026-10 · Intern\n\n## Start\n";
+        let found = with_bases(&profile, PROJECT_META, &[(P, note)], &[]);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        let fixed = written(&found[0], P);
+        assert!(
+            fixed.contains("> **Startmaand** 2026-10 · Intern · **Programma** Communications\n"),
+            "{fixed}"
+        );
+        assert!(with_bases(&profile, PROJECT_META, &[(P, &fixed)], &[]).is_empty());
+        // A bar rendered from the frontmatter alone is `project-meta-format`'s.
+        let rendered = note.replace(" · Intern", "");
+        assert!(with_bases(&profile, PROJECT_META, &[(P, &rendered)], &[]).is_empty());
+        // No bar: it is inserted from the frontmatter.
+        let none = note.replace(
+            "> [!info|project-meta] Project\n> **Startmaand** 2026-10 · Intern\n\n",
+            "",
+        );
+        let found = with_bases(&profile, PROJECT_META, &[(P, &none)], &[]);
+        let fixed = written(&found[0], P);
+        assert!(
+            fixed.contains("> [!info|project-meta] Project\n> **Startmaand** 2026-10 · **Programma** Communications\n"),
+            "{fixed}"
+        );
+    }
+
+    #[test]
+    fn a_category_without_template_in_a_template_folder_is_mentioned() {
+        let note = format!("---\ntype: entity\ncategory: contact\ncssclasses: {CLASSES}\n---\n");
+        let person = format!("---\ntype: entity\ncategory: person\ncssclasses: {CLASSES}\n---\n");
+        let profile = Profile::default();
+        let both = |other: &str| {
+            with_bases(
+                &profile,
+                FRONTMATTER,
+                &[
+                    ("contacts/people/ada/ada.md", &note),
+                    ("contacts/people/bo/bo.md", other),
+                ],
+                &[],
+            )
+        };
+        let found = both(&person);
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0].message.contains("`category` is `contact`"),
+            "{}",
+            found[0].message
+        );
+        assert!(found[0].fix.is_none());
+        // The other wikis there share the unknown category: the folder's
+        // own design, no mention; nor for a wiki without peers.
+        assert!(both(&note).is_empty());
+        assert!(run("contacts/people/ada/ada.md", &note).is_empty());
+        // The folder note of the template folder indexes it: no mention.
+        let found = with_bases(
+            &profile,
+            FRONTMATTER,
+            &[
+                ("contacts/people/people.md", &note),
+                ("contacts/people/bo/bo.md", &person),
+            ],
+            &[],
+        );
+        assert!(found.is_empty(), "{found:#?}");
+        // Outside a template folder (a work wiki in dossiers): no mention.
+        let work = format!("---\ntype: project\ncategory: work\ncssclasses: {CLASSES}\n---\n");
+        assert!(run("dossiers/app/app.md", &work).is_empty());
     }
 }

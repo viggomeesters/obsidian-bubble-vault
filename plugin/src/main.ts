@@ -26,6 +26,7 @@ import {
 	findings,
 	fixNote,
 	prompt,
+	referenceTexts,
 	ruleName,
 	vaultBase,
 } from "./checker.ts";
@@ -566,6 +567,7 @@ export default class BubbleVaultPlugin extends Plugin {
 				crypto.randomUUID(),
 				taken,
 				vaultBase(this.app),
+				await referenceTexts(this.app, profile.toml),
 			);
 			if ("bubble" in plan) {
 				await this.addBubble(text, file.path);
@@ -1076,6 +1078,7 @@ export default class BubbleVaultPlugin extends Plugin {
 						crypto.randomUUID(),
 						taken,
 						vaultBase(this.app),
+						await referenceTexts(this.app, profile.toml),
 					);
 					if ("bubble" in plan) throw new Error(`${found.dossiers} is not a navigation page`);
 					made = await this.create(profile.toml, plan);

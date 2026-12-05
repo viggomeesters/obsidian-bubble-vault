@@ -33,6 +33,8 @@ export interface ProfileInfo {
   deadlineField: string;
   /** The one Lucide icon of every navigation tile. */
   navigationTileIcon: string;
+  /** The notes and Bases of the wiki templates' reference wikis (`bases_from`). */
+  referenceFiles: string[];
 }
 
 /** Task values of one note; missing values are null. */
@@ -89,6 +91,8 @@ export interface Snapshot {
   base?: string;
   /** The enabled CSS snippets, by vault path. */
   snippets?: Record<string, string>;
+  /** `.base` files next to the wikis in scope and of the reference wikis, by vault path. */
+  bases?: Record<string, string>;
 }
 
 /** Who owns an event, and where it can go. */
@@ -130,8 +134,10 @@ export const core = {
     id: string,
     taken: string[],
     base?: string,
+    files?: Record<string, string>,
   ): { bubble: true } | AddPlan {
-    return JSON.parse(init().planAdd(toml, path, text, at, id, taken, base)) as
+    const json = files ? JSON.stringify(files) : undefined;
+    return JSON.parse(init().planAdd(toml, path, text, at, id, taken, base, json)) as
       | { bubble: true }
       | AddPlan;
   },

@@ -83,7 +83,19 @@ pub(crate) fn plan(
              (a nested folder needs to be in layout.navigation)"
         ));
     }
-    let plan = add::plan(profile, page, title, at, &new_id(), base, |p| {
+    // The reference wikis' notes and Bases (`bases_from`), for copies.
+    let mut files = snap.bases.clone();
+    for note in profile
+        .templates
+        .wiki
+        .iter()
+        .filter_map(bubble_vault_core::bases::reference_note)
+    {
+        if let Some(text) = snap.notes.get(&note) {
+            files.insert(note, text.clone());
+        }
+    }
+    let plan = add::plan_with(profile, page, title, at, &new_id(), base, &files, |p| {
         snap.entries.iter().any(|e| e.path.eq_ignore_ascii_case(p))
     })
     .map_err(|e| e.to_string())?;

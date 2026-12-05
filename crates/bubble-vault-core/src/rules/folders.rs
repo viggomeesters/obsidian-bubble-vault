@@ -151,15 +151,25 @@ fn stub(
                 },
             );
             let parent = split(folder).0;
-            let blocks = template::wiki_template(profile, parent, None, None)
-                .map_or(&[][..], |t| t.blocks.as_slice());
+            let t = template::wiki_template(profile, parent, None, None);
+            let reference = t
+                .and_then(crate::bases::reference_note)
+                .and_then(|n| snapshot.notes.get(&n));
+            let (note, bases) = crate::bases::new_wiki(
+                profile,
+                t,
+                folder,
+                note,
+                &snapshot.bases,
+                reference.map(String::as_str),
+            );
             let mut changes = vec![Change::Create {
                 path: target.clone(),
                 content: note,
             }];
             // An existing Base is never replaced.
             changes.extend(
-                template::base_files(profile, blocks, folder)
+                bases
                     .into_iter()
                     .map(|(file, content)| (join(folder, &file), content))
                     .filter(|(path, _)| !tree.has(path))
@@ -461,6 +471,7 @@ mod tests {
             today: test_day(),
             time: None,
             snippets: BTreeMap::new(),
+            bases: Default::default(),
             base: None,
         }
     }

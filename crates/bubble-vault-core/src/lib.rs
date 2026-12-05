@@ -7,6 +7,7 @@
 pub mod activity;
 pub mod add;
 pub mod adopt;
+pub mod bases;
 pub mod bookmark;
 pub mod capture;
 pub mod clean;

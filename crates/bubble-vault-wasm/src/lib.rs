@@ -3,6 +3,8 @@
 //! Every function takes the profile as TOML text (empty means defaults) and
 //! returns plain strings or JSON, so the plugin needs no generated types.
 
+use std::collections::BTreeMap;
+
 use bubble_vault_core::activity::{self, Bubble, Speaker};
 use bubble_vault_core::bookmark::{self, Bookmark, Planned};
 use bubble_vault_core::capture::{self, Capture, Kind};
@@ -64,8 +66,24 @@ pub fn load_profile(toml: &str) -> Result<String, JsError> {
         "planField": p.tasks.plan_field,
         "deadlineField": p.tasks.deadline_field,
         "navigationTileIcon": p.layout.navigation_tile_icon,
+        "referenceFiles": reference_files(&p),
     })
     .to_string())
+}
+
+/// The notes and Bases of the reference wikis of the wiki templates
+/// (`bases_from`): the files a snapshot and `planAdd` need for copies.
+fn reference_files(p: &bubble_vault_core::profile::Profile) -> Vec<String> {
+    use bubble_vault_core::bases::{reference_bases, reference_note};
+    let mut out: Vec<String> = p
+        .templates
+        .wiki
+        .iter()
+        .flat_map(|t| reference_note(t).into_iter().chain(reference_bases(t)))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// The note with one bubble appended. `at` is `YYYY-MM-DDTHH:MM`.
@@ -569,6 +587,9 @@ pub fn add_target(toml: &str, path: &str) -> Result<String, JsError> {
 /// { "page", "title" } | null }` for Add on the note at `path` (`path` is
 /// the new note to open; `tile` is the navigation page that should list a
 /// new wiki, see `addTile`). `taken` lists the vault-relative folders that already exist.
+/// `files` is a JSON object of vault path → text with the reference wikis'
+/// notes and Bases (`referenceFiles` of `loadProfile`), for copies.
+#[allow(clippy::too_many_arguments)]
 #[wasm_bindgen(js_name = planAdd)]
 pub fn plan_add(
     toml: &str,
@@ -578,12 +599,24 @@ pub fn plan_add(
     id: &str,
     taken: Vec<String>,
     base: Option<String>,
+    files: Option<String>,
 ) -> Result<String, JsError> {
     use bubble_vault_core::add::{self, Plan};
     let p = profile(toml)?;
-    let plan = add::plan(&p, path, text, at(&p, at_text)?, id, base.as_deref(), |f| {
-        taken.iter().any(|t| t == f)
-    })
+    let files = match files.as_deref() {
+        Some(json) => texts(&serde_json::from_str(json).map_err(js)?),
+        None => BTreeMap::new(),
+    };
+    let plan = add::plan_with(
+        &p,
+        path,
+        text,
+        at(&p, at_text)?,
+        id,
+        base.as_deref(),
+        &files,
+        |f| taken.iter().any(|t| t == f),
+    )
     .map_err(js)?;
     Ok(match plan {
         Plan::Bubble => serde_json::json!({ "bubble": true }),
@@ -680,15 +713,21 @@ fn parse_snapshot(snapshot_json: &str) -> Result<bubble_vault_core::rules::Snaps
             .and_then(|t| DateTime::parse(t).ok())
             .map(|at| at.time),
         base: input["base"].as_str().map(str::to_string),
-        snippets: input["snippets"]
-            .as_object()
-            .map(|m| {
-                m.iter()
-                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        snippets: texts(&input["snippets"]),
+        bases: texts(&input["bases"]),
     })
+}
+
+/// A `{ path: text }` object of the snapshot; missing or odd values are left out.
+fn texts(value: &Value) -> BTreeMap<String, String> {
+    value
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The AI prompt for a wiki or an event as `{ text, wiki, events }`; the
@@ -709,7 +748,8 @@ pub fn prompt(toml: &str, snapshot_json: &str, path: &str) -> Result<String, JsE
 /// Run every rule over a snapshot and return the findings as JSON.
 ///
 /// The snapshot is `{ "entries": [{ "path", "kind": "file" | "folder" }],
-/// "notes": { path: text }, "today": "YYYY-MM-DD", "base"?: "/vault/dir" }`. Each finding is
+/// "notes": { path: text }, "today": "YYYY-MM-DD", "base"?: "/vault/dir",
+/// "snippets"?: { path: css }, "bases"?: { path: text } }`. Each finding is
 /// `{ id, rule, path, line, message, auto, fix }`, where `fix` is null or a
 /// list of `{ op: "create" | "replace" | "rename" | "delete-empty-folder", … }`.
 #[wasm_bindgen]

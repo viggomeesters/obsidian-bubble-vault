@@ -47,6 +47,10 @@ pub struct Snapshot {
     pub base: Option<String>,
     /// The active CSS snippets by vault path (`.obsidian/snippets/x.css`).
     pub snippets: BTreeMap<String, String>,
+    /// The text of `.base` files by vault path: at least those next to the
+    /// wikis to check and those of the reference wikis (`bases_from`).
+    /// Bases left out are not checked; a rule never guesses their views.
+    pub bases: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -196,6 +200,7 @@ pub(crate) fn findings_for(
         time: Some(Time::new(14, 5).unwrap()),
         base: base.map(String::from),
         snippets: BTreeMap::new(),
+        bases: Default::default(),
     };
     check_all(profile, &snapshot)
         .into_iter()

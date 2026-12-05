@@ -3,6 +3,8 @@
 //! the dossiers folder otherwise (the inbox gets an event), a wiki gets a
 //! new event package, and an event gets a new bubble.
 
+use std::collections::BTreeMap;
+
 use crate::capture::{self, Capture, CaptureError, Kind, shorten};
 use crate::date::DateTime;
 use crate::profile::Profile;
@@ -75,6 +77,23 @@ pub fn plan(
     base: Option<&str>,
     taken: impl Fn(&str) -> bool,
 ) -> Result<Plan, AddError> {
+    plan_with(profile, path, text, at, id, base, &BTreeMap::new(), taken)
+}
+
+/// [`plan`] with `files` (vault path → text): the reference wiki's note and
+/// Bases of the wiki template's `bases_from`, so a new wiki gets copies of
+/// them (see [`crate::bases::new_wiki`]).
+#[allow(clippy::too_many_arguments)]
+pub fn plan_with(
+    profile: &Profile,
+    path: &str,
+    text: &str,
+    at: DateTime,
+    id: &str,
+    base: Option<&str>,
+    files: &BTreeMap<String, String>,
+    taken: impl Fn(&str) -> bool,
+) -> Result<Plan, AddError> {
     let here = folder(path);
     let create = |change: Change| {
         Ok(Plan::Create {
@@ -105,7 +124,7 @@ pub fn plan(
             .map_err(AddError::Capture)
             .and_then(create)
         }
-        _ => wiki(profile, &here, text, at, id, base, taken).map_err(AddError::Capture),
+        _ => wiki(profile, &here, text, at, id, base, files, taken).map_err(AddError::Capture),
     }
 }
 
@@ -131,6 +150,7 @@ fn wiki_parent(profile: &Profile, here: &str) -> String {
     if area { here.to_string() } else { dossiers }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn wiki(
     profile: &Profile,
     here: &str,
@@ -138,6 +158,7 @@ fn wiki(
     at: DateTime,
     id: &str,
     base: Option<&str>,
+    files: &BTreeMap<String, String>,
     taken: impl Fn(&str) -> bool,
 ) -> Result<Plan, CaptureError> {
     let title = capture::title(text);
@@ -171,20 +192,26 @@ fn wiki(
             base,
         },
     );
-    let blocks = template::wiki_template(profile, &parent, None, None)
-        .map_or(&[][..], |t| t.blocks.as_slice());
+    let t = template::wiki_template(profile, &parent, None, None);
+    let reference = t
+        .and_then(crate::bases::reference_note)
+        .and_then(|n| files.get(&n));
+    let (content, bases) = crate::bases::new_wiki(
+        profile,
+        t,
+        &here,
+        content,
+        files,
+        reference.map(String::as_str),
+    );
     let mut changes = vec![Change::Create {
         path: path.clone(),
         content,
     }];
-    changes.extend(
-        template::base_files(profile, blocks, &here)
-            .into_iter()
-            .map(|(file, content)| Change::Create {
-                path: format!("{here}/{file}"),
-                content,
-            }),
-    );
+    changes.extend(bases.into_iter().map(|(file, content)| Change::Create {
+        path: format!("{here}/{file}"),
+        content,
+    }));
     // The folder note of the wiki's folder lists it, when it is a navigation page.
     let page = (!parent.is_empty())
         .then(|| {

@@ -476,6 +476,7 @@ mod tests {
             base: None,
             time: None,
             snippets: Default::default(),
+            bases: Default::default(),
         }
     }
 

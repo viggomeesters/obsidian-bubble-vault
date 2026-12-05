@@ -421,6 +421,7 @@ mod tests {
             today: test_day(),
             time: None,
             snippets: Default::default(),
+            bases: Default::default(),
             base: None,
         }
     }

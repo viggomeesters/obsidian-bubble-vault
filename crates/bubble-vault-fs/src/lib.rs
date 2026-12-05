@@ -98,6 +98,7 @@ pub fn snapshot_with(
             }
         }
     }
+    let bases = bases(vault, profile, &entries, &links, &notes);
     Ok(Snapshot {
         entries,
         notes,
@@ -108,7 +109,42 @@ pub fn snapshot_with(
             .ok()
             .and_then(|p| p.to_str().map(str::to_string)),
         snippets: snippets(vault),
+        bases,
     })
+}
+
+/// The `.base` files next to a folder note (`<dir>/<dir>.md`): the Bases of
+/// wikis, reference wikis included. Hidden and ignored folders and symbolic
+/// links are skipped, like notes; files that cannot be read are left out.
+fn bases(
+    vault: &Path,
+    profile: &Profile,
+    entries: &[Entry],
+    links: &BTreeSet<String>,
+    notes: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for entry in entries {
+        let path = &entry.path;
+        if entry.kind != EntryKind::File
+            || !path.ends_with(".base")
+            || links.contains(path)
+            || is_skipped(path, &profile.folders.ignore)
+        {
+            continue;
+        }
+        let Some((folder, _)) = path.rsplit_once('/') else {
+            continue;
+        };
+        let name = folder.rsplit('/').next().unwrap_or(folder);
+        if !notes.contains_key(&format!("{folder}/{name}.md")) {
+            continue;
+        }
+        if let Ok(text) = fs::read_to_string(vault.join(path)) {
+            out.insert(path.clone(), text);
+        }
+    }
+    out
 }
 
 /// The files besides the snapshot's notes whose links a move may update

@@ -64,24 +64,53 @@ function scopeLabel(scope: Scope): string {
 	}
 }
 
-/** The vault tree plus the text of the notes in scope. */
-async function snapshot(app: App, scope: Scope): Promise<Snapshot> {
+/**
+ * The vault tree plus the text of the notes in scope, the `.base` files
+ * next to a wiki in scope, and the `reference` files (the reference wikis'
+ * notes and Bases, see `referenceFiles`). Findings stay filtered by scope.
+ */
+async function snapshot(
+	app: App,
+	scope: Scope,
+	reference: string[] = [],
+): Promise<Snapshot> {
 	const entries: Snapshot["entries"] = [];
 	const notes: Record<string, string> = {};
+	const baseFiles: TFile[] = [];
+	const wanted = new Set(reference);
 	for (const item of app.vault.getAllLoadedFiles()) {
 		if (item instanceof TFolder) {
 			if (!item.isRoot()) entries.push({ path: item.path, kind: "folder" });
 		} else if (item instanceof TFile) {
 			entries.push({ path: item.path, kind: "file" });
-			if (item.extension === "md" && inScope(item.path, scope)) {
+			if (item.extension === "md" && (inScope(item.path, scope) || wanted.has(item.path))) {
 				notes[item.path] = await app.vault.cachedRead(item);
+			} else if (item.extension === "base") {
+				baseFiles.push(item);
 			}
+		}
+	}
+	const bases: Record<string, string> = {};
+	for (const file of baseFiles) {
+		const folder = file.parent?.path ?? "";
+		const name = folder.slice(folder.lastIndexOf("/") + 1);
+		if (wanted.has(file.path) || (folder !== "/" && `${folder}/${name}.md` in notes)) {
+			bases[file.path] = await app.vault.cachedRead(file);
 		}
 	}
 	const base = vaultBase(app);
 	const now = stamp(new Date());
 	const snippets = await enabledSnippets(app);
-	return { entries, notes, today: now.slice(0, 10), now, base, snippets };
+	return { entries, notes, today: now.slice(0, 10), now, base, snippets, bases };
+}
+
+/** The reference wikis' notes and Bases of the profile; none when it does not load. */
+export function referenceFiles(toml: string): string[] {
+	try {
+		return core.loadProfile(toml).referenceFiles ?? [];
+	} catch {
+		return [];
+	}
 }
 
 /** The vault's folder on disk, for Finder buttons; undefined on mobile. */
@@ -115,13 +144,23 @@ async function enabledSnippets(app: App): Promise<Record<string, string>> {
 	return out;
 }
 
+/** The text of the reference wikis' notes and Bases that exist, for `planAdd`. */
+export async function referenceTexts(app: App, toml: string): Promise<Record<string, string>> {
+	const out: Record<string, string> = {};
+	for (const path of referenceFiles(toml)) {
+		const file = app.vault.getFileByPath(path);
+		if (file) out[path] = await app.vault.cachedRead(file);
+	}
+	return out;
+}
+
 /** Run the rules and keep the findings in scope. */
 export async function findings(
 	app: App,
 	toml: string,
 	scope: Scope,
 ): Promise<Finding[]> {
-	const all = core.check(toml, await snapshot(app, scope));
+	const all = core.check(toml, await snapshot(app, scope, referenceFiles(toml)));
 	return all.filter((f) => inScope(f.path, scope));
 }
 

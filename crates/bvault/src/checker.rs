@@ -136,6 +136,7 @@ pub(crate) fn fix_stdin(flags: &Flags) -> Result<Exit, String> {
             time: now().ok().map(|at| at.time),
             base: None,
             snippets: Default::default(),
+            bases: Default::default(),
         };
         (Profile::default(), empty)
     };

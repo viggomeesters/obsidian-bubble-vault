@@ -19,6 +19,17 @@ test("profile defaults and errors", () => {
     ["done", "cancelled"],
   );
   assert.throws(() => wasm.loadProfile("nope = 1"), /profile\.toml/);
+  assert.deepEqual(info.referenceFiles, []);
+  const ref = JSON.parse(
+    wasm.loadProfile(
+      '[[templates.wiki]]\ncategory = "work"\ntype = "project"\nfrontmatter = ""\nblocks = ["events", "tasks"]\nbases_from = "dossiers/ref"\n',
+    ),
+  );
+  assert.deepEqual(ref.referenceFiles, [
+    "dossiers/ref/ref-events.base",
+    "dossiers/ref/ref-taken.base",
+    "dossiers/ref/ref.md",
+  ]);
 });
 
 test("add bubble", () => {
@@ -198,7 +209,7 @@ test("profile settings read and write one key", () => {
   const s = JSON.parse(wasm.profileSettings(""));
   assert.equal(s.values["folders.inbox"], "inbox");
   assert.equal(s.values["rules.empty-folder"], "fix");
-  assert.equal(s.rules.length, 33);
+  assert.equal(s.rules.length, 35);
   assert.equal(s.values["folders.templates"], "");
   assert.equal(s.values["tasks.id_pattern"], "{code}-T{nn}");
   assert.equal(s.values["layers.adopt_bubble"], false);

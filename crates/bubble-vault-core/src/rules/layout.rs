@@ -691,7 +691,7 @@ fn list_item(text: &str) -> Option<&str> {
 /// when its label is the label of a `templates.project_meta` field (the
 /// profile's or locale's label, a built-in label of another locale, the
 /// label from its name, or the name).
-fn meta_field<'a>(profile: &'a Profile, part: &str) -> Option<&'a str> {
+pub(crate) fn meta_field<'a>(profile: &'a Profile, part: &str) -> Option<&'a str> {
     let label = part.strip_prefix("**")?.split_once("**")?.0.trim();
     let fields = &profile.templates.project_meta;
     // The label the bar renders wins; then an older label of the field: a
@@ -830,6 +830,7 @@ mod tests {
             today: test_day(),
             time: None,
             snippets: Default::default(),
+            bases: Default::default(),
             base: base.map(str::to_string),
         }
     }
