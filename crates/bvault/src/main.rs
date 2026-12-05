@@ -24,6 +24,7 @@ mod expect;
 mod find;
 mod identity;
 mod inbox;
+mod journal;
 mod mail;
 mod processed;
 mod raw;
@@ -71,6 +72,7 @@ USAGE:
   bvault move --vault <dir> --to <folder> [--note <path>] [--plain] [--at <YYYY-MM-DDTHH:MM>]
                 [--include-ignored] [--dry-run] [--allow-findings] [--json]
   bvault move <folder> <target> --vault <dir> [--include-ignored] [--dry-run] [--allow-findings] [--json]
+  bvault move recover --vault <dir> [--dry-run] [--json]
   bvault package <note> --vault <dir> [--include-ignored] [--dry-run] [--allow-findings] [--json]
   bvault assign <note> <owner> --vault <dir> [--new] [--at <YYYY-MM-DDTHH:MM>]
                 [--include-ignored] [--dry-run] [--allow-findings] [--json]
@@ -152,6 +154,11 @@ profile's folders (00-inbox -> inbox), the links that change and the
 folders left alone (conflicts); it writes nothing. adopt apply applies a
 saved plan, only when the vault is unchanged since, together with
 .bubble-vault/adopt-recovery.json; adopt recover undoes it with that file.
+move, package and assign keep their plan in .bubble-vault/move-recovery.json
+while they write. When a run stops halfway (a crash or a killed process) the
+file stays, the next move refuses, and move recover undoes the part that was
+applied: new files go aside to .bubble-vault/move-recovered-<n>/, nothing is
+deleted, and the journal is kept as move-recovered-<n>.json.
 task stage puts a file in a new package in the project's raw folder
 ([layers] raw), or without a raw layer in a dated package in the project
 itself (<project>/<YYYYMMDD>-<slug>/), with the next id from [tasks]
@@ -266,6 +273,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["apply"] => return writes::apply(&flags),
         ["check"] => return checker::check(&flags),
         ["move"] => return tasks::move_note(&flags),
+        ["move", "recover"] => return journal::recover_cmd(&flags),
         ["move", from, to] => return tasks::move_folder(&flags, from, to),
         ["package", note] => return tasks::package(&flags, note),
         ["assign", note, owner] => return assign::assign(&flags, note, owner),

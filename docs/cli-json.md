@@ -206,6 +206,16 @@ A folder matches a profile folder, or a folder a profile folder sits in (`contac
 
 `adopt recover` applies that undo in one transaction and renames the recovery file to `.bubble-vault/adopt-recovered-<n>.json`; nothing is deleted. It does not check findings, since it restores the old layout, but it refuses when a note it would restore was edited since. With `--json` it prints `bubble-vault.apply.v1` with an empty `findings`.
 
+## Move journal and `bvault move recover`
+
+```sh
+bvault move recover --vault ~/Notes [--dry-run] --json
+```
+
+`move`, `package` and `assign` write their plan (a `bubble-vault.write-set.v1` document) to `.bubble-vault/move-recovery.json` before a plan of two or more changes is applied, and remove it when the transaction ends, also when it was undone in process. The file stays only when the process stopped halfway, or when undoing a failed step failed too. While it is there, `move`, `package` and `assign` refuse (exit 2) with a pointer to `move recover`.
+
+`move recover` finds how far the stopped run got: one past the last change of the plan that is in place on disk (the transaction applies changes in order). It undoes those changes, last first, in one transaction: a rename goes back, an edit gets its old text back (refused when the note was edited since), and a created or copied file is moved to `.bubble-vault/move-recovered-<n>/<path>`, never deleted. A deleted empty folder is made again afterwards. The journal is renamed to `.bubble-vault/move-recovered-<n>.json`. When the vault no longer fits the journal it refuses (exit 2, `the vault no longer matches …`) and writes nothing. With `--json` it prints `bubble-vault.apply.v1` with `journal_changes` (the plan's length), `undone` (how many were applied), `recreated_folders` and an empty `findings`.
+
 ## `bvault fix --stdin`
 
 ```bash

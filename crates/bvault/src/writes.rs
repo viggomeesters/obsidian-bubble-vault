@@ -185,11 +185,38 @@ pub(crate) fn apply_plan(
     skipped: &[String],
     primary: Option<(&str, &str)>,
 ) -> Result<Exit, String> {
+    apply_plan_with(flags, root, profile, plan, skipped, primary, false)
+}
+
+/// [`apply_plan`] for `move`, `package` and `assign`: the plan is kept in
+/// the move journal while it is applied, for `bvault move recover`.
+pub(crate) fn apply_move_plan(
+    flags: &Flags,
+    root: &Path,
+    profile: &Profile,
+    plan: &WriteSet,
+    skipped: &[String],
+    primary: Option<(&str, &str)>,
+) -> Result<Exit, String> {
+    apply_plan_with(flags, root, profile, plan, skipped, primary, true)
+}
+
+fn apply_plan_with(
+    flags: &Flags,
+    root: &Path,
+    profile: &Profile,
+    plan: &WriteSet,
+    skipped: &[String],
+    primary: Option<(&str, &str)>,
+    journal: bool,
+) -> Result<Exit, String> {
     let new = new_findings(root, profile, plan, today(flags)?)?;
     let dry = flags.has("dry-run");
     let refused = !new.is_empty() && !flags.has("allow-findings");
     let applied = !dry && !refused;
-    if applied {
+    if applied && journal {
+        crate::journal::apply(root, plan)?;
+    } else if applied {
         bubble_vault_fs::apply(root, plan)?;
     }
     if flags.has("json") {

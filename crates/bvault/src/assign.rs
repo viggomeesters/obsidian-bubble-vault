@@ -73,7 +73,7 @@ pub(crate) fn assign(flags: &Flags, note: &str, owner: &str) -> Result<Exit, Str
     let moved = plan_owner_move_links(&profile, &snap, &m).map_err(|e| e.to_string())?;
     let mut plan = merge(made, moved);
     let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
-    writes::apply_plan(flags, &root, &profile, &plan, &skipped, Some((note, &text)))
+    writes::apply_move_plan(flags, &root, &profile, &plan, &skipped, Some((note, &text)))
 }
 
 /// The new dossier's changes, then the move. A change of the move to a
