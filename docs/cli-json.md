@@ -206,6 +206,18 @@ A folder matches a profile folder, or a folder a profile folder sits in (`contac
 
 `adopt recover` applies that undo in one transaction and renames the recovery file to `.bubble-vault/adopt-recovered-<n>.json`; nothing is deleted. It does not check findings, since it restores the old layout, but it refuses when a note it would restore was edited since. With `--json` it prints `bubble-vault.apply.v1` with an empty `findings`.
 
+## Move journal and `bvault move recover`
+
+```sh
+bvault move recover --vault ~/Notes [--dry-run] --json
+```
+
+`move`, `package` and `assign` write their plan (a `bubble-vault.write-set.v1` document) to `.bubble-vault/move-recovery.json` before a plan of two or more changes is applied, and remove it when the transaction ends with everything or nothing in place (the disk decides, not the error). The file stays only when the vault is partly done: the process stopped halfway, or undoing a failed step failed too; the error then ends with `the move is partly done: run bvault move recover to undo it`. While it is there, `move`, `package` and `assign` refuse (exit 2) with a pointer to `move recover`.
+
+`move recover` finds how far the stopped run got: one past the last change of the plan that is in place on disk (the transaction applies changes in order). Changes in that range whose old state is fully back (left by an undo that failed halfway) are skipped. It undoes the rest, last first, in one transaction: a rename goes back, an edit gets its old text back (refused when the note was edited since), and a created or copied file is moved to `.bubble-vault/move-recovered-<n>/<path>`, never deleted. Deleted empty folders are made again afterwards, parents first. Only then is the journal renamed to `.bubble-vault/move-recovered-<n>.json`, so a run that fails before that can be repeated. When the vault no longer fits the journal it refuses (exit 2, `the vault no longer matches …`) and writes nothing. With `--json` it prints `bubble-vault.apply.v1` with `journal_changes` (the plan's length), `undone` (how many changes it undid), `recreated_folders`, `journal_kept_as` and an empty `findings`.
+
+A run that finished but crashed before removing the journal is undone completely by `move recover`; to keep its result, remove the journal instead. Folders the move made for its targets may stay behind empty after recover. Other writers (`apply`, `adopt apply`, `wiki new`, `task stage`, the Obsidian plugin) do not look at the journal; a note they change in between makes recover refuse.
+
 ## `bvault fix --stdin`
 
 ```bash

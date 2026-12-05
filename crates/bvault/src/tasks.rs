@@ -302,7 +302,7 @@ fn move_to_owner(
         other => other.to_string(),
     })?;
     let skipped = writes::add_scope_links(flags, root, profile, snap, &mut plan)?;
-    writes::apply_plan(flags, root, profile, &plan, &skipped, Some((note, text)))
+    writes::apply_move_plan(flags, root, profile, &plan, &skipped, Some((note, text)))
 }
 
 /// `bvault move <folder> <target>`: move or rename a whole folder and
@@ -328,7 +328,7 @@ pub(crate) fn move_folder(flags: &Flags, from: &str, to: &str) -> Result<Exit, S
     })?;
     let mut plan = plan_folder_move(&profile, &snap, from, to).map_err(|e| e.to_string())?;
     let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
-    writes::apply_plan(flags, &root, &profile, &plan, &skipped, primary)
+    writes::apply_move_plan(flags, &root, &profile, &plan, &skipped, primary)
 }
 
 /// `bvault package <note>`: turn a loose note into `<slug>/<slug>.md` and
@@ -343,7 +343,7 @@ pub(crate) fn package(flags: &Flags, note: &str) -> Result<Exit, String> {
     let mut plan = plan_package(&profile, &snap, note).map_err(|e| e.to_string())?;
     let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
     let primary = snap.notes.get(note).map(|t| (note, t.as_str()));
-    writes::apply_plan(flags, &root, &profile, &plan, &skipped, primary)
+    writes::apply_move_plan(flags, &root, &profile, &plan, &skipped, primary)
 }
 
 /// `bvault task list`: the task notes and when each open one is due. Reads
