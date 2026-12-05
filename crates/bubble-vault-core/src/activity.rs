@@ -199,6 +199,13 @@ pub fn render_bubble_with(
     Ok(out)
 }
 
+/// True when `note` holds a bubble with invocation id `id`, whatever its
+/// content.
+pub fn has_invocation(note: &str, id: &str) -> bool {
+    let marker = invocation_marker(id);
+    note.lines().any(|l| l.trim_end() == marker)
+}
+
 /// When the note already holds a bubble with this invocation id: `Ok(true)`
 /// if it has the same content (header, text, author and source; the time
 /// may differ, as a retry happens later), an error otherwise.

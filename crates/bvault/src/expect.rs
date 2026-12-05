@@ -14,7 +14,15 @@ use crate::Flags;
 pub(crate) const CHANGED_SINCE_READ: &str = "changed_since_read";
 
 /// The commands that take `--expect-sha256`.
-pub(crate) const COMMANDS: [&str; 6] = ["move", "assign", "package", "bubble", "apply", "task"];
+pub(crate) const COMMANDS: [&str; 7] = [
+    "move",
+    "assign",
+    "package",
+    "bubble",
+    "apply",
+    "task",
+    "processed",
+];
 
 /// One `--expect-sha256` value: a hash for the command's note, or
 /// `<path>=<hash>` for any file in the vault.

@@ -160,6 +160,14 @@ bvault move --note inbox/20261201-roof/20261201-roof.md --to dossiers/house --va
 
 On an event or task, `move --note` takes the same route as Move note in the plugin: like `assign`, with the bubble "Moved from [[old]] to [[new]]" (source `Move note`), and the same check, transaction and `bubble-vault.apply.v1` output (`--dry-run`, `--allow-findings`, `--include-ignored`, `--at`). `--to` is the wiki's folder or its note. A `--to` that is no dossier or contact wiki is refused (exit 2), unless `--plain` is given: that moves the package into the folder as it is, as every other note moves (`bubble-vault.result.v1`). `--plain` without `--note` is an error. An event is a dated package note (`<slug>/<slug>.md`), as in the plugin; a loose note always takes the plain move.
 
+## `bvault processed <note> --target <wiki>[#Heading]`
+
+```bash
+bvault processed inbox/20261201-call/20261201-call.md --target dossiers/house#Roof --vault ~/Notes --json
+```
+
+Marks a source as processed into a wiki: `wiki_status: processed`, `wiki_processed_on` (`--on`, else the day of `--at`) and `wiki_target: "[[wiki]]"` or `"[[wiki#Heading]]"` on the source, and on the wiki the bubble "Processed [[source]]" (source `Processed`). `--target` is the wiki's folder or its note, optionally with `#Heading`; a target that is no existing dossier or contact wiki is refused (exit 2). It is safe to repeat: a field that already holds the value (quoted or not) is left alone, a source that is already processed keeps its day unless `--on` is given, and the bubble carries the invocation `processed:<16 hex of the source's name>`, so it is added once, by whoever repeats it, also after the source moved (two sources with the same file name share that id, as they share `[[name]]`). A repeat plans nothing (`nothing to do`). Another `--target` changes `wiki_target` and adds the bubble on the new wiki; the old wiki keeps its bubble. A wiki as source is refused. Output, check and transaction are those of `apply` (`bubble-vault.apply.v1`, `--dry-run`, `--allow-findings`, `--expect-sha256` for the source).
+
 ## `bvault adopt plan|apply|recover`
 
 ```bash
@@ -249,7 +257,7 @@ When a command fails with `--json`, it prints `{"schema": "bubble-vault.error.v1
 
 ### `--expect-sha256`
 
-`bubble`, `apply`, `move`, `package`, `assign` and `task status|plan|deadline|today --note` take `--expect-sha256 <sha256>` or `--expect-sha256 <path>=<sha256>` (repeatable; the hash is 64 hex characters, any case). Before anything is written, each named file must still have that SHA-256 (of its exact bytes); otherwise the command fails with exit 3, `code: "changed_since_read"` and nothing written, and the caller reads the file again. A missing file is refused the same way. A bare hash is the command's own note (`--note`, `<note>`, the folder note of `move <folder>`, and for `apply` the single `replace` of the write set; with more than one, name the path). The check uses the text the plan was made from (for `apply`: the file on disk), and when a file changes after that, before the write, the write set's drift check refuses it with the same exit 3 and `code`. Other commands refuse the flag (exit 2). This replaces a claim or lease: two writers of the same note collide on the hash.
+`bubble`, `apply`, `move`, `package`, `assign`, `processed` and `task status|plan|deadline|today --note` take `--expect-sha256 <sha256>` or `--expect-sha256 <path>=<sha256>` (repeatable; the hash is 64 hex characters, any case). Before anything is written, each named file must still have that SHA-256 (of its exact bytes); otherwise the command fails with exit 3, `code: "changed_since_read"` and nothing written, and the caller reads the file again. A missing file is refused the same way. A bare hash is the command's own note (`--note`, `<note>`, the folder note of `move <folder>`, and for `apply` the single `replace` of the write set; with more than one, name the path). The check uses the text the plan was made from (for `apply`: the file on disk), and when a file changes after that, before the write, the write set's drift check refuses it with the same exit 3 and `code`. Other commands refuse the flag (exit 2). This replaces a claim or lease: two writers of the same note collide on the hash.
 
 `bubble-vault.apply.v1` and `bubble-vault.result.v1` carry `sha256`: an object from vault path to the SHA-256 of every file the command writes text to (and of the command's own note when it only moves it; `apply` has no own note), at its path after the write, ready for the next `--expect-sha256`. A dry run lists the hashes the write would give; a write refused because of findings lists none.
 
