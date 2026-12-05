@@ -33,6 +33,7 @@ pub struct Profile {
     pub templates: Templates,
     pub links: Links,
     pub schema: Schema,
+    pub identity: Identity,
     pub rules: BTreeMap<String, RuleMode>,
 }
 
@@ -160,6 +161,15 @@ pub enum FinderMode {
     /// No Finder buttons: new notes get none and the check leaves existing
     /// ones alone.
     Off,
+}
+
+/// The frontmatter fields that identify a note across the whole vault,
+/// such as a mail's message id: `bvault resolve --key` finds a note by one,
+/// and `--source-id` gives back the note that already has it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Identity {
+    pub keys: Vec<String>,
 }
 
 /// The frontmatter contract: field formats and rules per kind of note,
@@ -734,6 +744,12 @@ impl Profile {
         for field in self.schema.formats.keys() {
             key("schema.formats", field)?;
         }
+        for (n, field) in self.identity.keys.iter().enumerate() {
+            key("identity.keys", field)?;
+            if self.identity.keys[..n].contains(field) {
+                return Err(format!("identity.keys: {field:?} is listed twice"));
+            }
+        }
         for (i, rule) in self.schema.rules.iter().enumerate() {
             let at = format!("schema.rules[{i}]");
             let folder = rule.folder.trim_matches('/');
@@ -832,6 +848,7 @@ impl Default for Profile {
             templates: Templates::default(),
             links: Links::default(),
             schema: Schema::default(),
+            identity: Identity::default(),
             rules: BTreeMap::new(),
         }
     }
