@@ -16,7 +16,7 @@ use crate::{Exit, Flags, load, writes};
 pub(crate) fn new(flags: &Flags, title: &str) -> Result<Exit, String> {
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
-    let folder = folder(flags.required("in")?)?;
+    let folder = relative(flags.required("in")?, "--in")?;
     let at = crate::clock::at(flags, &profile)?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
     let name = folder.rsplit('/').next().unwrap_or(&folder);
@@ -36,21 +36,25 @@ pub(crate) fn new(flags: &Flags, title: &str) -> Result<Exit, String> {
     writes::apply_plan(flags, &root, &profile, &plan, &[], None)
 }
 
-/// `--in` as a vault-relative folder: `.` and empty parts dropped; an
-/// absolute path or `..` refused.
-fn folder(raw: &str) -> Result<String, String> {
-    if raw.starts_with('/') || raw.starts_with('\\') {
-        return Err(format!("--in {raw}: give a folder relative to the vault"));
+/// `raw` (given as `what`, such as `--in`) as a vault-relative folder: `.`
+/// and empty parts dropped; an absolute path or `..` refused.
+pub(crate) fn relative(raw: &str, what: &str) -> Result<String, String> {
+    let absolute =
+        raw.starts_with('/') || raw.starts_with('\\') || raw.as_bytes().get(1) == Some(&b':');
+    if absolute {
+        return Err(format!("{what} {raw}: give a folder relative to the vault"));
     }
     let parts: Vec<&str> = raw
         .split(['/', '\\'])
         .filter(|p| !p.is_empty() && *p != ".")
         .collect();
     if parts.contains(&"..") {
-        return Err(format!("--in {raw}: the folder must stay inside the vault"));
+        return Err(format!(
+            "{what} {raw}: the folder must stay inside the vault"
+        ));
     }
     if parts.is_empty() {
-        return Err("--in needs a folder".into());
+        return Err(format!("{what} needs a folder"));
     }
     Ok(parts.join("/"))
 }
