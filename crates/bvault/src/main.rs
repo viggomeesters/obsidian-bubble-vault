@@ -191,7 +191,8 @@ write-check, apply, version, profile check, event path, bubble, capture,
 task (with --note), task list, inbox list, task stage, raw adopt, move, package, assign, wiki new, resolve, prompt, find
 and adopt apply|recover (adopt plan always prints JSON).
 Exit codes: 0 done and clean, 1 findings (check, write-check, apply),
-2 error (bad arguments, profile, or a read or write that failed).
+2 error (bad arguments, profile, or a read or write that failed),
+3 changed_since_read (--expect-sha256).
 Use --text=<value> for text that starts with --.";
 
 fn main() -> ExitCode {
@@ -201,7 +202,11 @@ fn main() -> ExitCode {
         Ok(Exit::Findings) => ExitCode::from(1),
         Err(message) => {
             eprintln!("bvault: {message}");
-            let changed = message.starts_with(&format!("{}:", expect::CHANGED_SINCE_READ));
+            // With --expect-sha256, a file that changed between reading and
+            // writing (the write set's drift check) is the same refusal.
+            let changed = message.starts_with(&format!("{}:", expect::CHANGED_SINCE_READ))
+                || (args.iter().any(|a| a.starts_with("--expect-sha256"))
+                    && message.contains("changed since planning"));
             if args.iter().any(|a| a == "--json") {
                 let mut out = serde_json::json!({"schema": report::ERROR_SCHEMA, "error": message});
                 if changed {

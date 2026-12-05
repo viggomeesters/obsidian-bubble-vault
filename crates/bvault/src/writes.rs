@@ -134,26 +134,22 @@ pub(crate) fn apply(flags: &Flags) -> Result<Exit, String> {
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
     let plan = parse_write_set(&read_stdin()?)?;
-    // A bare --expect-sha256 is for the one note the write set edits.
-    let edited: Vec<(&str, &str)> = plan
+    // A bare --expect-sha256 is for the one note the write set edits. The
+    // file on disk is checked, not the write set's `before`.
+    let edited: Vec<&str> = plan
         .changes
         .iter()
         .filter_map(|c| match c {
-            Change::Replace { path, before, .. } => Some((path.as_str(), before.as_str())),
+            Change::Replace { path, .. } => Some(path.as_str()),
             _ => None,
         })
         .collect();
     let primary = match edited.as_slice() {
-        [one] => Some(one.0),
+        [one] => Some(*one),
         _ => None,
     };
     let expects = crate::expect::parse(flags)?;
-    crate::expect::check(&expects, &root, primary, |p| {
-        edited
-            .iter()
-            .find(|(path, _)| *path == p)
-            .map(|(_, before)| (*before).to_string())
-    })?;
+    crate::expect::check(&expects, &root, primary, |_| None)?;
     apply_plan(flags, &root, &profile, &plan, &[], None)
 }
 
@@ -204,7 +200,8 @@ pub(crate) fn apply_plan(
             "changes": plan.changes.iter().map(change_summary).collect::<Vec<_>>(),
             "findings": new.iter().map(|f| finding_json(profile, f)).collect::<Vec<_>>(),
             "skipped_links": skipped,
-            "sha256": crate::expect::hashes(plan, primary),
+            // A refused write gives no hashes: nothing was written.
+            "sha256": if refused { Default::default() } else { crate::expect::hashes(plan, primary) },
         });
         println!("{out}");
     } else {

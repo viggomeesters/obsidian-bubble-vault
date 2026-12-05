@@ -216,7 +216,24 @@ fn apply_checks_the_before_text_of_the_one_edited_note() {
         &set,
     );
     refused(&out);
+    // The file changed after it was read: the disk is checked, not stdin.
     let good = sha(HOUSE.1);
+    fs::write(v.join(HOUSE.0), format!("{}edit\n", HOUSE.1)).unwrap();
+    refused(&bvault_in(
+        &v,
+        &[
+            "apply",
+            "--allow-findings",
+            "--expect-sha256",
+            &good,
+            "--json",
+        ],
+        &set,
+    ));
+    // Without --expect-sha256 the drift check refuses it as before (exit 2).
+    let out = bvault_in(&v, &["apply", "--allow-findings", "--json"], &set);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    fs::write(v.join(HOUSE.0), HOUSE.1).unwrap();
     let out = bvault_in(
         &v,
         &[
