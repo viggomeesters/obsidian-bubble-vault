@@ -113,14 +113,62 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out
 }
 
-/// True when the note sits in the rule's folder and has every `match` value.
+/// True when the note sits in the rule's folder, is not excluded and has
+/// every `match` value.
 fn matches(rule: &SchemaRule, path: &str, text: &str) -> bool {
     let folder = rule.folder.trim_matches('/');
     (folder.is_empty() || path.starts_with(&format!("{folder}/")))
+        && !rule.exclude.iter().any(|pattern| glob(pattern, path))
         && rule
             .matches
             .iter()
             .all(|(key, want)| frontmatter::get(text, key).as_deref() == Some(want.as_str()))
+}
+
+/// True when a vault-relative path matches a glob: a `**` segment stands
+/// for any number of folders, `*` and `?` match within one name. Both
+/// levels run in time linear in pattern × path, whatever the pattern.
+fn glob(pattern: &str, path: &str) -> bool {
+    let pattern: Vec<&str> = pattern.split('/').collect();
+    let path: Vec<&str> = path.split('/').collect();
+    let (n, m) = (pattern.len(), path.len());
+    // fits[i][j]: pattern[i..] matches path[j..].
+    let mut fits = vec![vec![false; m + 1]; n + 1];
+    fits[n][m] = true;
+    for i in (0..n).rev() {
+        for j in (0..=m).rev() {
+            fits[i][j] = if pattern[i] == "**" {
+                fits[i + 1][j] || (j < m && fits[i][j + 1])
+            } else {
+                j < m && name_matches(pattern[i], path[j]) && fits[i + 1][j + 1]
+            };
+        }
+    }
+    fits[0][0]
+}
+
+/// Wildcard match of one name, by character: back up only to the last `*`.
+fn name_matches(pattern: &str, name: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let s: Vec<char> = name.chars().collect();
+    let (mut i, mut j) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while j < s.len() {
+        if i < p.len() && (p[i] == '?' || p[i] == s[j]) {
+            i += 1;
+            j += 1;
+        } else if i < p.len() && p[i] == '*' {
+            star = Some((i, j));
+            i += 1;
+        } else if let Some((at, from)) = star {
+            star = Some((at, from + 1));
+            i = at + 1;
+            j = from + 1;
+        } else {
+            return false;
+        }
+    }
+    p[i..].iter().all(|c| *c == '*')
 }
 
 /// The values of a field: one wikilink as is (an unquoted `[[a]]` is no
@@ -280,6 +328,77 @@ required = ["id"]
             .unwrap()
             .message;
         assert_eq!(message, "Missing `status` for type: task.");
+    }
+
+    #[test]
+    fn exclude_leaves_matching_paths_to_other_rules() {
+        let p = profile(
+            r#"
+[schema.formats]
+created = "date"
+
+[[schema.rules]]
+folder = "dossiers"
+required = ["type"]
+exclude = ["**/extracted.md", "dossiers/*/2026*-call-*.md", "dossiers/x/bron/**"]
+
+[[schema.rules]]
+folder = "dossiers"
+required = ["title"]
+"#,
+        );
+        let found = findings_for(
+            &p,
+            &[
+                ("dossiers/a/e/extracted.md", "# extract\n"),
+                ("dossiers/extracted.md", "# extract\n"),
+                ("dossiers/a/20260722-1158-call-phone.md", "# call\n"),
+                (
+                    "dossiers/a/e/20260722-1158-call-phone.md",
+                    "---\ntitle: t\n---\n",
+                ),
+                (
+                    "dossiers/x/bron/THE-1/plan.md",
+                    "---\ntitle: t\ncreated: nope\n---\n",
+                ),
+                ("dossiers/x/bronnen.md", "---\ntitle: t\n---\n"),
+            ],
+            None,
+        );
+        let mut got = rules(&found);
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                (REQUIRED, "dossiers/a/20260722-1158-call-phone.md", None),
+                (REQUIRED, "dossiers/a/e/20260722-1158-call-phone.md", None),
+                (REQUIRED, "dossiers/a/e/extracted.md", None),
+                (REQUIRED, "dossiers/extracted.md", None),
+                (REQUIRED, "dossiers/x/bronnen.md", None),
+                (VALUE, "dossiers/x/bron/THE-1/plan.md", Some(3)),
+            ]
+        );
+    }
+
+    #[test]
+    fn glob_matches_names_and_folders() {
+        assert!(glob("**/extracted.md", "extracted.md"));
+        assert!(glob("**/extracted.md", "a/b/extracted.md"));
+        assert!(!glob("**/extracted.md", "a/not-extracted.md"));
+        assert!(glob("a/*.md", "a/x.md"));
+        assert!(!glob("a/*.md", "a/b/x.md"));
+        assert!(glob("a/**", "a/b/c.md"));
+        assert!(glob("a/?.md", "a/é.md"));
+        assert!(!glob("a/?.md", "a/ab.md"));
+        assert!(glob("a/**/b.md", "a/b.md"));
+        assert!(glob("a/**/b.md", "a/x/y/b.md"));
+        assert!(!glob("*??.md", "€.md"));
+        assert!(glob("*?.md", "😀.md"));
+        assert!(!glob("*???.md", "😀.md"));
+        // Hostile patterns stay fast: no exponential backtracking.
+        assert!(!glob("*a*a*a*a*a*a*a*a*b", &"a".repeat(200)));
+        let deep = format!("{}y.md", "d/".repeat(40));
+        assert!(!glob(&format!("{}x.md", "**/".repeat(20)), &deep));
     }
 
     #[test]
@@ -481,6 +600,34 @@ required = ["type"]
             ),
             ("[[schema.rules]]\nvalues = { status = [\"\"] }\n", "empty"),
             ("[[schema.rules]]\nrequired = [\"a\", \"a\"]\n", "twice"),
+            (
+                "[[schema.rules]]\nrequired = [\"a\"]\nexclude = [\"\"]\n",
+                "path glob inside the vault",
+            ),
+            (
+                "[[schema.rules]]\nrequired = [\"a\"]\nexclude = [\"a/../b\"]\n",
+                "path glob inside the vault",
+            ),
+            (
+                "[[schema.rules]]\nrequired = [\"a\"]\nexclude = [\"a/./b\"]\n",
+                "path glob inside the vault",
+            ),
+            (
+                "[[schema.rules]]\nrequired = [\"a\"]\nexclude = [\"a//b\"]\n",
+                "path glob inside the vault",
+            ),
+            (
+                "[[schema.rules]]\nrequired = [\"a\"]\nexclude = [\"a/\"]\n",
+                "a/**",
+            ),
+            (
+                "[[schema.rules]]\nrequired = [\"a\"]\nexclude = [\"/a\"]\n",
+                "vault-relative",
+            ),
+            (
+                "[[schema.rules]]\nrequired = [\"a\"]\nexclude = [\"a\\\\b\"]\n",
+                "path glob inside the vault",
+            ),
         ] {
             let error = Profile::from_toml(text).unwrap_err().to_string();
             assert!(error.contains(wanted), "{text}: {error}");
