@@ -242,3 +242,91 @@ fn assign_new_refuses_a_nested_dossiers_folder_that_is_no_navigation_page() {
     assert!(dir.join("inbox/20261201-roof/20261201-roof.md").is_file());
     fs::remove_dir_all(&dir).unwrap();
 }
+
+const EVENT: &str = "inbox/20261201-call/20261201-call.md";
+
+fn with_event(name: &str) -> PathBuf {
+    let v = vault(name);
+    fs::create_dir_all(v.join("inbox/20261201-call")).unwrap();
+    fs::write(v.join(EVENT), "---\ntype: event\n---\n\n# Call\n").unwrap();
+    v
+}
+
+#[test]
+fn assign_new_with_a_path_makes_the_wiki_at_that_path() {
+    let v = with_event("assign-path");
+    let out = bvault(
+        &v,
+        &["assign", EVENT, "contacts/people/ada-lovelace", "--new"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let card = read(&v, "contacts/people/ada-lovelace/ada-lovelace.md");
+    assert!(card.contains("category: \"person\"\n"), "{card}");
+    assert!(card.contains("contact_kind: person\n"), "{card}");
+    assert_eq!(id_of(&card).len(), 36, "{card}");
+    assert!(
+        read(&v, "contacts/people/people.md")
+            .contains("[[contacts/people/ada-lovelace/ada-lovelace|"),
+        "the tile is on the people page"
+    );
+    let moved = "contacts/people/ada-lovelace/20261201-call/20261201-call.md";
+    let note = read(&v, moved);
+    assert!(note.contains("> Assigned to [[ada-lovelace]]\n"), "{note}");
+    assert!(!v.join("inbox/20261201-call").exists());
+    assert!(!v.join("dossiers/contacts-people-ada-lovelace").exists());
+
+    // A last part with a title keeps it; its folder is the slug.
+    fs::create_dir_all(v.join("inbox/20261201-call")).unwrap();
+    fs::write(v.join(EVENT), "---\ntype: event\n---\n\n# Call\n").unwrap();
+    let out = bvault(
+        &v,
+        &["assign", EVENT, "./contacts/people/Grace Hopper/", "--new"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let card = read(&v, "contacts/people/grace-hopper/grace-hopper.md");
+    assert!(card.contains("name: \"Grace Hopper\"\n"), "{card}");
+    assert!(
+        v.join("contacts/people/grace-hopper/20261201-call/20261201-call.md")
+            .is_file()
+    );
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn assign_new_with_a_plain_name_still_makes_a_dossier() {
+    let v = with_event("assign-plain");
+    let out = bvault(&v, &["assign", EVENT, "Garden", "--new"]);
+    assert!(out.status.success(), "{out:?}");
+    let wiki = read(&v, "dossiers/garden/garden.md");
+    assert!(wiki.contains("category: \"dossier\"\n"), "{wiki}");
+    assert!(
+        v.join("dossiers/garden/20261201-call/20261201-call.md")
+            .is_file()
+    );
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn assign_new_refuses_a_path_out_of_the_vault_or_a_taken_name() {
+    let v = with_event("assign-escape");
+    for (owner, message) in [
+        ("../people/eve", "must stay inside the vault"),
+        ("contacts/../../eve", "must stay inside the vault"),
+        ("/tmp/eve", "relative to the vault"),
+        ("C:/eve", "relative to the vault"),
+        ("dossiers/house", "would make dossiers/house-2/house-2.md"),
+        ("contacts/acme", "would make dossiers/acme/acme.md"),
+        ("projects/apollo", "projects/projects.md is missing"),
+    ] {
+        let out = bvault(&v, &["assign", EVENT, owner, "--new"]);
+        assert_eq!(out.status.code(), Some(2), "{owner}: {out:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(message), "{owner}: {err}");
+    }
+    assert!(v.join(EVENT).is_file(), "nothing moved");
+    for made in ["dossiers/house-2", "dossiers/acme", "dossiers/eve", "eve"] {
+        assert!(!v.join(made).exists(), "{made}");
+    }
+    assert!(!v.join("contacts/acme").exists());
+    fs::remove_dir_all(&v).unwrap();
+}

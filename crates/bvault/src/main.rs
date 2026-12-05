@@ -137,7 +137,9 @@ listed, unless --include-ignored is given; .obsidian is never touched.
 assign moves an event or task package into the dossier or contact wiki
 <owner> (a folder), with Back, Finder, owner links, an automatic task
 category and an Assigned to bubble; --new makes <owner> as a new dossier
-first. It updates links and writes like package.
+first, or, when <owner> is a path such as contacts/people/ada, a new wiki
+at exactly that path from its parent's navigation page and template.
+It updates links and writes like package.
 wiki new makes a wiki as + New wiki does from the navigation page of
 --in (<folder>/<name>.md): a dossier, or a person or organization contact
 card, from the profile's wiki template for that folder, with a new {id},

@@ -3,15 +3,18 @@
 //! as `apply`.
 
 use bubble_vault_core::move_note::{OwnerAction, OwnerMove, plan_owner_move_links};
+use bubble_vault_core::slug::slugify;
 use bubble_vault_core::writeset::apply_to_snapshot;
-use bubble_vault_core::{Change, WriteSet};
+use bubble_vault_core::{Change, Profile, WriteSet};
 use bubble_vault_fs::inside;
 
 use crate::checker::{snapshot, today};
 use crate::{Exit, Flags, load, wiki, writes};
 
 /// `owner` is a wiki folder (or its wiki note); with `--new` it is the name
-/// of a new dossier, made like New wiki makes it.
+/// of a new dossier, made like New wiki makes it, or a path such as
+/// `contacts/people/ada`: a new wiki at exactly that path, made from the
+/// navigation page of its parent folder with that folder's template.
 pub(crate) fn assign(flags: &Flags, note: &str, owner: &str) -> Result<Exit, String> {
     let (vault, profile, _) = load(flags)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
@@ -24,15 +27,34 @@ pub(crate) fn assign(flags: &Flags, note: &str, owner: &str) -> Result<Exit, Str
     // A new dossier: its files and its tile first, then the move into it.
     let mut made: Vec<Change> = Vec::new();
     let (snap, owner) = if flags.has("new") {
-        let dossiers = profile.folders.dossiers.trim_matches('/');
-        let name = dossiers.rsplit('/').next().unwrap_or(dossiers);
-        let page = format!("{dossiers}/{name}.md");
-        if !snap.notes.contains_key(&page) {
+        let new = new_owner(&profile, owner)?;
+        if !snap.notes.contains_key(&new.page) {
+            let hint = if new.wanted.is_some() {
+                " (an owner with / or \\ is a path; give a name without them for a dossier)"
+            } else {
+                ""
+            };
             return Err(format!(
-                "{page} is missing; --new makes the dossier from there"
+                "{} is missing; --new makes the wiki from there{hint}",
+                new.page
             ));
         }
-        let (path, changes) = wiki::plan(&profile, &snap, &page, owner, at, base)?;
+        if let Some(wanted) = &new.wanted {
+            inside(&root, wanted)?;
+        }
+        let (path, changes) = wiki::plan(&profile, &snap, &new.page, &new.title, at, base)?;
+        // A path names exactly where the wiki goes: a taken name (-2), a
+        // name cut short or a folder that is no wiki area (the dossiers
+        // folder) is refused.
+        if let Some(wanted) = &new.wanted
+            && path.rsplit_once('/').map(|(d, _)| d) != Some(wanted.as_str())
+        {
+            return Err(format!(
+                "--new {owner} would make {path}, not a wiki in {wanted}; \
+                 a taken name or a folder that is no wiki area is refused \
+                 (assign to an existing wiki without --new)"
+            ));
+        }
         made = changes;
         let with = apply_to_snapshot(
             &profile,
@@ -74,6 +96,46 @@ pub(crate) fn assign(flags: &Flags, note: &str, owner: &str) -> Result<Exit, Str
     let mut plan = merge(made, moved);
     let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
     writes::apply_move_plan(flags, &root, &profile, &plan, &skipped, Some((note, &text)))
+}
+
+/// Where a `--new` owner is made: the navigation page, the title and, for a
+/// path, the folder the new wiki must be.
+struct NewOwner {
+    page: String,
+    title: String,
+    wanted: Option<String>,
+}
+
+/// A plain name becomes a dossier, as before; a path (with `/`) becomes a
+/// wiki at that path, made from the navigation page of its parent folder.
+/// A path out of the vault is refused.
+fn new_owner(profile: &Profile, owner: &str) -> Result<NewOwner, String> {
+    let dossier = |title: &str| {
+        let dossiers = profile.folders.dossiers.trim_matches('/');
+        let name = dossiers.rsplit('/').next().unwrap_or(dossiers);
+        NewOwner {
+            page: format!("{dossiers}/{name}.md"),
+            title: title.to_string(),
+            wanted: None,
+        }
+    };
+    if !owner.contains(['/', '\\']) && owner != ".." {
+        return Ok(dossier(owner));
+    }
+    let path = wiki::relative(owner, "--new")?;
+    let Some((parent, title)) = path.rsplit_once('/') else {
+        // `garden/` is still a plain name.
+        return Ok(dossier(&path));
+    };
+    let name = parent.rsplit('/').next().unwrap_or(parent);
+    // The last part is the title; its folder is its slug, as + New wiki
+    // names it (`Ada Lovelace` → `ada-lovelace`).
+    let slug = slugify(title).unwrap_or_else(|| "wiki".to_string());
+    Ok(NewOwner {
+        page: format!("{parent}/{name}.md"),
+        title: title.to_string(),
+        wanted: Some(format!("{parent}/{slug}")),
+    })
 }
 
 /// The new dossier's changes, then the move. A change of the move to a
