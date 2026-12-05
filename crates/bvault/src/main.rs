@@ -366,6 +366,9 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["task", "from-note"] => tasks::from_note(&flags),
         ["task", "list"] => tasks::list(&flags),
         ["inbox", "list"] => inbox::list(&flags),
+        ["resolve", _] if flags.has("key") => {
+            Err("resolve takes an id or --key key=value, not both".into())
+        }
         ["resolve", id] => raw::resolve(&flags, id),
         ["resolve"] => identity::resolve(&flags, flags.required("key")?),
         ["prompt", note] => raw::prompt(&flags, note),

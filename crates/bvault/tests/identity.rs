@@ -156,6 +156,13 @@ fn raw_adopt_and_task_stage_find_the_package_they_made() {
     let staged = json(&bvault(&v, &stage));
     assert_eq!(staged["existing"], true);
     assert!(v.join("inbox/task.txt").is_file(), "nothing moved");
+    let mut dry = stage.to_vec();
+    dry.push("--dry-run");
+    let dry = json(&bvault(&v, &dry));
+    assert_eq!(
+        (dry["existing"].clone(), dry["dry_run"].clone()),
+        (true.into(), true.into())
+    );
     fs::remove_dir_all(&v).unwrap();
 }
 
@@ -189,6 +196,52 @@ Hi\r\n";
     let again = json(&bvault(&v, &args));
     assert_eq!(again["existing"], true);
     assert_eq!(again["path"], path.as_str());
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn the_source_note_itself_is_no_existing_package() {
+    let v = base("own");
+    fs::write(v.join("inbox/x.md"), "---\nmail_id: m-5\n---\n\n# X\n").unwrap();
+    let adopt = [
+        "raw",
+        "adopt",
+        "inbox/x.md",
+        "--into",
+        "dossiers/house/raw",
+        "--source-id",
+        "mail_id=m-5",
+        "--allow-findings",
+        "--json",
+    ];
+    let first = json(&bvault(&v, &adopt));
+    assert_eq!(first["applied"], true, "{first}");
+    assert!(first.get("existing").is_none());
+
+    // A plain note with the value is no package: refuse, write nothing.
+    fs::write(
+        v.join("dossiers/house/plain.md"),
+        "---\nmail_id: m-6\n---\n",
+    )
+    .unwrap();
+    fs::write(v.join("inbox/y.txt"), "y\n").unwrap();
+    let before = notes(&v);
+    failed(
+        &bvault(
+            &v,
+            &[
+                "task",
+                "stage",
+                "inbox/y.txt",
+                "--project",
+                "dossiers/house",
+                "--source-id",
+                "mail_id=m-6",
+            ],
+        ),
+        "no raw package",
+    );
+    assert_eq!(notes(&v), before);
     fs::remove_dir_all(&v).unwrap();
 }
 
@@ -247,6 +300,31 @@ fn bad_keys_doubles_and_unsupported_commands_are_errors() {
         &bvault(&v, &["package", "inbox/x.md", "--source-id", "mail_id=1"]),
         "not supported",
     );
+
+    failed(
+        &bvault(&v, &["resolve", "HOUSE-R01", "--key", "mail_id=m-1"]),
+        "not both",
+    );
+    // A value the planner set itself is never overwritten.
+    failed(
+        &bvault(
+            &v,
+            &[
+                "capture",
+                "bookmark",
+                "https://example.com/b",
+                "--source-id",
+                "url=https://other.test/",
+            ],
+        ),
+        "would change it",
+    );
+    fs::write(
+        v.join(".bubble-vault/profile.toml"),
+        "[identity]\nkeys = [\"id\"]\n",
+    )
+    .unwrap();
+    failed(&capture("id=1"), "package id");
 
     // A profile without [identity] says so.
     fs::write(v.join(".bubble-vault/profile.toml"), "").unwrap();

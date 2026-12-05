@@ -746,6 +746,11 @@ impl Profile {
         }
         for (n, field) in self.identity.keys.iter().enumerate() {
             key("identity.keys", field)?;
+            if field == "id" {
+                return Err(
+                    "identity.keys: \"id\" is the package id bvault sets itself; use a field of the source (mail_id, url, ...)".into(),
+                );
+            }
             if self.identity.keys[..n].contains(field) {
                 return Err(format!("identity.keys: {field:?} is listed twice"));
             }

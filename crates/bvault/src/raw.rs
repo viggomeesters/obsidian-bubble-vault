@@ -107,10 +107,16 @@ pub(crate) fn package(flags: &Flags, file: &str, purpose: Purpose) -> Result<Exi
         .map(|(id, _)| id)
         .collect();
     let source_id = crate::identity::source_id(flags, &profile)?;
-    if let Some(id) = &source_id
-        && let Some(path) = crate::identity::existing(&profile, &notes, id)?
-    {
-        return existing(flags, &notes, &path, id);
+    if let Some(id) = &source_id {
+        // The source note itself may carry the value; it is no package yet.
+        // A source that is gone (moved by an earlier run) is no reason to
+        // fail: the package it went into is what the importer wants back.
+        let own = file.trim_start_matches("./");
+        let others: Vec<(String, String)> =
+            notes.iter().filter(|(p, _)| p != own).cloned().collect();
+        if let Some(path) = crate::identity::existing(&profile, &others, id)? {
+            return existing(flags, &others, &path, id);
+        }
     }
     let found = find_source(&root, file)?;
     let (origin, recorded) = match &found {
@@ -225,12 +231,20 @@ fn existing(
         .iter()
         .find(|(p, _)| p == path)
         .map_or("", |(_, t)| t.as_str());
-    let package_id = bubble_vault_core::frontmatter::get(text, "id").unwrap_or_default();
+    let get = |key: &str| bubble_vault_core::frontmatter::get(text, key);
+    let package_id = get("id").ok_or_else(|| {
+        format!(
+            "{path} already has {}={} but is no raw package (it has no id); nothing written",
+            id.key, id.value
+        )
+    })?;
     if flags.has("json") {
         let out = json!({
             "schema": RAW_SCHEMA,
             "id": package_id,
             "path": path,
+            "file": null,
+            "source": get("source"),
             "applied": false,
             "dry_run": flags.has("dry-run"),
             "existing": true,

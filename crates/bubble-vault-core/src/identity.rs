@@ -64,9 +64,21 @@ pub fn find<'a>(
     found
 }
 
-/// `text` with the identity field set.
+/// `text` with the identity field set. A field the note already holds with
+/// another value (a URL the planner cleaned up, say) is never overwritten.
 pub fn stamp(text: &str, id: &SourceId) -> Result<String, String> {
-    frontmatter::set(text, &id.key, Some(&yaml_string(&id.value))).map_err(|e| e.to_string())
+    match frontmatter::get(text, &id.key) {
+        Some(v) if v.trim() == id.value => Ok(text.to_string()),
+        Some(v) => Err(format!(
+            "the new note already sets {} to {:?}; --source-id {}={} would change it",
+            id.key,
+            v.trim(),
+            id.key,
+            id.value
+        )),
+        None => frontmatter::set(text, &id.key, Some(&yaml_string(&id.value)))
+            .map_err(|e| e.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -104,5 +116,11 @@ mod tests {
         assert_eq!(find(&p, &id, notes), ["dossiers/x/a.md", "inbox/b.md"]);
         let stamped = stamp("---\ntype: note\n---\n\n# A\n", &id).unwrap();
         assert_eq!(find(&p, &id, [("n.md", stamped.as_str())]), ["n.md"]);
+        assert_eq!(
+            stamp(&stamped, &id).unwrap(),
+            stamped,
+            "same value: no change"
+        );
+        assert!(stamp("---\nmail_id: other\n---\n", &id).is_err());
     }
 }
