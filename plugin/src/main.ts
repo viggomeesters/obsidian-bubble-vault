@@ -38,6 +38,7 @@ import {
 	type ProfileInfo,
 } from "./core.ts";
 import { registerBlocks } from "./blocks.ts";
+import { log, logError, startLog } from "./log.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
 import {
 	attachmentName,
@@ -83,6 +84,8 @@ type Target = { editor: Editor; file: TFile } | { editor: null; file: TFile };
 
 export default class BubbleVaultPlugin extends Plugin {
 	async onload(): Promise<void> {
+		startLog(this.app.vault.adapter);
+		this.register(() => startLog(null));
 		this.registerView(VIEW_TYPE, (leaf) => new ActionsView(leaf, this));
 		this.registerView(
 			CHECKER_VIEW,
@@ -465,10 +468,21 @@ export default class BubbleVaultPlugin extends Plugin {
 					? [`Fix by hand (${left.length}):`, ...left.map((m) => `• ${m}`)]
 					: []),
 			];
+			void log({
+				action: "fix-note",
+				path: file.path,
+				result: done.length > 0 ? "fixed" : left.length > 0 ? "by-hand" : "clean",
+				messages: [
+					...done.map((d) => `done: ${d}`),
+					...skipped.map((s) => `skipped: ${s}`),
+					...left.map((m) => `left: ${m}`),
+				],
+			});
 			// Skipped fixes and what is left stay on screen until clicked away.
 			new Notice(lines.join("\n"), skipped.length + left.length > 0 ? 0 : 4000);
 			return left.length;
 		} catch (error) {
+			void logError("fix-note", error, file.path);
 			fail(error, 0);
 			return 0;
 		}
@@ -603,6 +617,7 @@ export default class BubbleVaultPlugin extends Plugin {
 				return;
 			}
 			await applyFix(this.app, fresh.fix);
+			void log({ action: "fix-finding", path, result: "fixed", messages: [`${id}: ${fresh.message}`] });
 			new Notice(`Fixed: ${fresh.message}`);
 		} catch (error) {
 			fail(error);
@@ -1288,6 +1303,7 @@ function fail(error: unknown, duration = 8000): void {
 	const message = error instanceof Error ? error.message : String(error);
 	new Notice(`Bubble Vault: ${message}`, duration);
 	console.error("Bubble Vault", error);
+	void logError("error", error);
 }
 
 /**
@@ -1348,6 +1364,7 @@ class ActionsView extends ItemView {
 				info = core.taskInfo(profile.toml, await this.app.vault.cachedRead(file));
 			} catch (error) {
 				console.error("Bubble Vault", error);
+				void logError("render", error, file.path);
 			}
 		}
 		let kind: NoteKind | null = null;
@@ -1364,6 +1381,7 @@ class ActionsView extends ItemView {
 				});
 			} catch (error) {
 				console.error("Bubble Vault", error);
+				void logError("render", error, file.path);
 			}
 			// Note to Bubbles that cannot run shows as a check without a fix,
 			// so the note is not "In order" and the reason is visible.
@@ -1371,6 +1389,7 @@ class ActionsView extends ItemView {
 				loose = looseCount(profile.toml, await this.app.vault.cachedRead(file));
 			} catch (error) {
 				console.error("Bubble Vault", error);
+				void logError("render", error, file.path);
 				checks = [
 					{
 						id: "note-to-bubbles",

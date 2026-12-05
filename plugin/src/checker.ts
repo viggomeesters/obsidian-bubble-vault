@@ -20,6 +20,7 @@ import { safeSnippetName, writableHidden } from "./paths.ts";
 import { isSubmitKey } from "./keys.ts";
 import { RULES } from "./settings.ts";
 import { type GroupBy, groupFindings, shortFolder, splitPath } from "./state.ts";
+import { errorFields, log, logError } from "./log.ts";
 
 export const CHECKER_VIEW = "bubble-vault-checker";
 
@@ -249,6 +250,23 @@ async function preflight(app: App, changes: Change[]): Promise<void> {
  */
 export async function applyFix(app: App, changes: Change[]): Promise<void> {
 	await preflight(app, changes);
+	let applied = 0;
+	try {
+		await applyChanges(app, changes, () => applied++);
+	} catch (error) {
+		// Changes before the failing one stay written: the log names them.
+		void log({
+			action: "apply",
+			result: `failed after ${applied} of ${changes.length}`,
+			messages: changes.map(describe),
+			...errorFields(error),
+		});
+		throw error;
+	}
+	void log({ action: "apply", result: `${changes.length} applied`, messages: changes.map(describe) });
+}
+
+async function applyChanges(app: App, changes: Change[], done: () => void): Promise<void> {
 	for (const [index, change] of changes.entries()) {
 		switch (change.op) {
 			case "create": {
@@ -298,7 +316,10 @@ export async function applyFix(app: App, changes: Change[]): Promise<void> {
 				if (!source) {
 					// An earlier change of this fix may have done it already:
 					// folder-note plugins rename the folder with its folder note.
-					if (index > 0 && app.vault.getAbstractFileByPath(change.to)) continue;
+					if (index > 0 && app.vault.getAbstractFileByPath(change.to)) {
+						done();
+						continue;
+					}
 					throw new Error(`${change.from} no longer exists`);
 				}
 				const caseOnly = change.from.toLowerCase() === change.to.toLowerCase();
@@ -318,6 +339,7 @@ export async function applyFix(app: App, changes: Change[]): Promise<void> {
 			case "copy":
 				throw new Error(`Copying ${change.from} needs bvault`);
 		}
+		done();
 	}
 }
 
@@ -609,6 +631,7 @@ export class CheckerView extends ItemView {
 				return;
 			}
 			await applyFix(this.app, fresh.fix);
+			void log({ action: "fix-finding", path: fresh.path, result: "fixed", messages: [`${fresh.id}: ${fresh.message}`] });
 			new Notice("1 fixed.");
 		} catch (error) {
 			fail(error);
@@ -650,6 +673,11 @@ export class CheckerView extends ItemView {
 		} finally {
 			this.busy = false;
 		}
+		void log({
+			action: auto ? "fix-auto" : "fix-all",
+			result: `${done} fixed, ${skipped.length} skipped`,
+			messages: skipped.map((s) => `skipped: ${s}`),
+		});
 		new Notice(
 			skipped.length === 0
 				? `${done} fixed.`
@@ -689,6 +717,7 @@ function message(error: unknown): string {
 function fail(error: unknown): void {
 	new Notice(`Bubble Vault: ${message(error)}`, 8000);
 	console.error("Bubble Vault", error);
+	void logError("error", error);
 }
 
 function confirm(app: App, list: Finding[], auto: boolean): Promise<boolean> {
