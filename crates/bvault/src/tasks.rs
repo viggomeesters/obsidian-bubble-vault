@@ -97,6 +97,35 @@ pub(crate) fn status(flags: &Flags, state: &str) -> Result<(), String> {
     )
 }
 
+/// `task convert task|note --note <path>`: a note becomes a task, a task a
+/// note, with a bubble that logs it.
+pub(crate) fn convert(flags: &Flags, to: &str) -> Result<(), String> {
+    let rel = flags
+        .get("note")
+        .ok_or("task convert needs --note <path>")?;
+    let (vault, profile, _) = load(flags)?;
+    let at = at(flags, &profile)?;
+    let author = flags.get("author").unwrap_or(&profile.author).to_string();
+    // The category of the wiki the note is in, for the task category.
+    let owner = bubble_vault_core::capture::owner(&profile, rel).and_then(|folder| {
+        let name = folder.rsplit('/').next().unwrap_or(&folder).to_string();
+        let text = fs::read_to_string(inside(&vault, &format!("{folder}/{name}.md")).ok()?).ok()?;
+        bubble_vault_core::frontmatter::get(&text, "category")
+    });
+    edit(
+        flags,
+        rel,
+        |note| {
+            match to {
+                "task" => task::to_task(&profile, rel, note, owner.as_deref(), at, &author),
+                _ => task::to_note(&profile, rel, note, at, &author),
+            }
+            .map_err(|e| e.to_string())
+        },
+        &format!("converted to {to}:"),
+    )
+}
+
 /// `task plan`, `task today` and `task deadline`.
 pub(crate) fn date(flags: &Flags, which: &str) -> Result<(), String> {
     let (field, action) = match which {

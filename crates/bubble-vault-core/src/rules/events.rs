@@ -9,9 +9,11 @@
 //!   Wiki-only classes such as `folder-note` are reported and removed: a
 //!   dated package is no folder note, also when it is a task.
 //! - `event-source`: an event lacks `source`. The source cannot be derived
-//!   from what the note says, so only an event whose body is empty (a
+//!   from what the note says, so an event whose body is empty (a
 //!   title and the navigation buttons, as a `folder-note-missing` stub) gets
-//!   a fix: its own package folder, the files the note stands for.
+//!   its own package folder, the files the note stands for; a note with
+//!   bubbles gets the source in the footer of its first bubble (what wrote
+//!   it, such as Quick Note or Note to Bubbles). Other notes get no fix.
 //! - `event-owner`: an event shows no `[!event-owner]` block at the top. The
 //!   fix adds it under the buttons: the wiki or inbox the event is in (the
 //!   Back target) and the status embed (`templates.event_status`, else the
@@ -56,9 +58,18 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         fields(profile, path, text, date, owner.as_deref(), &mut out);
         if frontmatter::get(text, "source").is_none() {
             let folder = split(path).0;
-            let fix = (empty_body(text) && !frontmatter::has(text, "source"))
-                .then(|| frontmatter::set(text, "source", Some(&yaml_string(folder))).ok())
-                .flatten()
+            // An empty stub stands for its package folder; a note with
+            // bubbles came from what wrote its first bubble.
+            let source = if empty_body(text) {
+                Some(folder.to_string())
+            } else {
+                first_footer_source(text)
+            };
+            let fix = source
+                .filter(|_| !frontmatter::has(text, "source"))
+                .and_then(|source| {
+                    frontmatter::set(text, "source", Some(&yaml_string(&source))).ok()
+                })
                 .map(|after| {
                     WriteSet::single(Change::Replace {
                         path: path.to_string(),
@@ -109,6 +120,35 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         }
     }
     out
+}
+
+/// Bubble sources that log an action on a note that already existed, so they
+/// never say where the note came from.
+const ACTION_SOURCES: [&str; 5] = [
+    crate::task::STATUS_SOURCE,
+    crate::task::CONVERT_SOURCE,
+    crate::move_note::MOVE_SOURCE,
+    crate::move_note::ASSIGN_SOURCE,
+    "Processed",
+];
+
+/// The source in the footer of the first bubble (`> *time · author ·
+/// source*`) outside code fences, skipping bubbles that log an action.
+fn first_footer_source(text: &str) -> Option<String> {
+    let body = frontmatter::body(text)?;
+    let mut fences = crate::links::Fences::default();
+    body.lines()
+        .filter(|line| !fences.is_code(line))
+        .find_map(|line| {
+            let inner = line.trim_end().strip_prefix("> *")?.strip_suffix('*')?;
+            let parts: Vec<&str> = inner.split(" · ").collect();
+            let source = parts.get(2)?.trim();
+            (parts.len() == 3
+                && !source.is_empty()
+                && source != "—"
+                && !ACTION_SOURCES.contains(&source))
+            .then(|| source.to_string())
+        })
 }
 
 /// True when the note holds nothing but blank lines, one `# ` title and
@@ -455,6 +495,26 @@ mod tests {
             assert_eq!(found[0].rule, SOURCE);
             assert!(found[0].fix.is_none(), "{content}");
         }
+        // A note with bubbles: the source of the first footer.
+        let bubbles = stub.replace(
+            "# Call\n",
+            "# Call\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday\n\n> [!activity-message|human] Alex\n> Hi.\n>\n> *14:05 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> Later.\n>\n> *15:00 · Alex · Add Bubble*\n",
+        );
+        let found = run(PATH, &bubbles);
+        let source = found.iter().find(|f| f.rule == SOURCE).unwrap();
+        assert_eq!(
+            frontmatter::get(&apply(source), "source").as_deref(),
+            Some("Note to Bubbles")
+        );
+        // A bubble that logs an action (Task status, Convert, Move) says
+        // nothing about where the note came from.
+        let logged = stub.replace(
+            "# Call\n",
+            "# Call\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday\n\n> [!activity-message|human] Alex\n> Converted to task\n>\n> *14:05 · Alex · Convert*\n",
+        );
+        let found = run(PATH, &logged);
+        let source = found.iter().find(|f| f.rule == SOURCE).unwrap();
+        assert!(source.fix.is_none(), "{logged}");
     }
 
     #[test]

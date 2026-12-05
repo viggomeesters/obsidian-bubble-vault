@@ -67,6 +67,7 @@ USAGE:
   bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD> | --clear) [--dry-run]
   bvault task today --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--dry-run]
   bvault task from-note --vault <dir> [--note <path> --lines <first>-<last>] [--title <title>] [--dry-run]
+  bvault task convert task|note --vault <dir> --note <path> [--at <YYYY-MM-DDTHH:MM>] [--dry-run]
   bvault task list --vault <dir> [--scope <folder>] [--all] [--today <YYYY-MM-DD>] [--json]
   bvault inbox list --vault <dir> [--today <YYYY-MM-DD>] [--json]
   bvault move --vault <dir> --to <folder> [--note <path>] [--plain] [--at <YYYY-MM-DDTHH:MM>]
@@ -251,7 +252,11 @@ fn run(args: &[String]) -> Result<Exit, String> {
     let flags = Flags::parse(&args[words.len()..])?;
     if flags.has("expect-sha256") {
         let supported = match words.as_slice() {
-            ["task", "status" | "plan" | "deadline" | "today", ..] => flags.has("note"),
+            [
+                "task",
+                "status" | "plan" | "deadline" | "today" | "convert",
+                ..,
+            ] => flags.has("note"),
             ["task", ..] => false,
             ["move"] => flags.has("note"),
             [first, ..] => expect::COMMANDS.contains(first),
@@ -259,7 +264,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         };
         if !supported {
             return Err(format!(
-                "--expect-sha256 is not supported by '{}'; it works with move, assign, package, processed, bubble, apply and task status|plan|deadline|today --note",
+                "--expect-sha256 is not supported by '{}'; it works with move, assign, package, processed, bubble, apply and task status|plan|deadline|today|convert --note",
                 words.join(" ")
             ));
         }
@@ -377,6 +382,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["task", "status", state] => tasks::status(&flags, state),
         ["task", which @ ("plan" | "today" | "deadline")] => tasks::date(&flags, which),
         ["task", "from-note"] => tasks::from_note(&flags),
+        ["task", "convert", to @ ("task" | "note")] => tasks::convert(&flags, to),
         ["task", "list"] => tasks::list(&flags),
         ["inbox", "list"] => inbox::list(&flags),
         ["resolve", _] if flags.has("key") => {

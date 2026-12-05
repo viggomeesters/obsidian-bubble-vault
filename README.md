@@ -82,6 +82,7 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 | Note to bubbles | `note.to-bubbles` | Moves loose paragraphs into bubbles |
 | Task from selection | `task.from-selection` | Turns the selection into a task, with a link back |
 | New task | `task.new` | Makes a task from typed text next to the wiki or event, with a bubble linking to it |
+| Convert | `task.convert-to-task`, `task.convert-to-note` | Turns an event into a task (category, status) or a task back into a note (status, plan and deadline go, with their values in the log bubble) |
 | Task status | `task.status <state>` | Sets the status and logs the change as a bubble |
 | Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | Sets date fields |
 | Move note | `note.move` | Moves a package and updates links |
@@ -171,12 +172,12 @@ The settings tab writes into the same file and keeps your comments and other key
 | `activity-not-last` | a section after `## Activity` | report only |
 | `stray-file-in-area-root` | loose files in an area root | offer "move to inbox" |
 | `folder-out-of-place` | a dossier or contact directly in the contacts folder | move it to `people/`, `companies/` or the dossiers |
-| `bubble-malformed` | bubbles without footer, days out of order | rewrite |
+| `bubble-malformed` | bubbles without footer, days out of order | rewrite; a line inside a bubble that lost its `> ` gets it back when the footer follows without a blank line |
 | `link-style` | aliased (unless `links.aliases = "keep"`) or path-qualified wikilinks (navigation buttons keep their labels); Markdown links that point to nothing | rewrite (broken Markdown links: report only) |
 | `shortcuts` | a folder note without the Back and Finder buttons, or with a wrong Back or Finder button (`layout.finder`: `absolute`, `relative-check` for a vault synced between hosts, or `off`) | rewrite the button callout |
 | `wiki-blocks` | a wiki without the blocks in `layout.wiki_blocks` | insert them after the buttons |
 | `event-frontmatter` | an event without `type`, `category`, `created`, `event_date`, `activity_contract` or the event classes in `cssclasses` (`[templates]`), or with a wiki class such as `folder-note` | add what is missing and drop the wiki classes; other fields stay |
-| `event-source` | an event without `source` | empty event: its package folder; otherwise report only |
+| `event-source` | an event without `source` | empty event: its package folder; otherwise the source in the first bubble footer (such as `Note to Bubbles`) |
 | `event-owner` | an event without an `[!event-owner]` block at the top | add the block under the buttons: the wiki or inbox the event is in and the status embed (`templates.event_status`, else `vault-event-status.base#Wiki status` when the vault has that Base) |
 | `wiki-frontmatter` | a wiki without `type` or the wiki classes in `cssclasses`, or with a `type` other than its category's template (`[[templates.wiki]]`) | add what is missing from the template; a wrong type is reported only |
 | `wiki-bases-missing` | a wiki without its own `<slug>-events.base` or `<slug>-taken.base`, their embeds or their buttons (template `blocks`) | create the Bases and add the embeds and buttons; an existing Base stays |

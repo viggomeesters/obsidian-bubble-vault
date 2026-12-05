@@ -265,6 +265,30 @@ pub fn task_status(
     task::set_status(&p, note, state, reason, at(&p, at_text)?, &p.author).map_err(js)
 }
 
+/// The note converted to a task (`to` = "task") or back to a note (`to` =
+/// "note"), with a bubble that logs it. `owner` is the `category` of the
+/// wiki the note is in, for the task category; "" for none.
+#[wasm_bindgen(js_name = taskConvert)]
+pub fn task_convert(
+    toml: &str,
+    path: &str,
+    note: &str,
+    to: &str,
+    owner: &str,
+    at_text: &str,
+) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let at = at(&p, at_text)?;
+    match to {
+        "task" => {
+            let owner = Some(owner).filter(|o| !o.trim().is_empty());
+            task::to_task(&p, path, note, owner, at, &p.author).map_err(js)
+        }
+        "note" => task::to_note(&p, path, note, at, &p.author).map_err(js),
+        other => Err(JsError::new(&format!("unknown convert target '{other}'"))),
+    }
+}
+
 /// The note with its plan (`which` = "plan") or deadline date set; an empty
 /// `date` clears it. Setting the date the task already has reconfirms it
 /// with a bubble, with `reason` below it when one is given.

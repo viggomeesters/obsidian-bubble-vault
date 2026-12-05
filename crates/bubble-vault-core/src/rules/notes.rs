@@ -194,6 +194,9 @@ fn activity(
     // Problems per line, so each line gets one finding (and one id).
     let mut problems: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     let mut last_day: Option<Date> = None;
+    // Bubbles whose footer comes after lines that lost their `> `: the
+    // lines to quote again (zero-based), by the bubble's line.
+    let mut repairs: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let raw: Vec<&str> = text.lines().collect();
     for (i, (number, line)) in section.iter().enumerate() {
         if !line.starts_with("> [!") {
@@ -229,10 +232,12 @@ fn activity(
             // inside a quoted fence are not in `section` but still belong
             // to the bubble, and a callout-looking code line starts nothing.
             let mut last = *line;
+            let mut stop = raw.len();
             let mut prose = section[i + 1..].iter().peekable();
             for (index, l) in raw.iter().enumerate().skip(*number) {
                 let is_prose = prose.next_if(|(n, _)| *n == index + 1).is_some();
                 if !l.starts_with('>') || (is_prose && l.starts_with("> [!")) {
+                    stop = index;
                     break;
                 }
                 // A footer-looking line inside code is no footer.
@@ -243,17 +248,39 @@ fn activity(
                     .entry(*number)
                     .or_default()
                     .push("Bubble has no footer line (> *time · author · source*).".into());
+                if let Some(lines) = unquoted_to_footer(&raw, stop) {
+                    repairs.insert(*number, lines);
+                }
             }
         }
     }
     for (line, messages) in problems {
+        // Quoting the lines again fixes the bubble only when the footer is
+        // its one problem.
+        let fix = repairs
+            .get(&line)
+            .filter(|_| messages.len() == 1)
+            .map(|lines| {
+                let mut after = String::with_capacity(text.len() + lines.len() * 2);
+                for (index, chunk) in text.split_inclusive('\n').enumerate() {
+                    if lines.contains(&index) {
+                        after.push_str("> ");
+                    }
+                    after.push_str(chunk);
+                }
+                WriteSet::single(Change::Replace {
+                    path: path.to_string(),
+                    before: text.to_string(),
+                    after,
+                })
+            });
         out.extend(finding(
             profile,
             BUBBLE,
             path,
             Some(line),
             messages.join(" "),
-            None,
+            fix,
         ));
     }
     if !glued.is_empty() {
@@ -282,6 +309,43 @@ fn activity(
             })),
         ));
     }
+}
+
+/// The lines (zero-based) from `from` on that lost their `> ` inside a
+/// bubble: plain lines before the footer of the bubble, with only quote
+/// lines between them. `None` when a blank line, heading, code fence or
+/// callout comes first, or nothing lost its mark.
+fn unquoted_to_footer(raw: &[&str], from: usize) -> Option<Vec<usize>> {
+    let mut lines = Vec::new();
+    let mut fenced = false;
+    for (index, line) in raw.iter().enumerate().skip(from) {
+        let t = line.trim_end();
+        let start = t.trim_start();
+        if t.starts_with("> [!") {
+            return None;
+        }
+        // A footer-like line inside a quoted code block is code.
+        let quoted = t.trim_start_matches('>').trim_start();
+        if t.starts_with('>') && (quoted.starts_with("```") || quoted.starts_with("~~~")) {
+            fenced = !fenced;
+            continue;
+        }
+        if !fenced && is_footer(t) {
+            return (!lines.is_empty()).then_some(lines);
+        }
+        if t.starts_with('>') {
+            continue;
+        }
+        if start.is_empty()
+            || start.starts_with('#')
+            || start.starts_with("```")
+            || start.starts_with("~~~")
+        {
+            return None;
+        }
+        lines.push(index);
+    }
+    None
 }
 
 /// Text in the Activity section outside a bubble. Detection and fix share
@@ -568,6 +632,54 @@ mod tests {
         let found = run(&[("n.md", &missing)], &[]);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].message.contains("footer"));
+    }
+
+    #[test]
+    fn a_line_that_lost_its_quote_mark_is_quoted_again() {
+        let broken = "> [!activity-message|human] Alex\n> Commit:\n[feat: add columns](https://example.com/c \"t\")\n> More.\n>\n> *14:05 · Alex · Note to Bubbles*";
+        for path in ["n.md", "dossiers/house/20261202-call/20261202-call.md"] {
+            let note = format!("# N\n\n## Activity\n\n{DAY}\n\n{broken}\n\n{BUBBLE_OK}\n");
+            let found: Vec<_> = run(&[(path, &note)], &[])
+                .into_iter()
+                .filter(|f| f.rule != crate::rules::events::SOURCE)
+                .collect();
+            let bubble: Vec<_> = found.iter().filter(|f| f.rule == BUBBLE).collect();
+            assert_eq!(bubble.len(), 1, "{found:?}");
+            // The line is no loose text: Fix must not wrap it into a bubble of its own.
+            assert!(found.iter().all(|f| f.rule != LOOSE), "{found:?}");
+            let Change::Replace { after, .. } = &bubble[0].fix.as_ref().unwrap().changes[0] else {
+                panic!()
+            };
+            assert!(after.contains("\n> [feat: add columns]"), "{after}");
+            let left: Vec<_> = run(&[(path, after)], &[])
+                .into_iter()
+                .filter(|f| [BUBBLE, LOOSE].contains(&f.rule))
+                .collect();
+            assert!(left.is_empty(), "{left:?}");
+        }
+        // A blank line before the footer: no guess.
+        let gap = "> [!activity-message|human] Alex\n> Hi.\nloose\n\n> *14:05 · Alex · X*";
+        let note = format!("## Activity\n\n{DAY}\n\n{gap}\n");
+        let found = run(&[("n.md", &note)], &[]);
+        assert!(
+            found
+                .iter()
+                .filter(|f| f.rule == BUBBLE)
+                .all(|f| f.fix.is_none()),
+            "{found:?}"
+        );
+        // A footer-like line inside a quoted code block is no footer.
+        let code =
+            "> [!activity-message|human] Alex\n> Hi.\nloose\n> ```\n> *14:05 · Alex · X*\n> ```\n";
+        let note = format!("## Activity\n\n{DAY}\n\n{code}");
+        let found = run(&[("n.md", &note)], &[]);
+        assert!(
+            found
+                .iter()
+                .filter(|f| f.rule == BUBBLE)
+                .all(|f| f.fix.is_none()),
+            "{found:?}"
+        );
     }
 
     #[test]
