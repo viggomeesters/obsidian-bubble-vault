@@ -53,6 +53,24 @@ export function folderOf(path: string): string {
 	return parts.join("/");
 }
 
+/**
+ * True for a folder note (`a/b/b.md`) outside an event package
+ * (`20261201-x/`): a wiki. A check on a note or folder
+ * reads every folder note too, so rules that compare a wiki with the other
+ * wikis (the house design of project bars, the category of a template
+ * folder) find the same as on the whole vault.
+ */
+export function isFolderNote(path: string): boolean {
+	const parts = path.split("/");
+	const file = parts.pop() ?? "";
+	return (
+		parts.length > 0 &&
+		file.endsWith(".md") &&
+		file.slice(0, -3) === parts[parts.length - 1] &&
+		!parts.some((part) => /^\d{8}-./.test(part))
+	);
+}
+
 /** The note (or folder) name and the folder it sits in, for compact rows. */
 export function splitPath(path: string): { name: string; folder: string } {
 	const slash = path.lastIndexOf("/");
@@ -138,4 +156,35 @@ export function checkReport(
 function code(text: string): string {
 	const ticks = text.includes("`") ? "``" : "`";
 	return `${ticks}${ticks === "``" ? ` ${text} ` : text}${ticks}`;
+}
+
+/**
+ * Reduced peer texts by path, kept while a file's mtime stays the same, so
+ * repeated side-panel renders read and reduce each wiki once.
+ */
+export class PeerCache {
+	private readonly entries = new Map<string, { mtime: number; text: string }>();
+	private readonly reduce: (text: string) => string;
+
+	constructor(reduce: (text: string) => string) {
+		this.reduce = reduce;
+	}
+
+	/** The reduced text of `path`; `read` runs only when the mtime changed. */
+	async get(path: string, mtime: number, read: () => Promise<string>): Promise<string> {
+		const hit = this.entries.get(path);
+		if (hit && hit.mtime === mtime) return hit.text;
+		const text = this.reduce(await read());
+		this.entries.set(path, { mtime, text });
+		return text;
+	}
+
+	/** Forget paths that are no longer wikis in the vault. */
+	keep(paths: Set<string>): void {
+		for (const path of this.entries.keys()) if (!paths.has(path)) this.entries.delete(path);
+	}
+
+	get size(): number {
+		return this.entries.size;
+	}
 }

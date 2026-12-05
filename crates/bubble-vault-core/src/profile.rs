@@ -467,6 +467,14 @@ pub struct WikiTemplate {
     /// empty for `templates.task_category`.
     #[serde(default)]
     pub task_category: String,
+    /// The folder of a reference wiki (vault-relative, such as
+    /// `dossiers/ai-minuut`); empty for none. A wiki of this template gets
+    /// copies of the reference's own Bases (its folder and name replaced by
+    /// the wiki's), and `wiki-base-views` reports own Bases whose views
+    /// differ from that copy. Without the reference Bases in the vault the
+    /// built-in Bases apply.
+    #[serde(default)]
+    pub bases_from: String,
 }
 
 impl WikiTemplate {
@@ -478,6 +486,7 @@ impl WikiTemplate {
             frontmatter: frontmatter.into(),
             blocks: blocks.iter().map(|b| b.to_string()).collect(),
             task_category: String::new(),
+            bases_from: String::new(),
         }
     }
 }
@@ -679,6 +688,22 @@ impl Profile {
             ));
         }
         self.mail.validate()?;
+        for t in &self.templates.wiki {
+            let from = t.bases_from.trim_matches('/');
+            if !t.bases_from.is_empty()
+                && (from.is_empty()
+                    || from.contains('\\')
+                    || from.trim() != from
+                    || from
+                        .split('/')
+                        .any(|p| p.is_empty() || p == "." || p == ".." || p.starts_with('.')))
+            {
+                return Err(format!(
+                    "templates.wiki ({}): bases_from = {:?}: use the folder of a wiki inside the vault, with / between folders",
+                    t.category, t.bases_from
+                ));
+            }
+        }
         for field in &self.templates.project_meta {
             if !crate::frontmatter::is_plain_key(field) {
                 return Err(format!(
@@ -1024,6 +1049,28 @@ mod tests {
             Profile::from_toml("colour = \"red\""),
             Err(ProfileError::Parse(_))
         ));
+    }
+
+    #[test]
+    fn bases_from_must_be_a_vault_folder() {
+        let toml = |v: &str| {
+            format!(
+                "[[templates.wiki]]\ncategory = \"work\"\ntype = \"project\"\nfrontmatter = \"\"\nbases_from = \"{v}\"\n"
+            )
+        };
+        assert!(Profile::from_toml(&toml("dossiers/ai-minuut")).is_ok());
+        assert!(Profile::from_toml(&toml("dossiers/ai-minuut/")).is_ok());
+        for bad in [
+            "../x",
+            "dossiers/../x",
+            "/",
+            "dossiers/.hidden",
+            " dossiers",
+            "a\\\\b",
+            "a//b",
+        ] {
+            assert!(Profile::from_toml(&toml(bad)).is_err(), "{bad}");
+        }
     }
 
     #[test]

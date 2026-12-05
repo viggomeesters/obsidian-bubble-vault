@@ -19,7 +19,7 @@ import { minimalEdit, stamp } from "./diff.ts";
 import { safeSnippetName, writableHidden } from "./paths.ts";
 import { isSubmitKey } from "./keys.ts";
 import { RULES } from "./settings.ts";
-import { type GroupBy, groupFindings, shortFolder, splitPath } from "./state.ts";
+import { type GroupBy, groupFindings, isFolderNote, PeerCache, shortFolder, splitPath } from "./state.ts";
 import { log, logError } from "./log.ts";
 
 export const CHECKER_VIEW = "bubble-vault-checker";
@@ -64,24 +64,77 @@ function scopeLabel(scope: Scope): string {
 	}
 }
 
-/** The vault tree plus the text of the notes in scope. */
-async function snapshot(app: App, scope: Scope): Promise<Snapshot> {
+/** Reduced wiki texts for `peers`, across checks. */
+const peerCache = new PeerCache((text) => core.peerText(text));
+
+/**
+ * The vault tree plus the text of the notes in scope, the `.base` files
+ * next to a wiki in scope, and the `reference` files (the reference wikis'
+ * notes and Bases, see `referenceFiles`). When a note or folder scope holds
+ * a wiki, the other wikis go along as `peers`, reduced (see `isFolderNote`,
+ * `PeerCache`). Findings stay filtered by scope.
+ */
+async function snapshot(
+	app: App,
+	scope: Scope,
+	reference: string[] = [],
+): Promise<Snapshot> {
 	const entries: Snapshot["entries"] = [];
 	const notes: Record<string, string> = {};
+	const baseFiles: TFile[] = [];
+	const wikis: TFile[] = [];
+	const wanted = new Set(reference);
+	let scopeHasWiki = false;
 	for (const item of app.vault.getAllLoadedFiles()) {
 		if (item instanceof TFolder) {
 			if (!item.isRoot()) entries.push({ path: item.path, kind: "folder" });
 		} else if (item instanceof TFile) {
 			entries.push({ path: item.path, kind: "file" });
-			if (item.extension === "md" && inScope(item.path, scope)) {
-				notes[item.path] = await app.vault.cachedRead(item);
+			if (item.extension === "md") {
+				const wiki = isFolderNote(item.path);
+				const mine = inScope(item.path, scope);
+				if (mine || wanted.has(item.path)) {
+					notes[item.path] = await app.vault.cachedRead(item);
+				}
+				if (wiki && mine) scopeHasWiki = true;
+				if (wiki && !mine) wikis.push(item);
+			} else if (item.extension === "base") {
+				baseFiles.push(item);
 			}
+		}
+	}
+	let peers: Record<string, string> | undefined;
+	if (scope.kind !== "vault" && scopeHasWiki) {
+		peers = {};
+		for (const file of wikis) {
+			if (file.path in notes) continue;
+			peers[file.path] = await peerCache.get(file.path, file.stat.mtime, () =>
+				app.vault.cachedRead(file),
+			);
+		}
+		peerCache.keep(new Set(wikis.map((f) => f.path)));
+	}
+	const bases: Record<string, string> = {};
+	for (const file of baseFiles) {
+		const folder = file.parent?.path ?? "";
+		const name = folder.slice(folder.lastIndexOf("/") + 1);
+		if (wanted.has(file.path) || (folder !== "/" && `${folder}/${name}.md` in notes)) {
+			bases[file.path] = await app.vault.cachedRead(file);
 		}
 	}
 	const base = vaultBase(app);
 	const now = stamp(new Date());
 	const snippets = await enabledSnippets(app);
-	return { entries, notes, today: now.slice(0, 10), now, base, snippets };
+	return { entries, notes, today: now.slice(0, 10), now, base, snippets, bases, peers };
+}
+
+/** The reference wikis' notes and Bases of the profile; none when it does not load. */
+export function referenceFiles(toml: string): string[] {
+	try {
+		return core.loadProfile(toml).referenceFiles ?? [];
+	} catch {
+		return [];
+	}
 }
 
 /** The vault's folder on disk, for Finder buttons; undefined on mobile. */
@@ -115,13 +168,23 @@ async function enabledSnippets(app: App): Promise<Record<string, string>> {
 	return out;
 }
 
+/** The text of the reference wikis' notes and Bases that exist, for `planAdd`. */
+export async function referenceTexts(app: App, toml: string): Promise<Record<string, string>> {
+	const out: Record<string, string> = {};
+	for (const path of referenceFiles(toml)) {
+		const file = app.vault.getFileByPath(path);
+		if (file) out[path] = await app.vault.cachedRead(file);
+	}
+	return out;
+}
+
 /** Run the rules and keep the findings in scope. */
 export async function findings(
 	app: App,
 	toml: string,
 	scope: Scope,
 ): Promise<Finding[]> {
-	const all = core.check(toml, await snapshot(app, scope));
+	const all = core.check(toml, await snapshot(app, scope, referenceFiles(toml)));
 	return all.filter((f) => inScope(f.path, scope));
 }
 

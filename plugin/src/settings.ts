@@ -60,6 +60,8 @@ export const RULES: Record<string, [string, string]> = {
 	"wiki-bases-missing": ["Wiki Bases", "Wikis have their own events and tasks Base, embedded and linked."],
 	"wiki-locations-missing": ["Wiki locations", "Wikis whose template has locations show a locations block."],
 	"wiki-toc-missing": ["Wiki contents", "Wikis whose template has a contents list show it."],
+	"wiki-base-views": ["Wiki Base views", "Embeds and buttons name views their own Base has; with bases_from the Bases match the reference wiki's."],
+	"wiki-project-meta-missing": ["Wiki project bar", "The project-meta bar shows every project_meta field the frontmatter holds."],
 	"internal-link-in-locations": ["Internal links in locations", "The locations block holds Finder, GitHub and website links only."],
 	"loose-activity-text": ["Loose text in Activity", "Text in the Activity section outside a bubble (in an event also above it); the fix wraps it into bubbles."],
 	"project-meta-format": ["Project data bar", "The project-meta bar shows the frontmatter fields on one line, without bullets; the fix fills it from the frontmatter."],

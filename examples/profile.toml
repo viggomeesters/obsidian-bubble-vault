@@ -148,6 +148,7 @@ created: {date}
 title: {title}
 obsidianUIMode: preview"""
 blocks = ["project-meta", "events", "tasks", "locations", "toc"]
+# bases_from = "dossiers/house-style"   # a wiki whose Bases new and fixed wikis copy
 
 [[templates.wiki]]
 category = "person"
@@ -212,6 +213,8 @@ wiki-frontmatter = "report"
 wiki-bases-missing = "report"
 wiki-locations-missing = "report"
 wiki-toc-missing = "report"
+wiki-base-views = "report"
+wiki-project-meta-missing = "report"
 internal-link-in-locations = "report"
 loose-activity-text = "report"
 project-meta-format = "report"

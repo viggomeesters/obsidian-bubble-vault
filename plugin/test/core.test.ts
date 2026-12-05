@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as wasm from "../src/wasm-gen/core.js";
+import { isFolderNote } from "../src/state.ts";
 
 wasm.initSync({ module: readFileSync(new URL("../src/wasm-gen/core_bg.wasm", import.meta.url)) });
 
@@ -19,6 +20,17 @@ test("profile defaults and errors", () => {
     ["done", "cancelled"],
   );
   assert.throws(() => wasm.loadProfile("nope = 1"), /profile\.toml/);
+  assert.deepEqual(info.referenceFiles, []);
+  const ref = JSON.parse(
+    wasm.loadProfile(
+      '[[templates.wiki]]\ncategory = "work"\ntype = "project"\nfrontmatter = ""\nblocks = ["events", "tasks"]\nbases_from = "dossiers/ref"\n',
+    ),
+  );
+  assert.deepEqual(ref.referenceFiles, [
+    "dossiers/ref/ref-events.base",
+    "dossiers/ref/ref-taken.base",
+    "dossiers/ref/ref.md",
+  ]);
 });
 
 test("add bubble", () => {
@@ -198,7 +210,7 @@ test("profile settings read and write one key", () => {
   const s = JSON.parse(wasm.profileSettings(""));
   assert.equal(s.values["folders.inbox"], "inbox");
   assert.equal(s.values["rules.empty-folder"], "fix");
-  assert.equal(s.rules.length, 33);
+  assert.equal(s.rules.length, 35);
   assert.equal(s.values["folders.templates"], "");
   assert.equal(s.values["tasks.id_pattern"], "{code}-T{nn}");
   assert.equal(s.values["layers.adopt_bubble"], false);
@@ -305,4 +317,46 @@ test("image embeds make one bubble", () => {
   assert.match(out, /^> ?!\[\[20261204-121000-a\.png\]\]$/m);
   assert.match(out, /^> ?!\[\[20261204-121000-b\.png\]\]$/m);
   assert.equal(out.match(/· Add Bubble/g)?.length, 1);
+});
+
+test("a check on one wiki with reduced peers finds the same as on the vault", () => {
+  const profile =
+    'locale = "nl"\n[templates]\nproject_meta = ["project-month", "program"]\n[templates.project_meta_labels]\nproject-month = "Startmaand"\nprogram = "Programma"\n';
+  const app = "dossiers/app/app.md";
+  const notes: Record<string, string> = {
+    [app]:
+      "---\ntype: project\nproject-month: 2026-10\nprogram: Communications\n---\n# App\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n\n> [!info|project-meta] Startmaand\n> oktober 2026\n",
+    // The other wiki's bars leave `program` out of the house design; its
+    // broken link and missing blocks must not leak into the note's check.
+    "dossiers/web/web.md":
+      "---\ntype: project\nproject-month: 2026-09\n---\n# Web\n[[gone]]\n> [!info|project-meta] Startmaand\n> september 2026\n\n## Body\nlong text\n",
+    "dossiers/web/20261201-x/20261201-x.md": "# X\n",
+    "dossiers/dossiers.md": "# Dossiers\n",
+  };
+  const run = (picked: Record<string, string>, peers?: Record<string, string>) =>
+    (JSON.parse(wasm.check(profile, JSON.stringify({
+      entries: Object.keys(notes).map((path) => ({ path, kind: "file" })),
+      notes: picked,
+      today: "2026-12-02",
+      peers,
+    }))) as { id: string; path: string; message: string }[]);
+  const mine = (found: { id: string; path: string; message: string }[]) =>
+    found.filter((f) => f.path === app).map((f) => `${f.id} ${f.message}`).sort();
+  const vault = mine(run(notes));
+  const peers = Object.fromEntries(
+    Object.entries(notes)
+      .filter(([p]) => p !== app && isFolderNote(p))
+      .map(([p, t]) => [p, wasm.peerText(t)]),
+  );
+  assert.deepEqual(Object.keys(peers).sort(), ["dossiers/dossiers.md", "dossiers/web/web.md"]);
+  assert.equal(
+    peers["dossiers/web/web.md"],
+    "> [!info|project-meta] Startmaand\n> september 2026\n",
+  );
+  const scoped = run({ [app]: notes[app] }, peers);
+  assert.deepEqual(mine(scoped), vault);
+  assert.ok(scoped.every((f) => f.path === app || !f.path.startsWith("dossiers/web")));
+  assert.ok(!vault.some((f) => f.startsWith("wiki-project-meta-missing")), vault.join("\n"));
+  // The note alone sees no peers and reports `program`.
+  assert.ok(mine(run({ [app]: notes[app] })).some((f) => f.startsWith("wiki-project-meta-missing")));
 });
