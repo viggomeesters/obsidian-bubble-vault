@@ -744,6 +744,22 @@ fn project_meta(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding
             .filter(|p| !p.is_empty())
             .collect();
         let cr = if line.ends_with('\r') { "\r" } else { "" };
+        // A titled bar (`> [!info|project-meta] Startmaand` with the value
+        // below it) shows one field the frontmatter holds: keep it as is.
+        let title = line
+            .split_once(']')
+            .map_or("", |(_, t)| t.trim_start_matches(['-', '+']).trim());
+        let titled = !title.is_empty()
+            && body.len() == 1
+            && list_item(body[0]).is_none()
+            && !body[0].starts_with("**")
+            && !body[0].contains(" · ")
+            && meta_field(profile, &format!("**{title}**"))
+                .is_some_and(|f| crate::frontmatter::get(text, f).is_some());
+        if titled {
+            new.extend(lines[start..i].iter().map(|l| l.to_string()));
+            continue;
+        }
         // Every part is a field the note's frontmatter holds: the bar is
         // rendered from the frontmatter.
         let from_frontmatter = parts.iter().all(|p| {
@@ -1195,6 +1211,25 @@ mod tests {
             .into_iter()
             .filter(|f| f.rule == PROJECT_META)
             .collect()
+    }
+
+    #[test]
+    fn titled_project_meta_bars_are_kept() {
+        let p = Profile::from_toml(
+            "locale = \"nl\"\n[templates]\nproject_meta = [\"project-month\", \"program\"]\n[templates.project_meta_labels]\nproject-month = \"Startmaand\"\nprogram = \"Programma\"",
+        )
+        .unwrap();
+        let fm = "---\ntype: project\nproject-month: 2026-09\nprogram: Smart Data Platform\n---\n";
+        let bars = "> [!info|project-meta]- Startmaand\n> september 2026\n\n> [!info|project-meta] Programma\n> Smart Data Platform\n";
+        let mut out = Vec::new();
+        project_meta(&p, "dossiers/sdp/sdp.md", &format!("{fm}{bars}"), &mut out);
+        assert!(out.is_empty(), "{out:?}");
+        // A title that names no field the frontmatter holds is still manual.
+        let mut out = Vec::new();
+        let other = "> [!info|project-meta] Budget\n> 10k\n";
+        project_meta(&p, "dossiers/sdp/sdp.md", &format!("{fm}{other}"), &mut out);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(out[0].fix.is_none());
     }
 
     #[test]

@@ -20,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `project-meta-format` keeps a titled bar (`> [!info|project-meta] Startmaand` with the value below it) when its title is the label of a `templates.project_meta` field the frontmatter holds, instead of asking to fix it by hand (#158).
 - The Fix notice says what Fix did and lists what is left to fix by hand; it stays until closed when something is left, and Details opens (#155).
 - Quick bookmark always lands in the inbox, also with a wiki open, and finds the same URL anywhere in the vault instead of only in the target folder. `bookmarkFolder` is gone from the WebAssembly API and `planBookmark` takes no folder (#142).
 - Sidebar Fix shows the state in color: green "In order", red `Fix (n)` or `n checks · see Details`. The accent color moves to New bubble / New event / New wiki (#143).
