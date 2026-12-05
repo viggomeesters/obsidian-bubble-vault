@@ -482,8 +482,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			new Notice(lines.join("\n"), skipped.length + left.length > 0 ? 0 : 4000);
 			return left.length;
 		} catch (error) {
-			void logError("fix-note", error, file.path);
-			fail(error, 0);
+			fail(error, 0, "fix-note", file.path);
 			return 0;
 		}
 	}
@@ -1299,11 +1298,21 @@ function nodeModules(): { readFile(path: string): Promise<Uint8Array>; home: str
 	return { readFile: (path) => fs.promises.readFile(path), home: os.homedir() };
 }
 
-function fail(error: unknown, duration = 8000): void {
+const lastRender = new Map<string, string>();
+
+/** Log a render error once per note until its message changes: renders repeat. */
+function logRenderError(error: unknown, path: string): void {
+	const text = error instanceof Error ? error.message : String(error);
+	if (lastRender.get(path) === text) return;
+	lastRender.set(path, text);
+	void logError("render", error, path);
+}
+
+function fail(error: unknown, duration = 8000, action = "error", path?: string): void {
 	const message = error instanceof Error ? error.message : String(error);
 	new Notice(`Bubble Vault: ${message}`, duration);
 	console.error("Bubble Vault", error);
-	void logError("error", error);
+	void logError(action, error, path);
 }
 
 /**
@@ -1364,7 +1373,7 @@ class ActionsView extends ItemView {
 				info = core.taskInfo(profile.toml, await this.app.vault.cachedRead(file));
 			} catch (error) {
 				console.error("Bubble Vault", error);
-				void logError("render", error, file.path);
+				logRenderError(error, file.path);
 			}
 		}
 		let kind: NoteKind | null = null;
@@ -1381,7 +1390,7 @@ class ActionsView extends ItemView {
 				});
 			} catch (error) {
 				console.error("Bubble Vault", error);
-				void logError("render", error, file.path);
+				logRenderError(error, file.path);
 			}
 			// Note to Bubbles that cannot run shows as a check without a fix,
 			// so the note is not "In order" and the reason is visible.
@@ -1389,7 +1398,6 @@ class ActionsView extends ItemView {
 				loose = looseCount(profile.toml, await this.app.vault.cachedRead(file));
 			} catch (error) {
 				console.error("Bubble Vault", error);
-				void logError("render", error, file.path);
 				checks = [
 					{
 						id: "note-to-bubbles",

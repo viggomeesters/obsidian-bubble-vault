@@ -90,3 +90,31 @@ fn an_empty_vault_has_no_entries_and_bad_lines_refuse() {
     let out = bvault(&v, &["--lines", "many"]);
     assert_eq!(out.status.code(), Some(2));
 }
+
+#[test]
+fn a_bad_byte_skips_one_line_and_a_missing_action_says_so() {
+    let v = vault("bytes", &[]);
+    let mut bytes = NEW.as_bytes().to_vec();
+    bytes.extend_from_slice(b"{\"at\":\"x\",\xff}\n");
+    fs::create_dir_all(v.join(".bubble-vault")).unwrap();
+    fs::write(v.join(".bubble-vault/log.jsonl"), bytes).unwrap();
+    let out = bvault(&v, &["--json"]);
+    assert!(out.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["total"], 2);
+    assert_eq!(json["unreadable"], 2);
+    let out = bvault(&v, &["--action", "nope"]);
+    assert!(
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .contains("No log entries for action 'nope'")
+    );
+}
+
+#[test]
+fn a_webkit_stack_keeps_its_first_frame() {
+    let line = "{\"at\":\"t\",\"action\":\"error\",\"error\":\"boom\",\"stack\":\"fixNote@app://main.js:1:2\\nrun@app://main.js:3:4\"}\n";
+    let v = vault("webkit", &[(".bubble-vault/log.jsonl", line)]);
+    let text = String::from_utf8(bvault(&v, &[]).stdout).unwrap();
+    assert!(text.contains("      fixNote@app://main.js:1:2"), "{text}");
+}

@@ -20,7 +20,7 @@ import { safeSnippetName, writableHidden } from "./paths.ts";
 import { isSubmitKey } from "./keys.ts";
 import { RULES } from "./settings.ts";
 import { type GroupBy, groupFindings, shortFolder, splitPath } from "./state.ts";
-import { errorFields, log, logError } from "./log.ts";
+import { log, logError } from "./log.ts";
 
 export const CHECKER_VIEW = "bubble-vault-checker";
 
@@ -255,11 +255,12 @@ export async function applyFix(app: App, changes: Change[]): Promise<void> {
 		await applyChanges(app, changes, () => applied++);
 	} catch (error) {
 		// Changes before the failing one stay written: the log names them.
+		// The caller reports the error itself, with its stack.
 		void log({
 			action: "apply",
 			result: `failed after ${applied} of ${changes.length}`,
 			messages: changes.map(describe),
-			...errorFields(error),
+			error: message(error),
 		});
 		throw error;
 	}

@@ -86,7 +86,7 @@ async function write(target: LogAdapter, line: string): Promise<void> {
 		return;
 	}
 	const size = (await target.stat(LOG_PATH))?.size ?? 0;
-	if (size + line.length > LOG_MAX) {
+	if (size + new TextEncoder().encode(line).length > LOG_MAX) {
 		if (await target.exists(LOG_OLD)) await target.remove(LOG_OLD);
 		await target.rename(LOG_PATH, LOG_OLD);
 		await target.write(LOG_PATH, line);

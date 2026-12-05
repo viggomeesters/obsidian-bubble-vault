@@ -25,8 +25,10 @@ pub(crate) fn show(flags: &Flags) -> Result<(), String> {
     let mut entries = Vec::new();
     let mut unreadable = 0;
     for file in [LOG_OLD, LOG_PATH] {
-        let text = match fs::read_to_string(vault.join(file)) {
-            Ok(text) => text,
+        // A torn write or a sync merge may leave bad bytes: that line is
+        // unreadable, the rest still shows.
+        let text = match fs::read(vault.join(file)) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(format!("{file}: {e}")),
         };
@@ -52,7 +54,10 @@ pub(crate) fn show(flags: &Flags) -> Result<(), String> {
         return Ok(());
     }
     if entries.is_empty() {
-        println!("No log entries in {LOG_PATH}.");
+        match action {
+            Some(action) => println!("No log entries for action '{action}'."),
+            None => println!("No log entries in {LOG_PATH}."),
+        }
     }
     for e in shown {
         println!("{}", human(e));
@@ -85,10 +90,19 @@ fn human(e: &serde_json::Value) -> String {
     if !field("error").is_empty() {
         out.push(format!("    error: {}", field("error")));
     }
-    out.extend(
-        field("stack")
+    // A V8 stack starts with the message again; a WebKit stack does not.
+    let stack = field("stack");
+    let error = field("error");
+    let skip = usize::from(
+        stack
             .lines()
-            .skip(1)
+            .next()
+            .is_some_and(|l| !error.is_empty() && l.contains(error)),
+    );
+    out.extend(
+        stack
+            .lines()
+            .skip(skip)
             .map(|l| format!("      {}", l.trim())),
     );
     out.join("\n")
