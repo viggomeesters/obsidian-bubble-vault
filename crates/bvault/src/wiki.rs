@@ -39,8 +39,10 @@ pub(crate) fn new(flags: &Flags, title: &str) -> Result<Exit, String> {
 /// `raw` (given as `what`, such as `--in`) as a vault-relative folder: `.`
 /// and empty parts dropped; an absolute path or `..` refused.
 pub(crate) fn relative(raw: &str, what: &str) -> Result<String, String> {
-    let absolute =
-        raw.starts_with('/') || raw.starts_with('\\') || raw.as_bytes().get(1) == Some(&b':');
+    let absolute = raw.starts_with('/')
+        || raw.starts_with('\\')
+        || (raw.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            && raw.as_bytes().get(1) == Some(&b':'));
     if absolute {
         return Err(format!("{what} {raw}: give a folder relative to the vault"));
     }

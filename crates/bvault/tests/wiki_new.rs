@@ -274,6 +274,21 @@ fn assign_new_with_a_path_makes_the_wiki_at_that_path() {
     assert!(note.contains("> Assigned to [[ada-lovelace]]\n"), "{note}");
     assert!(!v.join("inbox/20261201-call").exists());
     assert!(!v.join("dossiers/contacts-people-ada-lovelace").exists());
+
+    // A last part with a title keeps it; its folder is the slug.
+    fs::create_dir_all(v.join("inbox/20261201-call")).unwrap();
+    fs::write(v.join(EVENT), "---\ntype: event\n---\n\n# Call\n").unwrap();
+    let out = bvault(
+        &v,
+        &["assign", EVENT, "./contacts/people/Grace Hopper/", "--new"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let card = read(&v, "contacts/people/grace-hopper/grace-hopper.md");
+    assert!(card.contains("name: \"Grace Hopper\"\n"), "{card}");
+    assert!(
+        v.join("contacts/people/grace-hopper/20261201-call/20261201-call.md")
+            .is_file()
+    );
     fs::remove_dir_all(&v).unwrap();
 }
 
@@ -298,7 +313,10 @@ fn assign_new_refuses_a_path_out_of_the_vault_or_a_taken_name() {
         ("../people/eve", "must stay inside the vault"),
         ("contacts/../../eve", "must stay inside the vault"),
         ("/tmp/eve", "relative to the vault"),
+        ("C:/eve", "relative to the vault"),
         ("dossiers/house", "would make dossiers/house-2/house-2.md"),
+        ("contacts/acme", "would make dossiers/acme/acme.md"),
+        ("projects/apollo", "projects/projects.md is missing"),
     ] {
         let out = bvault(&v, &["assign", EVENT, owner, "--new"]);
         assert_eq!(out.status.code(), Some(2), "{owner}: {out:?}");
@@ -306,6 +324,9 @@ fn assign_new_refuses_a_path_out_of_the_vault_or_a_taken_name() {
         assert!(err.contains(message), "{owner}: {err}");
     }
     assert!(v.join(EVENT).is_file(), "nothing moved");
-    assert!(!v.join("dossiers/house-2").exists());
+    for made in ["dossiers/house-2", "dossiers/acme", "dossiers/eve", "eve"] {
+        assert!(!v.join(made).exists(), "{made}");
+    }
+    assert!(!v.join("contacts/acme").exists());
     fs::remove_dir_all(&v).unwrap();
 }
