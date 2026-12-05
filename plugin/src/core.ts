@@ -176,17 +176,15 @@ export const core = {
       content: string;
     };
   },
-  /** The folder a Quick Bookmark made from `from` goes in. */
-  bookmarkFolder(toml: string, from?: string): string {
-    return init().bookmarkFolder(toml, from);
-  },
-  /** A new bookmark note, or the note in `folder` that has the same URL. */
+  /**
+   * A new bookmark note in the inbox, or the note among `notes` (anywhere
+   * in the vault) that has the same URL.
+   */
   planBookmark(
     toml: string,
     url: string,
     title: string,
     at: string,
-    folder: string,
     taken: string[],
     base: string | undefined,
     notes: { path: string; text: string }[],
@@ -197,7 +195,6 @@ export const core = {
         url,
         title,
         at,
-        folder,
         taken,
         base,
         notes.map((n) => n.path),
@@ -238,6 +235,22 @@ export const core = {
       init().taskFromNote(
         toml, sourcePath, source, lines[0], lines[1], at, files, taken, base, title, owner,
       ),
+    ) as TaskFromNote;
+  },
+  /** A task from typed `text`, linked from a new bubble in the source. */
+  newTask(
+    toml: string,
+    sourcePath: string,
+    source: string,
+    text: string,
+    at: string,
+    files: string[],
+    taken: string[],
+    base?: string,
+    owner?: string,
+  ): TaskFromNote {
+    return JSON.parse(
+      init().newTask(toml, sourcePath, source, text, at, files, taken, base, owner),
     ) as TaskFromNote;
   },
   /** The title Task from Note proposes for the selected lines. */

@@ -251,30 +251,6 @@
   background: var(--background-modifier-hover);
 }
 
-/* "In order": a calm status line, with Fix still at hand. */
-.bv-in-order {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
-  min-height: 36px;
-  color: var(--text-muted);
-}
-
-.bv-in-order-icon {
-  display: flex;
-  color: var(--text-success);
-}
-
-.bv-in-order-text {
-  flex: 1;
-}
-
-.bv-fix-small {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-1);
-}
-
 .bv-status {
   display: flex;
   align-items: center;
@@ -548,6 +524,25 @@
 .bv-add .bv-action-icon { color: inherit; }
 
 .bv-add { margin-top: var(--size-4-2); }
+
+/* Fix shows the note's state: green in order, red with checks. */
+.bv-fix-ok {
+  background-color: rgba(var(--color-green-rgb), 0.18);
+  color: var(--text-success);
+}
+
+.bv-fix-ok:hover {
+  background-color: rgba(var(--color-green-rgb), 0.28);
+}
+
+.bv-fix-problem {
+  background-color: var(--background-modifier-error);
+  color: var(--text-on-accent);
+}
+
+.bv-fix-problem:hover {
+  background-color: var(--background-modifier-error-hover);
+}
 
 .bv-checks {
   display: flex;

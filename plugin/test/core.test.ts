@@ -75,21 +75,38 @@ test("plan capture avoids taken folders", () => {
 });
 
 test("plan bookmark names the note after the URL and finds the same URL", () => {
-  assert.equal(wasm.bookmarkFolder("", undefined), "inbox");
-  assert.equal(wasm.bookmarkFolder("", "dossiers/house/house.md"), "dossiers/house");
   const url = "https://www.example.com/caf%C3%A9?x=1#top";
   const plan = JSON.parse(
-    wasm.planBookmark("", url, "", "2026-12-02T14:05", "inbox", [], "/v", [], []),
+    wasm.planBookmark("", url, "", "2026-12-02T14:05", [], "/v", [], []),
   );
   assert.equal(plan.existing, false);
   assert.equal(plan.path, "inbox/20261202-example-com-cafe/20261202-example-com-cafe.md");
   assert.match(plan.content, /\nurl: "https:\/\/www\.example\.com\/caf%C3%A9\?x=1#top"\n/);
   assert.match(plan.content, /\*14:05 · Me · Quick Bookmark\*\n$/);
   const again = JSON.parse(
-    wasm.planBookmark("", url, "", "2026-12-02T14:05", "inbox", [], "/v", [plan.path], [plan.content]),
+    wasm.planBookmark("", url, "", "2026-12-02T14:05", [], "/v", [plan.path], [plan.content]),
   );
   assert.deepEqual(again, { path: plan.path, existing: true });
-  assert.throws(() => wasm.planBookmark("", "not a url", "", "2026-12-02T14:05", "inbox", [], "/v", [], []));
+  // The same URL in a dossier counts too; a template does not.
+  const filed = "dossiers/house/20261202-example-com-cafe/20261202-example-com-cafe.md";
+  const elsewhere = JSON.parse(
+    wasm.planBookmark("", url, "", "2026-12-02T14:05", [], "/v", [filed], [plan.content]),
+  );
+  assert.deepEqual(elsewhere, { path: filed, existing: true });
+  const template = JSON.parse(
+    wasm.planBookmark(
+      '[folders]\ntemplates = "templates"\n',
+      url,
+      "",
+      "2026-12-02T14:05",
+      [],
+      "/v",
+      ["templates/bookmark.md"],
+      [plan.content],
+    ),
+  );
+  assert.equal(template.existing, false);
+  assert.throws(() => wasm.planBookmark("", "not a url", "", "2026-12-02T14:05", [], "/v", [], []));
 });
 
 test("check finds rule violations with planned fixes", () => {
@@ -140,6 +157,16 @@ test("task status, dates, from note and move", () => {
   assert.equal(made.before, source);
   assert.equal(made.after, "# Call\n\n- [[20261202-quote-2]]\n");
   assert.equal(wasm.taskTitle(source, 2, 2), "Send the quote");
+
+  const typed = JSON.parse(
+    wasm.newTask("", "inbox/20261201-call/20261201-call.md", source, "Send the invoice", "2026-12-02T11:00",
+      ["inbox/20261201-call/20261201-call.md"], [], undefined, undefined),
+  );
+  assert.equal(typed.path, "inbox/20261202-send-the-invoice/20261202-send-the-invoice.md");
+  assert.match(typed.content, /source_note: "\[\[20261201-call\]\]"/);
+  assert.equal(typed.before, source);
+  assert.match(typed.after, /> \[\[20261202-send-the-invoice\]\]\n/);
+  assert.throws(() => wasm.newTask("", "inbox/20261201-call/20261201-call.md", source, " ", "2026-12-02T11:00", [], []));
 
   const moved = JSON.parse(
     wasm.planMove("", "inbox/20261201-call/20261201-call.md", "dossiers",

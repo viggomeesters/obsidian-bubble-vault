@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { Finding } from "../src/core.ts";
-import { fixState, folderOf, groupFindings, shortFolder, splitPath } from "../src/state.ts";
+import { checkReport, fixState, folderOf, groupFindings, shortFolder, splitPath } from "../src/state.ts";
 
 function finding(fix: boolean): Finding {
 	return {
@@ -24,6 +24,8 @@ test("fix state counts fixable checks and loose text", () => {
 	const reportOnly = fixState([finding(false)], 0);
 	assert.equal(reportOnly.inOrder, false);
 	assert.equal(reportOnly.count, 0);
+	assert.equal(reportOnly.label, "1 check · see Details");
+	assert.equal(fixState([finding(false), finding(false)], 0).label, "2 checks · see Details");
 });
 
 test("the sidebar never disables a button", () => {
@@ -62,4 +64,43 @@ test("paths are shown as name and short folder", () => {
 	const cut = shortFolder("dossiers/experiences/content/books/20260115-long-name", 30);
 	assert.ok(cut.startsWith("…/") && cut.endsWith("20260115-long-name"), cut);
 	assert.ok(cut.length <= 32, cut);
+});
+
+test("checkReport groups findings per rule and links notes", () => {
+	const f = (rule: string, path: string, message: string, fix: boolean): Finding => ({
+		id: `${rule}:${path}`,
+		rule,
+		path,
+		line: null,
+		message,
+		auto: false,
+		fix: fix ? [] : null,
+	});
+	const text = checkReport(
+		"dossiers/house",
+		[
+			f("a", "dossiers/house/x/x.md", "first\nline", true),
+			f("b", "dossiers/house/y.png", "loose file", false),
+			f("a", "dossiers/house/z.md", "second", false),
+		],
+		(rule) => rule.toUpperCase(),
+	);
+	assert.equal(
+		text,
+		[
+			"Check report dossiers/house",
+			"",
+			"3 findings in 3 notes; 1 can be fixed with Fix.",
+			"",
+			"## A (2)",
+			"",
+			"- [[x]]: first line",
+			"- [[z]]: second",
+			"",
+			"## B (1)",
+			"",
+			"- `dossiers/house/y.png`: loose file",
+		].join("\n"),
+	);
+	assert.equal(checkReport("whole vault", [], (r) => r), "Check report whole vault\n\nNo findings.");
 });
