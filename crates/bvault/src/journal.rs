@@ -55,14 +55,17 @@ pub(crate) fn apply(root: &Path, plan: &WriteSet) -> Result<(), String> {
         return Err(format!("{JOURNAL_PATH}: {e}; nothing written"));
     }
     let result = bubble_vault_fs::apply(root, plan).map_err(|e| e.to_string());
-    // Done, or fully undone in process: the journal has no more use. When
-    // undoing failed too, the vault is half done and the journal stays.
-    let settled = match &result {
-        Ok(()) => true,
-        Err(e) => e.ends_with("nothing written") || e.starts_with("applied, but"),
+    // Done, or nothing in place (undone in process, or never started): the
+    // journal has no more use. The disk decides, not the error text. Only
+    // a vault that is partly done keeps the journal.
+    let settled = result.is_ok() || {
+        let in_place = plan.changes.iter().filter(|c| done(root, c)).count();
+        in_place == 0 || in_place == plan.changes.len()
     };
     if !settled {
-        return result.map_err(|e| format!("{e}; run bvault move recover to undo the rest"));
+        return result.map_err(|e| {
+            format!("{e}; the move is partly done: run bvault move recover to undo it")
+        });
     }
     let _ = fs::remove_file(&journal);
     if made_dir {
@@ -71,11 +74,25 @@ pub(crate) fn apply(root: &Path, plan: &WriteSet) -> Result<(), String> {
     result
 }
 
+/// The vault paths `change` names.
+fn paths(change: &Change) -> Vec<&str> {
+    match change {
+        Change::Create { path, .. }
+        | Change::Replace { path, .. }
+        | Change::DeleteEmptyFolder { path } => vec![path],
+        // A copy's source is a file outside the vault.
+        Change::Copy { to, .. } => vec![to],
+        Change::Rename { from, to } => vec![from, to],
+    }
+}
+
 /// Whether `change` is in place on disk.
 fn done(root: &Path, change: &Change) -> bool {
     let read = |rel: &str| fs::read_to_string(root.join(rel)).ok();
     match change {
-        Change::Create { path, content } => read(path).as_deref() == Some(content.as_str()),
+        // The plan checked the path was free, so whatever is there now
+        // came from the move, also a file it only half wrote.
+        Change::Create { path, .. } => exists(root, path),
         Change::Copy { to, .. } => exists(root, to),
         Change::Replace { path, after, .. } => read(path).as_deref() == Some(after.as_str()),
         Change::Rename { from, to } => {
@@ -95,22 +112,45 @@ fn done(root: &Path, change: &Change) -> bool {
     }
 }
 
-/// How many changes of `plan` were applied: the transaction applies them in
-/// order, so it is one past the last change that is in place.
-fn applied(root: &Path, plan: &WriteSet) -> usize {
-    (0..plan.changes.len())
-        .rev()
-        .find(|&i| done(root, &plan.changes[i]))
-        .map_or(0, |i| i + 1)
+/// Whether `change` is clearly not in place: the state from before it is
+/// fully there.
+fn reverted(root: &Path, change: &Change) -> bool {
+    match change {
+        Change::Create { path, .. } | Change::Copy { to: path, .. } => !exists(root, path),
+        Change::Replace { path, before, .. } => {
+            fs::read_to_string(root.join(path)).ok().as_deref() == Some(before.as_str())
+        }
+        Change::Rename { from, to } => {
+            !done(root, change)
+                && exists(root, from)
+                && (from.to_lowercase() == to.to_lowercase() || !exists(root, to))
+        }
+        Change::DeleteEmptyFolder { path } => exists(root, path),
+    }
 }
 
-/// The undo of the first `done` changes, last first. A created file is
+/// Which changes of `plan` to undo. The transaction applies them in order,
+/// so everything up to the last change in place was applied; an undo that
+/// failed halfway can leave gaps there, which are skipped.
+fn in_place(root: &Path, plan: &WriteSet) -> Vec<bool> {
+    let applied = (0..plan.changes.len())
+        .rev()
+        .find(|&i| done(root, &plan.changes[i]))
+        .map_or(0, |i| i + 1);
+    plan.changes
+        .iter()
+        .enumerate()
+        .map(|(i, c)| i < applied && !reverted(root, c))
+        .collect()
+}
+
+/// The undo of the changes marked in `done`, last first. A created file is
 /// moved aside into `aside`, never deleted. Deleted folders come back
-/// after the transaction; they are returned separately.
-fn undo(plan: &WriteSet, done: usize, aside: &str) -> (WriteSet, Vec<String>) {
+/// after the transaction, parents first; they are returned separately.
+fn undo(plan: &WriteSet, done: &[bool], aside: &str) -> (WriteSet, Vec<String>) {
     let mut changes = Vec::new();
     let mut folders = Vec::new();
-    for change in plan.changes[..done].iter().rev() {
+    for (change, _) in plan.changes.iter().zip(done).rev().filter(|(_, d)| **d) {
         match change {
             Change::Rename { from, to } => changes.push(Change::Rename {
                 from: to.clone(),
@@ -134,6 +174,7 @@ fn undo(plan: &WriteSet, done: usize, aside: &str) -> (WriteSet, Vec<String>) {
             Change::DeleteEmptyFolder { path } => folders.push(path.clone()),
         }
     }
+    folders.sort_by_key(|f| f.matches('/').count());
     (WriteSet { changes }, folders)
 }
 
@@ -150,7 +191,13 @@ pub(crate) fn recover_cmd(flags: &Flags) -> Result<Exit, String> {
         Err(e) => return Err(format!("{JOURNAL_PATH}: {e}")),
     };
     let plan = parse_write_set(&text).map_err(|e| format!("{JOURNAL_PATH}: {e}"))?;
-    let done = applied(&root, &plan);
+    for change in &plan.changes {
+        for rel in paths(change) {
+            bubble_vault_fs::check_relative(rel).map_err(|e| format!("{JOURNAL_PATH}: {e}"))?;
+        }
+    }
+    let mask = in_place(&root, &plan);
+    let done = mask.iter().filter(|d| **d).count();
     // The first free number, for both the used journal and the files aside.
     let n = (1..)
         .find(|n| {
@@ -158,13 +205,11 @@ pub(crate) fn recover_cmd(flags: &Flags) -> Result<Exit, String> {
                 && !exists(&root, &format!(".bubble-vault/move-recovered-{n}"))
         })
         .unwrap_or(1);
-    let (mut changes, folders) = undo(&plan, done, &format!(".bubble-vault/move-recovered-{n}"));
-    changes.changes.push(Change::Rename {
-        from: JOURNAL_PATH.to_string(),
-        to: format!(".bubble-vault/move-recovered-{n}.json"),
-    });
+    let (changes, folders) = undo(&plan, &mask, &format!(".bubble-vault/move-recovered-{n}"));
+    let used = format!(".bubble-vault/move-recovered-{n}.json");
     // The transaction refuses a file that changed since the move, and then
-    // writes nothing.
+    // writes nothing. The journal is set aside only once the folders are
+    // back too, so a failure there can be recovered again.
     let dry = flags.has("dry-run");
     if dry {
         bubble_vault_fs::validate(&root, &changes)
@@ -173,7 +218,7 @@ pub(crate) fn recover_cmd(flags: &Flags) -> Result<Exit, String> {
     }
     .map_err(|e| format!("the vault no longer matches {JOURNAL_PATH}: {e}"))?;
     let mut recreated = Vec::new();
-    for folder in folders.iter().rev() {
+    for folder in &folders {
         if !exists(&root, folder) {
             if !dry {
                 let dir = bubble_vault_fs::inside(&root, folder)?;
@@ -181,6 +226,10 @@ pub(crate) fn recover_cmd(flags: &Flags) -> Result<Exit, String> {
             }
             recreated.push(folder.clone());
         }
+    }
+    if !dry {
+        fs::rename(root.join(JOURNAL_PATH), root.join(&used))
+            .map_err(|e| format!("{JOURNAL_PATH}: {e}"))?;
     }
     if flags.has("json") {
         let out = json!({
@@ -190,6 +239,7 @@ pub(crate) fn recover_cmd(flags: &Flags) -> Result<Exit, String> {
             "journal_changes": plan.changes.len(),
             "undone": done,
             "changes": changes.changes.iter().map(change_summary).collect::<Vec<_>>(),
+            "journal_kept_as": used,
             "recreated_folders": recreated,
             "findings": [],
         });
@@ -206,6 +256,7 @@ pub(crate) fn recover_cmd(flags: &Flags) -> Result<Exit, String> {
         for folder in &recreated {
             println!("{verb} recreate folder {folder}");
         }
+        println!("{verb} rename {JOURNAL_PATH} -> {used}");
     }
     Ok(Exit::Clean)
 }
@@ -234,7 +285,11 @@ mod tests {
                 Change::DeleteEmptyFolder { path: "a".into() },
             ],
         };
-        let (set, folders) = undo(&plan, 3, ".bubble-vault/move-recovered-1");
+        let (set, folders) = undo(
+            &plan,
+            &[true, true, true, false],
+            ".bubble-vault/move-recovered-1",
+        );
         assert_eq!(
             set.changes,
             vec![
@@ -254,7 +309,10 @@ mod tests {
             ]
         );
         assert!(folders.is_empty());
-        let (_, folders) = undo(&plan, 4, "aside");
+        let (_, folders) = undo(&plan, &[true; 4], "aside");
         assert_eq!(folders, ["a"]);
+        // A gap left by a failed undo: only what is in place is undone.
+        let (set, _) = undo(&plan, &[true, false, true, false], "aside");
+        assert_eq!(set.changes.len(), 2);
     }
 }

@@ -186,3 +186,64 @@ fn a_finished_move_leaves_no_journal() {
     }));
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn nested_deleted_folders_come_back_parents_first() {
+    let v = base("nested");
+    fs::create_dir_all(v.join("dossiers/a/b")).unwrap();
+    let changes = json!([
+        {"op": "rename", "from": "dossiers/old", "to": "dossiers/new"},
+        {"op": "delete-empty-folder", "path": "dossiers/a/b"},
+        {"op": "delete-empty-folder", "path": "dossiers/a"},
+    ]);
+    let doc = json!({"schema": "bubble-vault.write-set.v1", "changes": changes});
+    fs::write(v.join(JOURNAL), doc.to_string()).unwrap();
+    fs::rename(v.join("dossiers/old"), v.join("dossiers/new")).unwrap();
+    fs::remove_dir_all(v.join("dossiers/a")).unwrap();
+    let out = json_out(&bvault(&v, &["move", "recover", "--json"]));
+    assert_eq!(
+        out["recreated_folders"],
+        json!(["dossiers/a", "dossiers/a/b"])
+    );
+    assert!(v.join("dossiers/a/b").is_dir());
+    assert!(v.join("dossiers/old/old.md").is_file());
+    assert!(!v.join(JOURNAL).exists());
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn a_gap_from_a_failed_undo_is_undone_step_by_step() {
+    let v = base("gap");
+    journal(&v);
+    // The rename and the new file are in place, the edit was undone.
+    fs::rename(v.join("dossiers/old"), v.join("dossiers/new")).unwrap();
+    fs::write(v.join("dossiers/new/extra.md"), "ext").unwrap();
+    let out = json_out(&bvault(&v, &["move", "recover", "--json"]));
+    assert_eq!(out["undone"], 2);
+    assert!(v.join("dossiers/old/old.md").is_file());
+    // A half-written new file goes aside too.
+    assert_eq!(
+        fs::read_to_string(v.join(".bubble-vault/move-recovered-1/dossiers/new/extra.md")).unwrap(),
+        "ext"
+    );
+    assert_eq!(
+        fs::read_to_string(v.join("dossiers/notes/notes.md")).unwrap(),
+        NOTE
+    );
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn a_journal_path_outside_the_vault_is_refused() {
+    let v = base("escape");
+    let changes = json!([
+        {"op": "create", "path": "../x.md", "content": "x"},
+        {"op": "create", "path": "y.md", "content": "y"},
+    ]);
+    let doc = json!({"schema": "bubble-vault.write-set.v1", "changes": changes});
+    fs::write(v.join(JOURNAL), doc.to_string()).unwrap();
+    let out = bvault(&v, &["move", "recover"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(v.join(JOURNAL).is_file());
+    fs::remove_dir_all(&v).unwrap();
+}
