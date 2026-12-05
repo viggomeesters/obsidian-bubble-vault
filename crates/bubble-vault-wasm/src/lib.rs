@@ -688,7 +688,7 @@ pub fn profile_settings(toml: &str) -> Result<String, JsError> {
     Ok(serde_json::json!({
         "values": map(values(&p)),
         "defaults": map(values(&Profile::default())),
-        "rules": RULE_IDS,
+        "rules": RULE_IDS.as_slice(),
         "states": states,
     })
     .to_string())

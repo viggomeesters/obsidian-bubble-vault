@@ -12,6 +12,11 @@
 //!   from what the note says, so only an event whose body is empty (a
 //!   title and the navigation buttons, as a `folder-note-missing` stub) gets
 //!   a fix: its own package folder, the files the note stands for.
+//! - `event-owner`: an event shows no `[!event-owner]` block at the top. The
+//!   fix adds it under the buttons: the wiki or inbox the event is in (the
+//!   Back target) and the status embed (`templates.event_status`, else the
+//!   status view of `vault-event-status.base` when the vault has it), so an
+//!   unassigned event shows its place and status as an assigned one does.
 
 use super::folders::dated;
 use super::layout::{NoteKind, note_kind};
@@ -23,9 +28,15 @@ use crate::writeset::{Change, WriteSet};
 
 pub const FRONTMATTER: &str = "event-frontmatter";
 pub const SOURCE: &str = "event-source";
+pub const OWNER: &str = "event-owner";
 
 pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     let mut out = Vec::new();
+    let status = crate::template::event_status(
+        profile,
+        crate::template::has_status_base(snapshot.entries.iter().map(|e| e.path.as_str())),
+    );
+    let files: Vec<&str> = snapshot.entries.iter().map(|e| e.path.as_str()).collect();
     for (path, text) in &snapshot.notes {
         if note_kind(profile, path) != Some(NoteKind::Event) {
             continue;
@@ -58,12 +69,29 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                 fix,
             ));
         }
+        if !crate::move_note::has_event_owner(text) {
+            let owner = crate::template::owner_link(profile, split(path).0, Some(&files));
+            let after = crate::move_note::set_event_owner(text, &owner, status.as_deref());
+            out.extend(finding(
+                profile,
+                OWNER,
+                path,
+                None,
+                "Event shows no owner: add the `[!event-owner]` block under the buttons.",
+                Some(WriteSet::single(Change::Replace {
+                    path: path.to_string(),
+                    before: text.to_string(),
+                    after,
+                })),
+            ));
+        }
     }
     out
 }
 
 /// True when the note holds nothing but blank lines, one `# ` title and
-/// navigation callouts (`> [!navigation…]` with the lines quoted under it).
+/// navigation or owner callouts (`> [!navigation…]`, `> [!event-owner…]`,
+/// with the lines quoted under them).
 fn empty_body(text: &str) -> bool {
     let Some(body) = frontmatter::body(text) else {
         return false;
@@ -71,7 +99,7 @@ fn empty_body(text: &str) -> bool {
     let mut titles = 0;
     let mut navigation = false;
     body.lines().map(str::trim).all(|line| {
-        if line.starts_with("> [!navigation") {
+        if line.starts_with("> [!navigation") || line.starts_with("> [!event-owner") {
             navigation = true;
             return true;
         }
@@ -212,7 +240,11 @@ mod tests {
             snippets: BTreeMap::new(),
             base: None,
         };
+        // The owner block has its own tests.
         check(&Profile::default(), &snap)
+            .into_iter()
+            .filter(|f| f.rule != OWNER)
+            .collect()
     }
 
     fn apply(f: &Finding) -> String {
@@ -446,6 +478,120 @@ mod tests {
         assert!(after.contains("\"created\": \"2026-10-15\""), "{after}");
         assert!(after.contains(&format!("cssclasses: {CLASSES}")), "{after}");
         assert!(run(PATH, &after).is_empty());
+    }
+
+    fn owner_findings(profile: &Profile, files: &[(&str, &str)]) -> Vec<Finding> {
+        let snap = Snapshot {
+            entries: files
+                .iter()
+                .map(|(p, _)| Entry {
+                    path: (*p).into(),
+                    kind: EntryKind::File,
+                })
+                .collect(),
+            notes: files
+                .iter()
+                .filter(|(p, _)| p.ends_with(".md"))
+                .map(|(p, t)| (p.to_string(), t.to_string()))
+                .collect(),
+            today: Date::new(2026, 12, 2).unwrap(),
+            time: None,
+            snippets: BTreeMap::new(),
+            base: None,
+        };
+        check(profile, &snap)
+            .into_iter()
+            .filter(|f| f.rule == OWNER)
+            .collect()
+    }
+
+    const BUTTONS: &str = "---\ntype: note\n---\n\n# Call\n\n> [!navigation|shortcuts]\n> - [[inbox/inbox|Back]]\n\n## Activity\n";
+
+    #[test]
+    fn an_inbox_event_gets_its_owner_and_status() {
+        let base = "system/vault-event-status.base";
+        let files = [(PATH, BUTTONS), ("inbox/inbox.md", "# Inbox\n"), (base, "")];
+        let found = owner_findings(&Profile::default(), &files);
+        assert_eq!(found.len(), 1);
+        assert!(!found[0].auto);
+        let after = apply(&found[0]);
+        assert_eq!(
+            after,
+            "---\ntype: note\n---\n\n# Call\n\n> [!navigation|shortcuts]\n> - [[inbox/inbox|Back]]\n\n> [!event-owner]\n> **[[inbox]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n\n## Activity\n"
+        );
+        let fixed = [(PATH, after.as_str()), files[1], files[2]];
+        assert!(owner_findings(&Profile::default(), &fixed).is_empty());
+        // Without the Base: the owner only.
+        let found = owner_findings(&Profile::default(), &files[..2]);
+        assert!(apply(&found[0]).contains("> **[[inbox]]**\n\n## Activity"));
+    }
+
+    #[test]
+    fn the_profile_sets_the_status_embed_and_a_dossier_event_its_wiki() {
+        let mut profile = Profile::default();
+        profile.templates.event_status = "status.base#View".into();
+        let path = "dossiers/house/20261202-call/20261202-call.md";
+        let note = BUTTONS.replace("inbox/inbox|Back", "dossiers/house/house|Back");
+        let found = owner_findings(&profile, &[(path, &note), ("dossiers/house/house.md", "")]);
+        let after = apply(&found[0]);
+        assert!(
+            after.contains("> [!event-owner]\n> **[[house]]**\n>\n> ![[status.base#View]]\n"),
+            "{after}"
+        );
+    }
+
+    #[test]
+    fn an_existing_owner_block_is_left_alone() {
+        let note = BUTTONS.replace(
+            "\n## Activity",
+            "> [!event-owner]\n> **[[dossiers/x/x#Werkwijze|X · Werkwijze]]**\n\n## Activity",
+        );
+        assert!(owner_findings(&Profile::default(), &[(PATH, &note)]).is_empty());
+        // A block further down, in the Activity, does not count.
+        let late = format!("{BUTTONS}\n> [!event-owner]\n> **[[x]]**\n");
+        assert_eq!(
+            owner_findings(&Profile::default(), &[(PATH, &late)]).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_stub_with_an_owner_block_still_gets_its_source() {
+        let stub = format!(
+            "---\ntype: note\ncreated: 2026-12-02\nevent_date: 2026-12-02\n{REST}---\n\n# Call\n\n> [!navigation|shortcuts]\n> - [[inbox|Back]]\n\n> [!event-owner]\n> **[[inbox]]**\n"
+        );
+        let found = run(PATH, &stub);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rule, SOURCE);
+        assert!(found[0].fix.is_some());
+    }
+
+    #[test]
+    fn a_new_capture_passes_every_rule() {
+        let note = crate::template::event(
+            &Profile::default(),
+            &crate::template::Event {
+                kind: "note",
+                title: "Call",
+                folder: "inbox/20261202-call",
+                at: crate::date::DateTime {
+                    date: Date::new(2026, 12, 2).unwrap(),
+                    time: crate::date::Time { hour: 9, minute: 0 },
+                },
+                source: "Quick Note",
+                status: None,
+                owner: None,
+                extra: &[],
+                base: Some("/v"),
+            },
+        );
+        let found = crate::rules::findings_for(
+            &Profile::default(),
+            &[(PATH, &note), ("inbox/inbox.md", "# Inbox\n")],
+            Some("/v"),
+        );
+        let mine: Vec<_> = found.iter().filter(|f| f.path == PATH).collect();
+        assert!(mine.iter().all(|f| f.rule != OWNER), "{mine:#?}");
     }
 
     #[test]

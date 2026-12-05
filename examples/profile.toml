@@ -100,6 +100,7 @@ activity_contract = "provenance-v1"
 event_cssclasses = ["vault-navigation", "vault-dashboard", "vault-event", "vault-event-v1-1", "vault-event-compact"]
 note_category = "source"          # category of a new note event
 task_category = "task"            # category of a new task
+# event_status = "vault-event-status.base#Wiki status"  # embed under the owner of an event (default: that view when the Base exists)
 wiki_cssclasses = ["folder-note", "vault-navigation", "vault-dashboard", "vault-wiki", "vault-wiki-direct", "vault-wiki-events"]
 # The frontmatter fields the [!info|project-meta] bar of a project shows,
 # in order, as `**Label** value` separated by ` · `; a field the note lacks
@@ -202,6 +203,7 @@ shortcuts = "report"
 wiki-blocks = "report"
 event-frontmatter = "report"
 event-source = "report"
+event-owner = "report"
 wiki-frontmatter = "report"
 wiki-bases-missing = "report"
 wiki-locations-missing = "report"

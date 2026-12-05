@@ -128,7 +128,13 @@ fn stub(
     let content = match note_kind(profile, &target) {
         Some(NoteKind::Event) => dated(name)
             .and_then(|(d, _)| Date::parse(&format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..])).ok())
-            .map(|date| template::event_stub(profile, folder, &title, date, base)),
+            .map(|date| {
+                let status = template::event_status(
+                    profile,
+                    template::has_status_base(snapshot.entries.iter().map(|e| e.path.as_str())),
+                );
+                template::event_stub(profile, folder, &title, date, base, status.as_deref())
+            }),
         Some(NoteKind::Wiki) => {
             let at = DateTime {
                 date: snapshot.today,

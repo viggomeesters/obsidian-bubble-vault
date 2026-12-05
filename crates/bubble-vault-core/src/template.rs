@@ -61,6 +61,55 @@ pub fn event(profile: &Profile, e: &Event<'_>) -> String {
         e.title,
     ));
     out.push_str(&shortcuts(profile, e.folder, e.base));
+    out.push_str(&owner_block(
+        profile,
+        e.folder,
+        event_status(profile, false).as_deref(),
+    ));
+    out
+}
+
+/// The Base whose status view the owner block embeds, when the vault has it.
+pub(crate) const STATUS_BASE: &str = "vault-event-status.base";
+pub(crate) const OWNER_HEAD: &str = "> [!event-owner]";
+
+/// The embed under the owner of an event: `templates.event_status`, else the
+/// status view of [`STATUS_BASE`] when the vault has it (`has_base`).
+pub fn event_status(profile: &Profile, has_base: bool) -> Option<String> {
+    let key = profile.templates.event_status.trim();
+    if !key.is_empty() {
+        Some(key.to_string())
+    } else {
+        has_base.then(|| format!("{STATUS_BASE}#Wiki status"))
+    }
+}
+
+/// True when the vault has the status Base somewhere.
+pub fn has_status_base<'a>(mut paths: impl Iterator<Item = &'a str>) -> bool {
+    paths.any(|p| p.rsplit('/').next() == Some(STATUS_BASE))
+}
+
+/// The link to the wiki or inbox an event in `folder` is in (its Back
+/// target), as short as `files` (every file in the vault) allow; without
+/// them the bare name, as wiki names are unique.
+pub fn owner_link(profile: &Profile, folder: &str, files: Option<&[&str]>) -> String {
+    let target = back_target(profile, folder);
+    match files {
+        Some(files) => crate::links::link_to(files, &format!("{target}.md")),
+        None => target.rsplit('/').next().unwrap_or(&target).to_string(),
+    }
+}
+
+/// The `[!event-owner]` block of a new event in `folder`: the wiki or inbox
+/// it is in, with the status embed under it.
+pub fn owner_block(profile: &Profile, folder: &str, status: Option<&str>) -> String {
+    let mut out = format!(
+        "\n{OWNER_HEAD}\n> **[[{}]]**\n",
+        owner_link(profile, folder, None)
+    );
+    if let Some(status) = status {
+        out.push_str(&format!(">\n> ![[{status}]]\n"));
+    }
     out
 }
 
@@ -75,6 +124,7 @@ pub fn event_stub(
     title: &str,
     date: crate::date::Date,
     base: Option<&str>,
+    status: Option<&str>,
 ) -> String {
     let t = &profile.templates;
     let mut out = format!(
@@ -85,6 +135,7 @@ pub fn event_stub(
         yaml_string(&t.activity_contract),
     );
     out.push_str(&shortcuts(profile, folder, base));
+    out.push_str(&owner_block(profile, folder, status));
     out
 }
 

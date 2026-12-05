@@ -16,7 +16,7 @@ use crate::rules::layout::{NoteKind, after_buttons, fixed_shortcuts, note_kind};
 use crate::rules::{Entry, EntryKind, Snapshot, is_skipped};
 use crate::slug::slugify;
 use crate::task::is_task;
-use crate::template::{task_category, within};
+use crate::template::{OWNER_HEAD, event_status, has_status_base, task_category, within};
 use crate::writeset::{Change, WriteSet};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -369,26 +369,39 @@ fn wiki_note(folder: &str) -> String {
     format!("{folder}/{name}.md")
 }
 
-/// The Base whose status view the owner block embeds, when the vault has it.
-const STATUS_BASE: &str = "vault-event-status.base";
-const OWNER_HEAD: &str = "> [!event-owner]";
+/// The line of the `[!event-owner]` block at the top of the note (above the
+/// first section or code fence), if it has one.
+fn owner_head<S: AsRef<str>>(lines: &[S]) -> Option<usize> {
+    let top = lines
+        .iter()
+        .position(|l| {
+            let l = l.as_ref();
+            l.starts_with("## ") || l.trim_start().starts_with("```")
+        })
+        .unwrap_or(lines.len());
+    lines[..top].iter().position(|l| {
+        let tag = l
+            .as_ref()
+            .trim()
+            .trim_start_matches('>')
+            .trim_start()
+            .to_ascii_lowercase();
+        tag.starts_with("[!event-owner]") || tag.starts_with("[!event-owner|")
+    })
+}
+
+/// True when the note shows an `[!event-owner]` block at the top.
+pub(crate) fn has_event_owner(text: &str) -> bool {
+    owner_head(&text.split('\n').collect::<Vec<_>>()).is_some()
+}
 
 /// Point the `[!event-owner]` block at `link`: update the owner line of an
 /// existing block, or add the block right below the buttons (with the
-/// status Base when `status`).
-fn set_event_owner(text: &str, link: &str, status: bool) -> String {
+/// `status` embed under the owner).
+pub(crate) fn set_event_owner(text: &str, link: &str, status: Option<&str>) -> String {
     let owner = format!("> **[[{link}]]**");
     let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
-    // Only the top of the note: stop at the first section or code fence.
-    let top = lines
-        .iter()
-        .position(|l| l.starts_with("## ") || l.trim_start().starts_with("```"))
-        .unwrap_or(lines.len());
-    let head = lines[..top].iter().position(|l| {
-        let tag = l.trim().trim_start_matches('>').trim_start().to_ascii_lowercase();
-        tag.starts_with("[!event-owner]") || tag.starts_with("[!event-owner|")
-    });
-    if let Some(head) = head {
+    if let Some(head) = owner_head(&lines) {
         // A link in the header line itself would stay stale.
         if lines[head].contains("[[") {
             lines[head] = OWNER_HEAD.to_string();
@@ -410,9 +423,9 @@ fn set_event_owner(text: &str, link: &str, status: bool) -> String {
     let refs: Vec<&str> = text.split('\n').collect();
     let at = after_buttons(&refs);
     let mut block = vec![OWNER_HEAD.to_string(), owner];
-    if status {
+    if let Some(status) = status {
         block.push(">".to_string());
-        block.push(format!("> ![[{STATUS_BASE}#Wiki status]]"));
+        block.push(format!("> ![[{status}]]"));
     }
     if at > 0 && !lines[at - 1].trim().is_empty() {
         block.insert(0, String::new());
@@ -533,10 +546,8 @@ pub fn plan_owner_move(
     if let Some((_, _, fixed)) = fixed_shortcuts(profile, m.base, &dest, &text, Some(&package)) {
         text = fixed;
     }
-    let status = files_before
-        .iter()
-        .any(|f| f.rsplit('/').next() == Some(STATUS_BASE));
-    text = set_event_owner(&text, &new_link, status);
+    let status = event_status(profile, has_status_base(files_before.iter().copied()));
+    text = set_event_owner(&text, &new_link, status.as_deref());
     let nl = profile.locale == Locale::Nl;
     let (message, source) = match m.action {
         OwnerAction::Move if nl => (
@@ -689,16 +700,17 @@ mod tests {
         }
     }
 
+    const STATUS: Option<&str> = Some("vault-event-status.base#Wiki status");
     const HEAD: &str = "---\ntype: event\n---\n\n# Call\n\n> [!navigation|shortcuts]\n> - [[inbox|Back]]\n\n## Activity\n";
 
     #[test]
     fn owner_block_is_added_below_the_buttons() {
-        let out = set_event_owner(HEAD, "house", true);
+        let out = set_event_owner(HEAD, "house", STATUS);
         assert!(
             out.contains("> - [[inbox|Back]]\n\n> [!event-owner]\n> **[[house]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n\n## Activity\n"),
             "{out}"
         );
-        let plain = set_event_owner(HEAD, "house", false);
+        let plain = set_event_owner(HEAD, "house", None);
         assert!(plain.contains("> [!event-owner]\n> **[[house]]**\n\n## Activity"), "{plain}");
     }
 
@@ -708,20 +720,20 @@ mod tests {
             "\n## Activity",
             "\n> [!event-owner]\n> **[[old#Part|Old]]** · McCoy\n>\n> ![[vault-event-status.base#Wiki status]]\n\n## Activity",
         );
-        let out = set_event_owner(&text, "house", true);
+        let out = set_event_owner(&text, "house", STATUS);
         assert_eq!(out.matches("[!event-owner]").count(), 1, "{out}");
         assert!(out.contains("> [!event-owner]\n> **[[house]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n"), "{out}");
         assert!(!out.contains("old"), "{out}");
         let variant = HEAD.replace("\n## Activity", "\n>[!event-owner|meta]\n> **[[old]]**\n\n## Activity");
-        let out = set_event_owner(&variant, "house", false);
+        let out = set_event_owner(&variant, "house", None);
         assert_eq!(out.matches("event-owner").count(), 1, "{out}");
         assert!(out.contains(">[!event-owner|meta]\n> **[[house]]**\n"), "{out}");
         let fenced = HEAD.replace("## Activity\n", "## Activity\n\n```\n> [!event-owner]\n> **[[x]]**\n```\n");
-        let out = set_event_owner(&fenced, "house", false);
+        let out = set_event_owner(&fenced, "house", None);
         assert!(out.contains("```\n> [!event-owner]\n> **[[x]]**\n```"), "{out}");
         assert!(out.contains("> - [[inbox|Back]]\n\n> [!event-owner]\n> **[[house]]**\n\n## Activity"), "{out}");
         let bare = HEAD.replace("\n## Activity", "\n> [!event-owner]\n\n## Activity");
-        let out = set_event_owner(&bare, "house", false);
+        let out = set_event_owner(&bare, "house", None);
         assert!(out.contains("> [!event-owner]\n> **[[house]]**\n\n## Activity"), "{out}");
     }
 
