@@ -363,7 +363,10 @@ mod tests {
     fn find_anywhere_skips_ignored_folders_and_templates() {
         let mut profile = Profile::default();
         profile.folders.ignore = vec!["archive".into()];
+        profile.folders.templates = "templates".into();
         let notes = [
+            ("templates/t.md", "---\nurl: https://example.org/a\n---\n"),
+            (".hidden/h.md", "---\nurl: https://example.org/a\n---\n"),
             ("dossiers/b/b.md", "---\nurl: https://Example.org/a/\n---\n"),
             ("archive/a.md", "---\nurl: https://example.org/a\n---\n"),
             ("inbox/c.md", "---\nurl: https://example.org/other\n---\n"),
