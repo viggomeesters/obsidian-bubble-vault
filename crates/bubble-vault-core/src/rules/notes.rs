@@ -199,10 +199,8 @@ fn activity(
         if !line.starts_with("> [!") {
             continue;
         }
-        let quote_above = i > 0 && {
-            let (above, text) = section[i - 1];
-            above + 1 == *number && text.starts_with('>')
-        };
+        // The raw line above: a code line between two callouts glues them too.
+        let quote_above = i > 0 && *number >= 2 && raw[number - 2].starts_with('>');
         if quote_above {
             glued.push(*number);
         }
@@ -237,7 +235,8 @@ fn activity(
                 if !l.starts_with('>') || (is_prose && l.starts_with("> [!")) {
                     break;
                 }
-                last = l;
+                // A footer-looking line inside code is no footer.
+                last = if is_prose { l } else { "" };
             }
             if !is_footer(last) {
                 problems
@@ -542,6 +541,29 @@ mod tests {
         let top = "> [!activity-message|codex] C\n> ```\n> [!looks-like-a-callout]\n> ```\n>\n> *— · C · S*\n";
         let found = run(&[("n.md", &format!("## Activity\n\n{DAY}\n\n{top}"))], &[]);
         assert!(found.is_empty(), "{found:?}");
+        let crlf = ok.replace('\n', "\r\n");
+        let found = run(&[("n.md", &crlf)], &[]);
+        assert!(found.is_empty(), "{found:?}");
+        let in_code = "> [!activity-message|codex] C\n> ```\n> *a · b · c*\n";
+        let found = run(
+            &[("n.md", &format!("## Activity\n\n{DAY}\n\n{in_code}"))],
+            &[],
+        );
+        assert!(
+            found.iter().any(|f| f.message.contains("footer")),
+            "{found:?}"
+        );
+        let glued = "> [!activity-message|codex] C\n>\n> *a · b · c*\n> ```\n> ```\n> [!activity-message|codex] D\n>\n> *a · b · c*\n";
+        let found = run(
+            &[("n.md", &format!("## Activity\n\n{DAY}\n\n{glued}"))],
+            &[],
+        );
+        assert!(
+            found
+                .iter()
+                .any(|f| f.message.contains("without a blank line")),
+            "{found:?}"
+        );
         let missing = format!("## Activity\n\n{DAY}\n\n{fenced}> no footer\n");
         let found = run(&[("n.md", &missing)], &[]);
         assert_eq!(found.len(), 1, "{found:?}");
