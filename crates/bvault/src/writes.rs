@@ -219,6 +219,9 @@ pub(crate) fn apply_plan(
         for change in &plan.changes {
             println!("{verb} {}", bubble_vault_fs::describe(change));
         }
+        if plan.changes.is_empty() && skipped.is_empty() {
+            println!("nothing to do");
+        }
     }
     Ok(if refused { Exit::Findings } else { Exit::Clean })
 }

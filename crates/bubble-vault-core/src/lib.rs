@@ -19,6 +19,7 @@ pub mod links;
 pub mod mail;
 pub mod markdown_links;
 pub mod move_note;
+pub mod processed;
 pub mod profile;
 pub mod prompt;
 pub mod raw;

@@ -24,6 +24,7 @@ mod expect;
 mod find;
 mod inbox;
 mod mail;
+mod processed;
 mod raw;
 mod report;
 mod tasks;
@@ -74,6 +75,8 @@ USAGE:
                 [--include-ignored] [--dry-run] [--allow-findings] [--json]
   bvault wiki new <title> --vault <dir> --in <folder> [--at <YYYY-MM-DDTHH:MM>]
                 [--dry-run] [--allow-findings] [--json]
+  bvault processed <note> --vault <dir> --target <wiki>[#Heading] [--on <YYYY-MM-DD>]
+                [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--allow-findings] [--json]
   bvault adopt plan --vault <dir> [--include-ignored]
   bvault adopt apply <plan.json> --vault <dir> [--dry-run] [--allow-findings] [--json]
   bvault adopt recover --vault <dir> [--dry-run] [--json]
@@ -237,7 +240,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         };
         if !supported {
             return Err(format!(
-                "--expect-sha256 is not supported by '{}'; it works with move, assign, package, bubble, apply and task status|plan|deadline|today --note",
+                "--expect-sha256 is not supported by '{}'; it works with move, assign, package, processed, bubble, apply and task status|plan|deadline|today --note",
                 words.join(" ")
             ));
         }
@@ -250,6 +253,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["move", from, to] => return tasks::move_folder(&flags, from, to),
         ["package", note] => return tasks::package(&flags, note),
         ["assign", note, owner] => return assign::assign(&flags, note, owner),
+        ["processed", note] => return processed::processed(&flags, note),
         ["wiki", "new", title @ ..] if !title.is_empty() => {
             return wiki::new(&flags, &title.join(" "));
         }

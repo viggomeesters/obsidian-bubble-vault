@@ -335,7 +335,7 @@ pub struct OwnerMove<'a> {
 
 /// True when `path` (a folder note) is a wiki that can own events: a wiki
 /// in the dossiers or contacts folder, outside any event package.
-fn owner_wiki(profile: &Profile, path: &str) -> bool {
+pub fn owner_wiki(profile: &Profile, path: &str) -> bool {
     let f = &profile.folders;
     let folder = path.rsplit_once('/').map_or("", |(d, _)| d);
     note_kind(profile, path) == Some(NoteKind::Wiki)
