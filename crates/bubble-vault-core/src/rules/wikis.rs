@@ -12,9 +12,12 @@
 //! - `wiki-locations-missing`, `wiki-toc-missing`: a wiki whose template has
 //!   that block lacks it. The fix inserts it at its place in the template's
 //!   order.
+//!
+//! A folder note inside a dated event package (a sources or attachments
+//! folder of that event) is no wiki of its own; these rules skip it.
 
 use super::layout::after_buttons;
-use super::layout::{NoteKind, note_kind};
+use super::layout::{NoteKind, in_event_package, note_kind};
 use super::{EntryKind, Finding, Snapshot, finding, split};
 use crate::frontmatter;
 use crate::profile::{Profile, WikiTemplate};
@@ -29,7 +32,7 @@ pub const TOC: &str = "wiki-toc-missing";
 pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     let mut out = Vec::new();
     for (path, text) in &snapshot.notes {
-        if note_kind(profile, path) == Some(NoteKind::Wiki) {
+        if note_kind(profile, path) == Some(NoteKind::Wiki) && !in_event_package(path) {
             fields(profile, path, text, &mut out);
             let folder = split(path).0;
             let template = wiki_template(
@@ -369,6 +372,29 @@ mod tests {
         // A project without category is fine too.
         let note = format!("---\ntype: project\ncssclasses: {CLASSES}\n---\n");
         assert!(run("dossiers/app/app.md", &note).is_empty());
+    }
+
+    #[test]
+    fn folder_notes_inside_an_event_package_are_no_wiki() {
+        let bare = "---\ntype: reference\ncategory: general\n---\n";
+        // Sources and rooms of a dated event package: no wiki findings.
+        for path in [
+            "dossiers/moving/20260720-valuation/sources/sources.md",
+            "dossiers/moving/20261129-interior/16-kitchen/16-kitchen.md",
+            "dossiers/moving/20261129-interior/00-general/sources/sources.md",
+        ] {
+            assert!(all(&[(path, bare)]).is_empty(), "{path}");
+        }
+        // A wiki outside a package still gets them.
+        for path in [
+            "dossiers/moving/moving.md",
+            "dossiers/moving/kitchen/kitchen.md",
+        ] {
+            assert!(
+                all(&[(path, bare)]).iter().any(|f| f.rule == FRONTMATTER),
+                "{path}"
+            );
+        }
     }
 
     #[test]

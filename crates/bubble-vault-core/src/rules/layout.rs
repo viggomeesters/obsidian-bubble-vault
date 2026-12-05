@@ -3,7 +3,8 @@
 //! - `shortcuts`: a folder note has a `[!navigation|shortcuts]` callout that
 //!   starts with a Back button to the parent folder note (the home note for
 //!   area roots) and, when the vault folder is known, a Finder button.
-//! - `wiki-blocks`: a wiki contains every block of `layout.wiki_blocks`.
+//! - `wiki-blocks`: a wiki contains every block of `layout.wiki_blocks`;
+//!   folder notes inside a dated event package are skipped.
 //! - `internal-link-in-locations`: the `[!navigation|locations]` block holds
 //!   external places only (Finder, GitHub, websites). A wikilink there moves
 //!   into the text as a bare link, under the relations heading.
@@ -77,6 +78,15 @@ pub fn note_kind(profile: &Profile, path: &str) -> Option<NoteKind> {
     } else {
         NoteKind::Wiki
     })
+}
+
+/// True when the folder note at `path` lies inside a dated event package:
+/// a folder of sources or attachments belonging to that event, not a wiki
+/// of its own. Any folder segment of the path counts, the note's own folder
+/// included; "dated" is the name shape of [`dated`], not a real date. Wiki
+/// rules skip it.
+pub(crate) fn in_event_package(path: &str) -> bool {
+    split(path).0.split('/').any(|part| dated(part).is_some())
 }
 
 /// The note the Back button of a folder note points at, without `.md`.
@@ -173,7 +183,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         };
         let folder = split(path).0;
         shortcuts(profile, snapshot, path, folder, text, &mut out);
-        if kind == NoteKind::Wiki {
+        if kind == NoteKind::Wiki && !in_event_package(path) {
             blocks(profile, path, folder, text, &mut out);
         }
     }
@@ -1012,6 +1022,30 @@ mod tests {
             fixed(&out[0]),
             "# X\n\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n\n> [!info|event-summary] Tasks\n>\n> ![[vault-tasks.base#Summary]]\n\n> [!info|event-summary] Event notes\n>\n> ![[vault-events.base#Event notes]]\n\n## Activity\n"
         );
+    }
+
+    #[test]
+    fn wiki_blocks_skip_folder_notes_inside_an_event_package() {
+        let mut p = Profile::default();
+        p.layout.wiki_blocks = vec![WikiBlock {
+            find: "tasks.base".into(),
+            text: "> [!info|event-summary] Tasks\n>\n> ![[vault-tasks.base#Summary]]".into(),
+        }];
+        let blocks = |path: &str, back: &str| {
+            let text = format!("# X\n\n> [!navigation|shortcuts]\n> - [[{back}|Back]]\n");
+            check(&p, &snap(path, &text, None))
+                .into_iter()
+                .filter(|f| f.rule == WIKI_BLOCKS)
+                .count()
+        };
+        assert_eq!(
+            blocks(
+                "dossiers/x/20261129-interior/16-kitchen/16-kitchen.md",
+                "dossiers/x/20261129-interior/20261129-interior"
+            ),
+            0
+        );
+        assert_eq!(blocks("dossiers/x/kitchen/kitchen.md", "dossiers/x/x"), 1);
     }
 
     #[test]
