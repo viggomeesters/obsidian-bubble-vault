@@ -18,6 +18,8 @@ pub(crate) fn assign(flags: &Flags, note: &str, owner: &str) -> Result<Exit, Str
     inside(&root, note)?;
     let at = crate::clock::at(flags, &profile)?;
     let snap = snapshot(&root, &profile, today(flags)?)?;
+    let expects = crate::expect::parse(flags)?;
+    crate::expect::check(&expects, &root, Some(note), |p| snap.notes.get(p).cloned())?;
     let base = root.to_str();
     // A new dossier: its files and its tile first, then the move into it.
     let mut made: Vec<Change> = Vec::new();
@@ -71,7 +73,7 @@ pub(crate) fn assign(flags: &Flags, note: &str, owner: &str) -> Result<Exit, Str
     let moved = plan_owner_move_links(&profile, &snap, &m).map_err(|e| e.to_string())?;
     let mut plan = merge(made, moved);
     let skipped = writes::add_scope_links(flags, &root, &profile, &snap, &mut plan)?;
-    writes::apply_plan(flags, &root, &profile, &plan, &skipped)
+    writes::apply_plan(flags, &root, &profile, &plan, &skipped, Some((note, &text)))
 }
 
 /// The new dossier's changes, then the move. A change of the move to a

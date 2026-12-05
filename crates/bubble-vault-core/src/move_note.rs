@@ -385,7 +385,11 @@ fn set_event_owner(text: &str, link: &str, status: bool) -> String {
         .position(|l| l.starts_with("## ") || l.trim_start().starts_with("```"))
         .unwrap_or(lines.len());
     let head = lines[..top].iter().position(|l| {
-        let tag = l.trim().trim_start_matches('>').trim_start().to_ascii_lowercase();
+        let tag = l
+            .trim()
+            .trim_start_matches('>')
+            .trim_start()
+            .to_ascii_lowercase();
         tag.starts_with("[!event-owner]") || tag.starts_with("[!event-owner|")
     });
     if let Some(head) = head {
@@ -699,7 +703,10 @@ mod tests {
             "{out}"
         );
         let plain = set_event_owner(HEAD, "house", false);
-        assert!(plain.contains("> [!event-owner]\n> **[[house]]**\n\n## Activity"), "{plain}");
+        assert!(
+            plain.contains("> [!event-owner]\n> **[[house]]**\n\n## Activity"),
+            "{plain}"
+        );
     }
 
     #[test]
@@ -710,19 +717,42 @@ mod tests {
         );
         let out = set_event_owner(&text, "house", true);
         assert_eq!(out.matches("[!event-owner]").count(), 1, "{out}");
-        assert!(out.contains("> [!event-owner]\n> **[[house]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n"), "{out}");
+        assert!(
+            out.contains(
+                "> [!event-owner]\n> **[[house]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n"
+            ),
+            "{out}"
+        );
         assert!(!out.contains("old"), "{out}");
-        let variant = HEAD.replace("\n## Activity", "\n>[!event-owner|meta]\n> **[[old]]**\n\n## Activity");
+        let variant = HEAD.replace(
+            "\n## Activity",
+            "\n>[!event-owner|meta]\n> **[[old]]**\n\n## Activity",
+        );
         let out = set_event_owner(&variant, "house", false);
         assert_eq!(out.matches("event-owner").count(), 1, "{out}");
-        assert!(out.contains(">[!event-owner|meta]\n> **[[house]]**\n"), "{out}");
-        let fenced = HEAD.replace("## Activity\n", "## Activity\n\n```\n> [!event-owner]\n> **[[x]]**\n```\n");
+        assert!(
+            out.contains(">[!event-owner|meta]\n> **[[house]]**\n"),
+            "{out}"
+        );
+        let fenced = HEAD.replace(
+            "## Activity\n",
+            "## Activity\n\n```\n> [!event-owner]\n> **[[x]]**\n```\n",
+        );
         let out = set_event_owner(&fenced, "house", false);
-        assert!(out.contains("```\n> [!event-owner]\n> **[[x]]**\n```"), "{out}");
-        assert!(out.contains("> - [[inbox|Back]]\n\n> [!event-owner]\n> **[[house]]**\n\n## Activity"), "{out}");
+        assert!(
+            out.contains("```\n> [!event-owner]\n> **[[x]]**\n```"),
+            "{out}"
+        );
+        assert!(
+            out.contains("> - [[inbox|Back]]\n\n> [!event-owner]\n> **[[house]]**\n\n## Activity"),
+            "{out}"
+        );
         let bare = HEAD.replace("\n## Activity", "\n> [!event-owner]\n\n## Activity");
         let out = set_event_owner(&bare, "house", false);
-        assert!(out.contains("> [!event-owner]\n> **[[house]]**\n\n## Activity"), "{out}");
+        assert!(
+            out.contains("> [!event-owner]\n> **[[house]]**\n\n## Activity"),
+            "{out}"
+        );
     }
 
     #[test]
