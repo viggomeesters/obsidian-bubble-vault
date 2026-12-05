@@ -1,10 +1,10 @@
 //! The JSON shapes scripts read from `bvault`. Every top-level object has a
 //! versioned `schema`; see `docs/cli-json.md`.
 
-use bubble_vault_core::Change;
 use bubble_vault_core::Profile;
 use bubble_vault_core::profile::RuleMode;
 use bubble_vault_core::rules::Finding;
+use bubble_vault_core::{Change, WriteSet};
 use serde_json::{Value, json};
 
 use crate::Flags;
@@ -111,16 +111,44 @@ pub(crate) fn change_summary(change: &Change) -> Value {
 /// With `--json`, print what a writing command did (`applied`) or would do,
 /// and return true so the caller skips its text output.
 pub(crate) fn result(flags: &Flags, applied: bool, path: Option<&str>, changes: &[Change]) -> bool {
+    result_with(flags, applied, path, changes, None)
+}
+
+/// [`result`], with `current`: the text of `path` as it was read, for its
+/// hash when the command leaves it as it is or only moves it.
+pub(crate) fn result_with(
+    flags: &Flags,
+    applied: bool,
+    path: Option<&str>,
+    changes: &[Change],
+    current: Option<&str>,
+) -> bool {
     if !flags.has("json") {
         return false;
     }
+    let plan = WriteSet {
+        changes: changes.to_vec(),
+    };
+    let primary = path.zip(current);
     let out = json!({
         "schema": RESULT_SCHEMA,
         "applied": applied,
         "dry_run": flags.has("dry-run"),
         "path": path,
         "changes": changes.iter().map(change_json).collect::<Vec<_>>(),
+        "sha256": crate::expect::hashes(&plan, primary),
     });
     println!("{out}");
     true
+}
+
+/// [`result_with`] for a write set, with the primary note's path and text.
+pub(crate) fn result_plan(
+    flags: &Flags,
+    applied: bool,
+    path: Option<&str>,
+    plan: &WriteSet,
+    primary: Option<(&str, &str)>,
+) -> bool {
+    result_with(flags, applied, path, &plan.changes, primary.map(|p| p.1))
 }

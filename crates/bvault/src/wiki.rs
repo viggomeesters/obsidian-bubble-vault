@@ -33,7 +33,7 @@ pub(crate) fn new(flags: &Flags, title: &str) -> Result<Exit, String> {
         ));
     }
     let plan = WriteSet { changes };
-    writes::apply_plan(flags, &root, &profile, &plan, &[])
+    writes::apply_plan(flags, &root, &profile, &plan, &[], None)
 }
 
 /// `--in` as a vault-relative folder: `.` and empty parts dropped; an

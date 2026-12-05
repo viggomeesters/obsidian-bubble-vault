@@ -106,7 +106,7 @@ pub(crate) fn apply_cmd(flags: &Flags, file: &str) -> Result<Exit, String> {
         path: RECOVERY_PATH.to_string(),
         content: format!("{:#}\n", write_set_json(&undo)),
     });
-    apply_plan(flags, &root, &profile, &changes, &skipped)
+    apply_plan(flags, &root, &profile, &changes, &skipped, None)
 }
 
 /// The adopt plan's link updates in `.base`, `.canvas` and (when asked)

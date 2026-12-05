@@ -245,7 +245,13 @@ With `--json` these print one object as well:
 
 `bvault version --require <range>` exits with 2 when this `bvault` is not in the range, so a script can pin the engine before it relies on the schemas. A range is a comma-separated list of comparators (`>=`, `>`, `<=`, `<`, `=`), each with a version of one to three numbers: `>=1.1, <2`. A version without a comparator means `=`, and a shorter version covers every version it starts: `1.1` (or `=1.1`) is 1.1.0 up to 1.1.x, `<2` is below 2.0.0. The profile key `engine` takes the same range; an engine outside it refuses the profile.
 
-When a command fails with `--json`, it prints `{"schema": "bubble-vault.error.v1", "error": "…"}` on stdout; the message is also on stderr.
+When a command fails with `--json`, it prints `{"schema": "bubble-vault.error.v1", "error": "…"}` on stdout; the message is also on stderr. A refused `--expect-sha256` adds `"code": "changed_since_read"`.
+
+### `--expect-sha256`
+
+`bubble`, `apply`, `move`, `package`, `assign` and `task status|plan|deadline|today --note` take `--expect-sha256 <sha256>` or `--expect-sha256 <path>=<sha256>` (repeatable; the hash is 64 hex characters, any case). Before anything is written, each named file must still have that SHA-256 (of its exact bytes); otherwise the command fails with exit 3, `code: "changed_since_read"` and nothing written, and the caller reads the file again. A missing file is refused the same way. A bare hash is the command's own note (`--note`, `<note>`, the folder note of `move <folder>`, and for `apply` the single `replace` of the write set; with more than one, name the path). The check uses the text the plan was made from (for `apply`: the file on disk), and when a file changes after that, before the write, the write set's drift check refuses it with the same exit 3 and `code`. Other commands refuse the flag (exit 2). This replaces a claim or lease: two writers of the same note collide on the hash.
+
+`bubble-vault.apply.v1` and `bubble-vault.result.v1` carry `sha256`: an object from vault path to the SHA-256 of every file the command writes text to (and of the command's own note when it only moves it; `apply` has no own note), at its path after the write, ready for the next `--expect-sha256`. A dry run lists the hashes the write would give; a write refused because of findings lists none.
 
 ## Exit codes
 
@@ -254,3 +260,4 @@ When a command fails with `--json`, it prints `{"schema": "bubble-vault.error.v1
 | 0 | Done, and nothing to report. |
 | 1 | Findings: `check` found some in scope, `fix --stdin` left some, `write-check` found new ones, or `apply` (or `move`, `package`, `adopt apply`) refused because of them. |
 | 2 | Error: bad arguments, an invalid profile, or a read or write that failed. Nothing was written (see `apply` for the exceptions). |
+| 3 | `changed_since_read`: a file named by `--expect-sha256` changed or is gone. Nothing was written. |

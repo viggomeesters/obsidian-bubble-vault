@@ -738,7 +738,12 @@ mod tests {
         );
         let out = set_event_owner(&text, "house", STATUS);
         assert_eq!(out.matches("[!event-owner]").count(), 1, "{out}");
-        assert!(out.contains("> [!event-owner]\n> **[[house]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n"), "{out}");
+        assert!(
+            out.contains(
+                "> [!event-owner]\n> **[[house]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n"
+            ),
+            "{out}"
+        );
         assert!(!out.contains("old"), "{out}");
         let variant = HEAD.replace("\n## Activity", "\n>[!event-owner|meta]\n> **[[old]]**\n\n## Activity");
         let out = set_event_owner(&variant, "house", None);
