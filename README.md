@@ -120,7 +120,7 @@ name-case = "off"
 empty-folder = "report"   # off | report | fix
 ```
 
-`[schema]` holds the vault's frontmatter contract, so it lives in the profile instead of separate schema files. `[schema.formats]` gives a field a format (`date`, `month`, `bool` or `wikilink`), checked wherever the field has a value. Each `[[schema.rules]]` entry applies to the notes in its `folder` (optional) whose frontmatter has every `match` value (optional), and lists the fields they need (`required`), the values a field may hold (`values`) and the fields no two of them may share (`unique`). The rules `schema-required`, `schema-value` and `schema-unique` report what breaks the contract; they have no fix, since the right value is not in the note.
+`[schema]` holds the vault's frontmatter contract, so it lives in the profile instead of separate schema files. `[schema.formats]` gives a field a format (`date`, `month`, `bool` or `wikilink`), checked wherever the field has a value. Each `[[schema.rules]]` entry applies to the notes in its `folder` (optional) whose frontmatter has every `match` value (optional), and lists the fields they need (`required`), the values a field may hold (`values`) and the fields no two of them may share (`unique`). `exclude` lists path globs the entry leaves alone, relative to the vault root rather than to `folder` (`*` and `?` match within one name, a `**` segment any number of folders; write `dir/**` for a whole folder), for source files such as a web extract that keep their bytes and so get no frontmatter. The rules `schema-required`, `schema-value` and `schema-unique` report what breaks the contract; they have no fix, since the right value is not in the note.
 
 ```toml
 [schema.formats]
@@ -135,6 +135,11 @@ values = { status = ["todo", "in-progress", "done"] }
 folder = "contacts"
 required = ["id", "name"]
 unique = ["id"]
+
+[[schema.rules]]
+folder = "topics"
+required = ["type"]
+exclude = ["**/extracted.md", "topics/*/sources/**"]
 ```
 
 `folders.templates` names a templates folder that every rule leaves alone. `[layers]` with `raw = "raw"` and `wiki = "wiki"` turns on a raw and a wiki layer per topic: each source sits in its own raw package `<topic>/raw/<slug>/<slug>.md`, and wiki notes link to that package note. Both are off by default. `bvault task stage <file> --project <topic>` puts a file in a new raw package (without a raw layer: a dated event package `<topic>/<YYYYMMDD>-<slug>/` with the file as its first bubble) whose folder note is a task with the next id from `tasks.id_pattern` (default `{code}-T{nn}`, with `{code}` from the topic note's `tasks.code_field`, default `code`, e.g. `HOUSE-T08`) and the file's origin in `source`. A file in the vault is moved, a file from outside is copied: a text file as is, any other file (a PDF, an image) checked by size and SHA-256 before and after. The id and `source` stay when the package moves; `bvault resolve <id>` finds it again. `bvault raw adopt <file> --into <topic>` (needs a raw layer) takes in a source the same way, with an id from `layers.raw_id_pattern` (default `{code}-R{nn}`) and an `adopted` date instead of a task; with `layers.adopt_bubble = true` the topic note gets a bubble `Adopted [[package]]` with the original path or URI as its source. The original stays byte for byte the same. A mail export (an `.eml` file with a `Message-ID`) becomes a mail package: the original, its attachments and a manifest (`[mail] manifest`, default `manifest.toml`) with the message id, the date with its offset, the subject and each file's size and SHA-256; adopting the same mail again changes nothing, and `bvault check` validates the manifests (rule `mail-manifest`).

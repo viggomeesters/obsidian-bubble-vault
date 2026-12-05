@@ -211,6 +211,9 @@ pub struct SchemaRule {
     pub values: BTreeMap<String, Vec<String>>,
     /// Fields whose value no two matched notes may share.
     pub unique: Vec<String>,
+    /// Vault-relative path globs the rule leaves alone: `*` and `?` within
+    /// one name, a `**` segment across folders (`**/extracted.md`).
+    pub exclude: Vec<String>,
 }
 
 /// How wikilinks are written.
@@ -763,6 +766,29 @@ impl Profile {
                     "{at}.folder = {:?}: use a folder inside the vault, with / between folders",
                     rule.folder
                 ));
+            }
+            for pattern in &rule.exclude {
+                if pattern.starts_with('/') {
+                    return Err(format!(
+                        "{at}.exclude = {pattern:?}: write the glob vault-relative, without a leading /"
+                    ));
+                }
+                if let Some(dir) = pattern.strip_suffix('/') {
+                    return Err(format!(
+                        "{at}.exclude = {pattern:?}: write {:?} for everything in a folder",
+                        format!("{dir}/**")
+                    ));
+                }
+                if pattern.trim().is_empty()
+                    || pattern.contains('\\')
+                    || pattern
+                        .split('/')
+                        .any(|p| p.is_empty() || p == "." || p == "..")
+                {
+                    return Err(format!(
+                        "{at}.exclude = {pattern:?}: use a path glob inside the vault, with / between folders"
+                    ));
+                }
             }
             for (field, want) in &rule.matches {
                 key(&format!("{at}.match"), field)?;
