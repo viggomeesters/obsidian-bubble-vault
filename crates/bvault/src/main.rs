@@ -59,7 +59,7 @@ USAGE:
                 [--invocation <id>] [--author <name>] [--source <label>] [--dry-run]
   bvault capture note|task --vault <dir> (--text <text> | --stdin)
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run]
-  bvault capture bookmark <url> --vault <dir> [--title <title>] [--into <folder>]
+  bvault capture bookmark <url> --vault <dir> [--title <title>] [--into <folder>] [--anywhere]
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--json]
   bvault task status <state> --vault <dir> [--note <path>] [--reason <text>]
                 [--at <YYYY-MM-DDTHH:MM>] [--dry-run]
@@ -101,7 +101,10 @@ capture bookmark keeps an http(s) URL as a note with `url` in its
 frontmatter (user info dropped), in the inbox or --into; without --title it
 is named after the host and path. When a note directly in that folder
 already has the URL, it prints that note and writes nothing (`existing:
-true` with --json). Other folders are not searched. No network is used.
+true` with --json). Other folders are searched only with --anywhere, or
+when `url` is in [identity] keys: then a note anywhere in the vault (ignored
+folders and templates left out) counts, and two such notes are an error.
+No network is used.
 --source-id <key>=<value> on capture note|task|bookmark, raw adopt and task
 stage: a key from [identity] keys. When a note anywhere in the vault
 (ignored folders left out) has it, that note is printed and nothing is
@@ -385,8 +388,9 @@ fn run(args: &[String]) -> Result<Exit, String> {
 pub(crate) struct Flags(Vec<(String, Option<String>)>);
 
 impl Flags {
-    const SWITCHES: [&'static str; 11] = [
+    const SWITCHES: [&'static str; 12] = [
         "allow-findings",
+        "anywhere",
         "new",
         "plain",
         "include-ignored",

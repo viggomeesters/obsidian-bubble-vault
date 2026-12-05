@@ -126,3 +126,60 @@ fn dry_run_and_bad_input() {
     assert_eq!(escape.status.code(), Some(2), "{escape:?}");
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn anywhere_finds_a_moved_bookmark_in_the_whole_vault() {
+    let v = vault("anywhere");
+    let url = "https://example.com/guide";
+    let first = json(&bookmark(&v, url, &["--json"]));
+    let path = first["path"].as_str().unwrap().to_string();
+    let folder = path.rsplit_once('/').unwrap().0.to_string();
+    fs::create_dir_all(v.join("dossiers/house")).unwrap();
+    let moved = "dossiers/house/guide";
+    fs::rename(v.join(&folder), v.join(moved)).unwrap();
+    let moved_note = format!("{moved}/{}", path.rsplit('/').next().unwrap());
+
+    // Without --anywhere the inbox alone is searched: a second note.
+    let plain = json(&bookmark(&v, url, &["--json", "--dry-run"]));
+    assert_eq!(plain["existing"], false);
+
+    let found = json(&bookmark(
+        &v,
+        "HTTPS://Example.com/guide",
+        &["--json", "--anywhere"],
+    ));
+    assert_eq!(found["existing"], true);
+    assert_eq!(found["applied"], false);
+    assert_eq!(found["path"], moved_note.as_str());
+
+    // With url as an identity key it searches the whole vault by itself.
+    fs::create_dir_all(v.join(".bubble-vault")).unwrap();
+    fs::write(
+        v.join(".bubble-vault/profile.toml"),
+        "[folders]\nignore = [\"archive\"]\n\n[identity]\nkeys = [\"url\"]\n",
+    )
+    .unwrap();
+    let found = json(&bookmark(&v, url, &["--json"]));
+    assert_eq!(found["path"], moved_note.as_str());
+
+    // Ignored folders never count; two live notes are an error.
+    fs::create_dir_all(v.join("archive")).unwrap();
+    fs::write(
+        v.join("archive/old.md"),
+        "---\nurl: https://example.com/guide\n---\n",
+    )
+    .unwrap();
+    assert_eq!(
+        json(&bookmark(&v, url, &["--json"]))["path"],
+        moved_note.as_str()
+    );
+    fs::write(
+        v.join("dossiers/house/copy.md"),
+        "---\nurl: https://example.com/guide\n---\n",
+    )
+    .unwrap();
+    let two = bookmark(&v, url, &[]);
+    assert_eq!(two.status.code(), Some(2), "{two:?}");
+    assert!(String::from_utf8_lossy(&two.stderr).contains("more than one note"));
+    fs::remove_dir_all(&v).unwrap();
+}
