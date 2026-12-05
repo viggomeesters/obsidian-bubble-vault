@@ -208,6 +208,10 @@ export const core = {
   taskStatus(toml: string, note: string, state: string, reason: string, at: string): string {
     return init().taskStatus(toml, note, state, reason, at);
   },
+  /** The note converted to a task or back to a note, with a bubble that logs it. */
+  taskConvert(toml: string, path: string, note: string, to: "task" | "note", owner: string, at: string): string {
+    return init().taskConvert(toml, path, note, to, owner, at);
+  },
   /** An empty `date` clears the field. */
   taskDate(
     toml: string,

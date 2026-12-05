@@ -1,5 +1,6 @@
-//! Task actions on one note: status, plan, today, deadline and Task from
-//! Note. Every action edits only the lines it needs.
+//! Task actions on one note: status, plan, today, deadline, Task from
+//! Note and Convert (note to task and back). Every action edits only the
+//! lines it needs.
 
 use crate::activity::{ActivityError, Bubble, Speaker, add_bubble};
 use crate::capture::{self, Capture, CaptureError, Kind};
@@ -17,6 +18,8 @@ pub const STATUS_SOURCE: &str = "Task status";
 pub const FROM_NOTE_SOURCE: &str = "Task from Note";
 /// Source label on a task typed from a note, and on the bubble linking it.
 pub const NEW_TASK_SOURCE: &str = "New Task";
+/// Source label on the bubble that logs a Convert.
+pub const CONVERT_SOURCE: &str = "Convert";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum TaskError {
@@ -40,6 +43,10 @@ pub enum TaskError {
     /// The selection overlaps the frontmatter or a bubble footer, or runs
     /// into a second callout; replacing it would break the note.
     UnsafeSelection,
+    /// Convert to task on a note that is a task already.
+    AlreadyATask,
+    /// Convert works on events and tasks, not on wiki or navigation notes.
+    NotConvertible,
 }
 
 impl std::fmt::Display for TaskError {
@@ -68,6 +75,11 @@ impl std::fmt::Display for TaskError {
                 to + 1
             ),
             Self::Capture(e) => e.fmt(f),
+            Self::AlreadyATask => write!(f, "this note is a task already"),
+            Self::NotConvertible => write!(
+                f,
+                "only an event or a task can be converted, not a wiki or folder note"
+            ),
         }
     }
 }
@@ -169,6 +181,127 @@ pub fn set_status(
         None => format!("Status: {label}"),
     };
     log(profile, &after, text, reason, at, author)
+}
+
+/// Refuse wiki and navigation notes: only an event (or a task in a raw
+/// package) changes between note and task.
+fn convertible(profile: &Profile, path: &str) -> Result<(), TaskError> {
+    use crate::rules::layout::{NoteKind, note_kind};
+    match note_kind(profile, path) {
+        Some(NoteKind::Wiki | NoteKind::Navigation) => Err(TaskError::NotConvertible),
+        _ => Ok(()),
+    }
+}
+
+/// Convert a note into a task: `type: task`, the task category (of the
+/// wiki whose `category` is `owner`, see `template::task_category`) and the
+/// status a new task gets (`capture.task_state`), unless it has one. A
+/// bubble logs it, as a captured task shows its status.
+pub fn to_task(
+    profile: &Profile,
+    path: &str,
+    note: &str,
+    owner: Option<&str>,
+    at: DateTime,
+    author: &str,
+) -> Result<String, TaskError> {
+    convertible(profile, path)?;
+    if is_task(note) {
+        return Err(TaskError::AlreadyATask);
+    }
+    let field = profile.tasks.field.as_str();
+    if !plain_key(field) {
+        return Err(TaskError::BadField(field.to_string()));
+    }
+    let state = &profile.capture.task_state;
+    let label = profile
+        .task_label(state)
+        .ok_or_else(|| TaskError::UnknownState(state.clone()))?;
+    let category = crate::template::task_category(profile, owner);
+    let mut after = frontmatter::set(note, "type", Some("task"))?;
+    after = frontmatter::set(&after, "category", Some(&yaml_string(category)))?;
+    let status = match frontmatter::get(&after, field) {
+        Some(old) => old,
+        None => {
+            after = frontmatter::set(&after, field, Some(&yaml_string(label)))?;
+            label.to_string()
+        }
+    };
+    convert_log(
+        profile,
+        &after,
+        &format!("Converted to task\n\nStatus: {status}"),
+        at,
+        author,
+    )
+}
+
+/// Convert a task back into a note: `type: note`, the note category, and
+/// the status, plan and deadline removed. The bubble keeps what they were.
+pub fn to_note(
+    profile: &Profile,
+    path: &str,
+    note: &str,
+    at: DateTime,
+    author: &str,
+) -> Result<String, TaskError> {
+    convertible(profile, path)?;
+    if !is_task(note) {
+        return Err(TaskError::NotATask);
+    }
+    let t = &profile.tasks;
+    let mut after = frontmatter::set(note, "type", Some("note"))?;
+    after = frontmatter::set(
+        &after,
+        "category",
+        Some(&yaml_string(&profile.templates.note_category)),
+    )?;
+    let mut was = Vec::new();
+    for (name, key) in [
+        ("Status", &t.field),
+        ("Plan", &t.plan_field),
+        ("Deadline", &t.deadline_field),
+    ] {
+        if !plain_key(key) {
+            continue;
+        }
+        if let Some(value) = frontmatter::get(&after, key) {
+            was.push(format!("{name} was: {value}"));
+        }
+        if frontmatter::has(&after, key) {
+            after = frontmatter::set(&after, key, None)?;
+        }
+    }
+    let mut text = "Converted to note".to_string();
+    if !was.is_empty() {
+        text.push_str("\n\n");
+        text.push_str(&was.join("\n"));
+    }
+    convert_log(profile, &after, &text, at, author)
+}
+
+fn plain_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn convert_log(
+    profile: &Profile,
+    note: &str,
+    text: &str,
+    at: DateTime,
+    author: &str,
+) -> Result<String, TaskError> {
+    let bubble = Bubble {
+        at,
+        speaker: Speaker::Human,
+        author,
+        source: CONVERT_SOURCE,
+        text,
+    };
+    add_bubble(profile, note, &bubble).map_err(TaskError::Activity)
 }
 
 /// Add a task bubble with the reason below the text, when one is given.
@@ -982,6 +1115,69 @@ mod tests {
             "{after}"
         );
         assert!(after.contains(" · New Task*"), "{after}");
+    }
+
+    #[test]
+    fn convert_turns_a_note_into_a_task_and_back_and_both_pass_every_check() {
+        let p = profile();
+        let capture = Capture {
+            kind: Kind::Note,
+            text: "Call the roofer",
+            at: at(),
+            author: "Alex",
+            base: Some("/vault"),
+            title: None,
+            owner: Some("dossier"),
+        };
+        let Change::Create { path, content } =
+            capture::plan_in(&p, &capture, "dossiers/house", "Quick Note", |_| false).unwrap()
+        else {
+            panic!()
+        };
+        let wiki = "---\ncategory: \"dossier\"\n---\n# House\n";
+        let clean = |note: &str| {
+            let files = [(path.as_str(), note), ("dossiers/house/house.md", wiki)];
+            crate::rules::findings_for(&p, &files, Some("/vault"))
+                .into_iter()
+                .filter(|f| f.path == path)
+                .collect::<Vec<_>>()
+        };
+        assert!(clean(&content).is_empty(), "{content}");
+
+        let task = to_task(&p, &path, &content, Some("dossier"), at(), "Alex").unwrap();
+        assert!(is_task(&task), "{task}");
+        let label = p.task_label(&p.capture.task_state).unwrap();
+        assert_eq!(
+            frontmatter::get(&task, &p.tasks.field).as_deref(),
+            Some(label)
+        );
+        assert!(
+            task.contains("> Converted to task\n>\n> Status: "),
+            "{task}"
+        );
+        assert!(task.contains(" · Convert*"), "{task}");
+        assert!(clean(&task).is_empty(), "{task}\n{:#?}", clean(&task));
+        assert_eq!(
+            to_task(&p, &path, &task, None, at(), "Alex"),
+            Err(TaskError::AlreadyATask)
+        );
+
+        let planned = set_date(&p, &task, DateField::Plan, Some(at().date)).unwrap();
+        let note = to_note(&p, &path, &planned, at(), "Alex").unwrap();
+        assert!(!is_task(&note), "{note}");
+        assert_eq!(frontmatter::get(&note, &p.tasks.field), None);
+        assert_eq!(frontmatter::get(&note, &p.tasks.plan_field), None);
+        assert!(note.contains("> Status was: "), "{note}");
+        assert!(note.contains("> Plan was: 2026-12-02"), "{note}");
+        assert!(clean(&note).is_empty(), "{note}\n{:#?}", clean(&note));
+        assert_eq!(
+            to_note(&p, &path, &note, at(), "Alex"),
+            Err(TaskError::NotATask)
+        );
+        assert_eq!(
+            to_task(&p, "dossiers/house/house.md", wiki, None, at(), "Alex"),
+            Err(TaskError::NotConvertible)
+        );
     }
 
     #[test]

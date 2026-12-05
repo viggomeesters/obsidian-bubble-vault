@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Convert (commands `task.convert-to-task`, `task.convert-to-note`, sidebar row in This note on an event): an event becomes a task with the task category of its owner and the capture status, a task becomes a note again without status, plan and deadline; both log a bubble with the old values. CLI: `bvault task convert task|note --note <path> [--at] [--dry-run] [--expect-sha256]`. Core: `task::to_task`, `task::to_note` (#156).
+- Fix repairs `bubble-malformed` when a line in a bubble lost its `> ` and the footer follows without a blank line, and `event-source` on an event with bubbles, from the source in the first bubble footer (#154).
 - Move journal: `move`, `package` and `assign` keep their plan in `.bubble-vault/move-recovery.json` while they write and remove it when the transaction ends. A run that stopped halfway (a crash or a killed process) leaves it behind; the next move then refuses, and `bvault move recover [--dry-run] [--json]` undoes the part that was applied in one transaction. New files go aside to `.bubble-vault/move-recovered-<n>/`, nothing is deleted, deleted empty folders come back, and the journal is kept as `move-recovered-<n>.json` (#134).
 - `capture bookmark --anywhere` finds a note with the same URL anywhere in the vault (ignored folders and templates left out), also without the flag when `url` is in `[identity] keys`; two such notes are exit 2 (#132).
 - `bvault wiki new <title> --in <folder> [--at] [--dry-run] [--allow-findings] [--json]`: make a dossier or a person or organization contact card from the CLI, the way **+ New wiki** does from the navigation page of that folder: the folder's wiki template with a new `{id}`, its Bases and a tile. It writes like `apply`; `assign --new` now uses the same planner, so it refuses a dossiers folder that is no navigation page instead of making an event there (#115).
@@ -18,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The Fix notice says what Fix did and lists what is left to fix by hand; it stays until closed when something is left, and Details opens (#155).
 - Quick bookmark always lands in the inbox, also with a wiki open, and finds the same URL anywhere in the vault instead of only in the target folder. `bookmarkFolder` is gone from the WebAssembly API and `planBookmark` takes no folder (#142).
 - Sidebar Fix shows the state in color: green "In order", red `Fix (n)` or `n checks · see Details`. The accent color moves to New bubble / New event / New wiki (#143).
 - Move note on an event or task does Assign to dossier; the sidebar shows only Assign for events (#144).

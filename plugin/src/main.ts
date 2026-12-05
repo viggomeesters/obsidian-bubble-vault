@@ -198,6 +198,18 @@ export default class BubbleVaultPlugin extends Plugin {
 			callback: () => void this.newTask(),
 		});
 		this.addCommand({
+			id: "task.convert-to-task",
+			name: "Convert to task",
+			icon: "square-check",
+			callback: () => void this.convert("task"),
+		});
+		this.addCommand({
+			id: "task.convert-to-note",
+			name: "Convert to note",
+			icon: "sticky-note",
+			callback: () => void this.convert("note"),
+		});
+		this.addCommand({
 			id: "note.move",
 			name: "Move note",
 			icon: "folder-input",
@@ -414,18 +426,18 @@ export default class BubbleVaultPlugin extends Plugin {
 	 * A full round on one note: check it afresh, apply every fix and move
 	 * loose text into bubbles. Always runs, also when the note looks in order.
 	 */
-	async fixNote(path?: string): Promise<void> {
+	async fixNote(path?: string): Promise<number> {
 		const file = path
 			? this.app.vault.getFileByPath(path)
 			: this.app.workspace.getActiveFile();
 		if (!file || file.extension !== "md") {
 			new Notice("Bubble Vault: open a note first.");
-			return;
+			return 0;
 		}
 		const profile = await this.profile();
-		if (!profile) return;
+		if (!profile) return 0;
 		try {
-			const { done, skipped } = await fixNote(this.app, profile.toml, file.path);
+			const { done, skipped, left } = await fixNote(this.app, profile.toml, file.path);
 			// On disk, like the fixes before it: an editor may not show them yet.
 			// A fix may have deleted the note (a moved note keeps its TFile).
 			let moved = 0;
@@ -439,15 +451,26 @@ export default class BubbleVaultPlugin extends Plugin {
 			}
 			if (moved > 0)
 				done.push(`Moved ${moved} ${moved === 1 ? "paragraph" : "paragraphs"} into bubbles`);
+			const head =
+				done.length > 0
+					? `Fixed ${done.length}:`
+					: left.length > 0
+						? "Nothing Fix can do by itself."
+						: "Nothing to fix.";
 			const lines = [
-				done.length === 0 ? "Nothing to fix." : `Fixed ${done.length}:`,
+				head,
 				...done.map((d) => `• ${d}`),
 				...skipped.map((s) => `Skipped: ${s}`),
+				...(left.length > 0
+					? [`Fix by hand (${left.length}):`, ...left.map((m) => `• ${m}`)]
+					: []),
 			];
-			// A skipped fix stays on screen with its reason until clicked away.
-			new Notice(lines.join("\n"), skipped.length > 0 ? 0 : 4000);
+			// Skipped fixes and what is left stay on screen until clicked away.
+			new Notice(lines.join("\n"), skipped.length + left.length > 0 ? 0 : 4000);
+			return left.length;
 		} catch (error) {
 			fail(error, 0);
+			return 0;
 		}
 	}
 
@@ -787,6 +810,18 @@ export default class BubbleVaultPlugin extends Plugin {
 		const chosen = id;
 		await this.rewrite(target, (note) =>
 			core.taskStatus(profile.toml, note, chosen, why.trim(), stamp(new Date())),
+		);
+	}
+
+	/** Convert the note into a task, or the task back into a note. */
+	async convert(to: "task" | "note", path?: string): Promise<void> {
+		const target = this.target(path);
+		if (!target) return;
+		const profile = await this.profile();
+		if (!profile) return;
+		const owner = this.ownerCategory(profile.toml, target.file.path) ?? "";
+		await this.rewrite(target, (note) =>
+			core.taskConvert(profile.toml, target.file.path, note, to, owner, stamp(new Date())),
 		);
 	}
 
@@ -1408,7 +1443,11 @@ class ActionsView extends ItemView {
 		head.createSpan({ cls: "bv-note-name", text: file?.basename ?? "No note open" });
 		const state = fixState(checks, loose);
 		const runFix = () => {
-			void this.plugin.fixNote(file?.path).then(() => this.render());
+			void this.plugin.fixNote(file?.path).then((left) => {
+				// What Fix cannot do is listed under Details: show it.
+				if (left > 0) this.checksOpen = true;
+				this.render();
+			});
 		};
 		// Green when in order, red with checks. The button only shows the
 		// state: a click always runs a full round on the note.
@@ -1535,6 +1574,17 @@ class ActionsView extends ItemView {
 			"task.from-selection",
 			() => void this.plugin.taskFromSelection(),
 		);
+		if (file && kind === "event") {
+			const path = file.path;
+			const to = info?.isTask ? "note" : "task";
+			row(
+				note,
+				to === "task" ? "square-check" : "sticky-note",
+				to === "task" ? "Convert to task" : "Convert to note",
+				`task.convert-to-${to}`,
+				() => void this.plugin.convert(to, path).then(() => this.render()),
+			);
+		}
 		// An event always moves to a dossier: Assign covers it.
 		if (kind !== "event") {
 			row(note, "folder-input", "Move note", "note.move", () => void this.plugin.moveNote());

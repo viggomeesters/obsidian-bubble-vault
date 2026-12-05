@@ -329,7 +329,7 @@ export async function fixNote(
 	app: App,
 	toml: string,
 	path: string,
-): Promise<{ done: string[]; skipped: string[] }> {
+): Promise<{ done: string[]; skipped: string[]; left: string[] }> {
 	const scope: Scope = { kind: "note", path };
 	const tried = new Set<string>();
 	const done: string[] = [];
@@ -347,7 +347,12 @@ export async function fixNote(
 			skipped.push(`${next.message} ${message(error)}`);
 		}
 	}
-	return { done, skipped };
+	// What no fix covers: a fix may have deleted or moved the note.
+	const exists = app.vault.getFileByPath(path) !== null;
+	const left = exists
+		? (await findings(app, toml, scope)).filter((f) => !f.fix).map((f) => f.message)
+		: [];
+	return { done, skipped, left };
 }
 
 // ---- View ------------------------------------------------------------------
