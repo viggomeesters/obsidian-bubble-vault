@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { Finding } from "../src/core.ts";
-import { checkReport, fixState, folderOf, groupFindings, shortFolder, splitPath } from "../src/state.ts";
+import { checkReport, fixState, folderOf, groupFindings, isFolderNote, shortFolder, splitPath } from "../src/state.ts";
 
 function finding(fix: boolean): Finding {
 	return {
@@ -108,4 +108,16 @@ test("checkReport groups findings per rule and links notes", () => {
 test("checkReport keeps links and backticks in messages as code", () => {
 	const f: Finding = { ...finding(false), path: "a|b.md", message: "Back should be [[t|l]] not `x`" };
 	assert.match(checkReport("v", [f], (r) => r), /\n- `a\|b\.md`: `` Back should be \[\[t\|l\]\] not `x` ``$/);
+});
+
+test("folder notes are the wikis a scoped check reads too", () => {
+	assert.equal(isFolderNote("dossiers/app/app.md"), true);
+	assert.equal(isFolderNote("dossiers/dossiers.md"), true);
+	assert.equal(isFolderNote("dossiers/app/20261201-x.md"), false);
+	assert.equal(isFolderNote("app.md"), false);
+	assert.equal(isFolderNote("dossiers/app/app.base"), false);
+	assert.equal(isFolderNote("dossiers/app/app"), false);
+	// Event packages are no wikis.
+	assert.equal(isFolderNote("dossiers/app/20261201-x/20261201-x.md"), false);
+	assert.equal(isFolderNote("dossiers/20261201-x/sub/sub.md"), false);
 });

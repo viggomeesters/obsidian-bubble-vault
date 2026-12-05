@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as wasm from "../src/wasm-gen/core.js";
+import { isFolderNote } from "../src/state.ts";
 
 wasm.initSync({ module: readFileSync(new URL("../src/wasm-gen/core_bg.wasm", import.meta.url)) });
 
@@ -316,4 +317,37 @@ test("image embeds make one bubble", () => {
   assert.match(out, /^> ?!\[\[20261204-121000-a\.png\]\]$/m);
   assert.match(out, /^> ?!\[\[20261204-121000-b\.png\]\]$/m);
   assert.equal(out.match(/· Add Bubble/g)?.length, 1);
+});
+
+test("a check on one wiki finds the same project bars as on the vault", () => {
+  const profile =
+    'locale = "nl"\n[templates]\nproject_meta = ["project-month", "program"]\n[templates.project_meta_labels]\nproject-month = "Startmaand"\nprogram = "Programma"\n';
+  const notes: Record<string, string> = {
+    "dossiers/app/app.md":
+      "---\ntype: project\nproject-month: 2026-10\nprogram: Communications\n---\n# App\n> [!info|project-meta] Startmaand\n> oktober 2026\n",
+    // The other wiki's bars leave `program` out of the house design.
+    "dossiers/web/web.md":
+      "---\ntype: project\nproject-month: 2026-09\n---\n# Web\n> [!info|project-meta] Startmaand\n> september 2026\n",
+    "dossiers/web/20261201-x/20261201-x.md": "# X\n",
+  };
+  const run = (picked: Record<string, string>) =>
+    (JSON.parse(wasm.check(profile, JSON.stringify({
+      entries: Object.keys(notes).map((path) => ({ path, kind: "file" })),
+      notes: picked,
+      today: "2026-12-02",
+    }))) as { rule: string; path: string; message: string }[])
+      .filter((f) => f.path === "dossiers/app/app.md")
+      .map((f) => `${f.rule} ${f.message}`)
+      .sort();
+  const vault = run(notes);
+  // The note scope as `snapshot` reads it: the note plus every folder note.
+  const scoped = Object.fromEntries(
+    Object.entries(notes).filter(([p]) => p === "dossiers/app/app.md" || isFolderNote(p)),
+  );
+  assert.equal(Object.keys(scoped).length, 2);
+  assert.deepEqual(run(scoped), vault);
+  assert.ok(!vault.some((f) => f.startsWith("wiki-project-meta-missing")), vault.join("\n"));
+  // The note alone would see no peers and report `program`.
+  const alone = run({ "dossiers/app/app.md": notes["dossiers/app/app.md"] });
+  assert.ok(alone.some((f) => f.startsWith("wiki-project-meta-missing")), alone.join("\n"));
 });

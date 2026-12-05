@@ -19,7 +19,7 @@ import { minimalEdit, stamp } from "./diff.ts";
 import { safeSnippetName, writableHidden } from "./paths.ts";
 import { isSubmitKey } from "./keys.ts";
 import { RULES } from "./settings.ts";
-import { type GroupBy, groupFindings, shortFolder, splitPath } from "./state.ts";
+import { type GroupBy, groupFindings, isFolderNote, shortFolder, splitPath } from "./state.ts";
 import { log, logError } from "./log.ts";
 
 export const CHECKER_VIEW = "bubble-vault-checker";
@@ -65,8 +65,9 @@ function scopeLabel(scope: Scope): string {
 }
 
 /**
- * The vault tree plus the text of the notes in scope, the `.base` files
- * next to a wiki in scope, and the `reference` files (the reference wikis'
+ * The vault tree plus the text of the notes in scope, every folder note
+ * (the wikis that rules compare a wiki with, see `isFolderNote`), the
+ * `.base` files next to a wiki in scope, and the `reference` files (the reference wikis'
  * notes and Bases, see `referenceFiles`). Findings stay filtered by scope.
  */
 async function snapshot(
@@ -83,7 +84,10 @@ async function snapshot(
 			if (!item.isRoot()) entries.push({ path: item.path, kind: "folder" });
 		} else if (item instanceof TFile) {
 			entries.push({ path: item.path, kind: "file" });
-			if (item.extension === "md" && (inScope(item.path, scope) || wanted.has(item.path))) {
+			if (
+				item.extension === "md" &&
+				(inScope(item.path, scope) || wanted.has(item.path) || isFolderNote(item.path))
+			) {
 				notes[item.path] = await app.vault.cachedRead(item);
 			} else if (item.extension === "base") {
 				baseFiles.push(item);
@@ -94,7 +98,8 @@ async function snapshot(
 	for (const file of baseFiles) {
 		const folder = file.parent?.path ?? "";
 		const name = folder.slice(folder.lastIndexOf("/") + 1);
-		if (wanted.has(file.path) || (folder !== "/" && `${folder}/${name}.md` in notes)) {
+		const wiki = `${folder}/${name}.md`;
+		if (wanted.has(file.path) || (folder !== "/" && wiki in notes && inScope(wiki, scope))) {
 			bases[file.path] = await app.vault.cachedRead(file);
 		}
 	}

@@ -53,6 +53,24 @@ export function folderOf(path: string): string {
 	return parts.join("/");
 }
 
+/**
+ * True for a folder note (`a/b/b.md`) outside an event package
+ * (`20261201-x/`): a wiki. A check on a note or folder
+ * reads every folder note too, so rules that compare a wiki with the other
+ * wikis (the house design of project bars, the category of a template
+ * folder) find the same as on the whole vault.
+ */
+export function isFolderNote(path: string): boolean {
+	const parts = path.split("/");
+	const file = parts.pop() ?? "";
+	return (
+		parts.length > 0 &&
+		file.endsWith(".md") &&
+		file.slice(0, -3) === parts[parts.length - 1] &&
+		!parts.some((part) => /^\d{8}-./.test(part))
+	);
+}
+
 /** The note (or folder) name and the folder it sits in, for compact rows. */
 export function splitPath(path: string): { name: string; folder: string } {
 	const slash = path.lastIndexOf("/");

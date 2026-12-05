@@ -9,8 +9,9 @@ use crate::rules::split;
 use crate::template::{base_files, events_base, tasks_base};
 
 /// The names of the views of a Base (`name:` of each item under `views:`),
-/// in order, without quotes.
-pub fn view_names(text: &str) -> Vec<String> {
+/// in order, without quotes; `None` when none can be read (no `views:` or a
+/// form this reader does not know), so callers treat the Base as unknown.
+pub fn view_names(text: &str) -> Option<Vec<String>> {
     let mut out = Vec::new();
     let mut inside = false;
     // The indent of the `- ` that starts a view item.
@@ -21,7 +22,9 @@ pub fn view_names(text: &str) -> Vec<String> {
             continue;
         }
         let indent = line.len() - line.trim_start().len();
-        if indent == 0 {
+        // A list at indent 0 (`views:` then `- type: table`) stays inside.
+        let top_item = indent == 0 && inside && line.starts_with("- ");
+        if indent == 0 && !top_item {
             inside = line.trim_end() == "views:";
             item = None;
             continue;
@@ -43,7 +46,7 @@ pub fn view_names(text: &str) -> Vec<String> {
             out.push(unquote(name.trim()));
         }
     }
-    out
+    (!out.is_empty()).then_some(out)
 }
 
 fn unquote(value: &str) -> String {
@@ -86,44 +89,32 @@ impl Anchor {
     }
 }
 
-/// Every link to a `.base` file with a `#View` anchor, outside code fences.
+/// Every link to a `.base` file with a `#View` anchor, outside fenced code
+/// (``` and ~~~, also in callouts) and inline code spans.
 pub fn anchors(text: &str) -> Vec<Anchor> {
+    let mut starts = vec![0];
+    starts.extend(text.match_indices('\n').map(|(i, _)| i + 1));
     let mut out = Vec::new();
-    let mut fence = false;
-    for (n, line) in text.split('\n').enumerate() {
-        if line.trim_start().starts_with("```") {
-            fence = !fence;
+    for link in crate::links::wikilinks(text) {
+        let Some(view) = link.fragment.strip_prefix('#') else {
+            continue;
+        };
+        let file = link.target.trim();
+        if !file.ends_with(".base") || view.trim().is_empty() || view.starts_with('^') {
             continue;
         }
-        if fence {
-            continue;
-        }
-        let mut from = 0;
-        while let Some(open) = line[from..].find("[[").map(|i| from + i) {
-            let inner_start = open + 2;
-            let Some(close) = line[inner_start..].find("]]").map(|i| inner_start + i) else {
-                break;
-            };
-            from = close + 2;
-            let inner = &line[inner_start..close];
-            let target = inner.split('|').next().unwrap_or(inner);
-            let Some((file, view)) = target.split_once('#') else {
-                continue;
-            };
-            if !file.trim().ends_with(".base") || view.trim().is_empty() {
-                continue;
-            }
-            let lead = view.len() - view.trim_start().len();
-            let start = inner_start + file.len() + 1 + lead;
-            out.push(Anchor {
-                line: n,
-                start,
-                end: start + view.trim().len(),
-                file: file.trim().to_string(),
-                view: view.trim().to_string(),
-                embed: open > 0 && line.as_bytes()[open - 1] == b'!',
-            });
-        }
+        let line = link.line - 1;
+        let open = link.start - starts[line] + usize::from(link.embed);
+        let lead = view.len() - view.trim_start().len();
+        let start = open + 2 + link.target.len() + 1 + lead;
+        out.push(Anchor {
+            line,
+            start,
+            end: start + view.trim().len(),
+            file: file.to_string(),
+            view: view.trim().to_string(),
+            embed: link.embed,
+        });
     }
     out
 }
@@ -207,26 +198,46 @@ fn replace_whole(text: &str, from: &str, to: &str, needs_start: bool) -> String 
 }
 
 /// A reference Base copied for the wiki in `folder`: the reference folder
-/// path and the reference wiki's name in its files (`<name>.md`,
-/// `<name>-events.base`, `<name>-taken.base`) become the wiki's.
-pub fn copy_reference(text: &str, ref_folder: &str, folder: &str) -> String {
+/// path, the reference wiki's name in its files (`<name>.md`,
+/// `<name>-events.base`, `<name>-taken.base`) and as a whole quoted string
+/// (`note.entity.contains("<name>")`) become the wiki's, escaped as a
+/// string in a Bases expression. `None` when the reference name still
+/// occurs as a whole name afterwards: the copy would still filter on the
+/// reference wiki, so it is not offered.
+pub fn copy_reference(text: &str, ref_folder: &str, folder: &str) -> Option<String> {
     let (ref_name, name) = (split(ref_folder).1, split(folder).1);
-    let text = replace_whole(text, ref_folder, folder, true);
-    let mut text = text;
+    let mut text = replace_whole(text, &expr(ref_folder), &expr(folder), true);
     for suffix in [".md", "-events.base", "-taken.base"] {
         text = replace_whole(
             &text,
-            &format!("{ref_name}{suffix}"),
-            &format!("{name}{suffix}"),
+            &expr(&format!("{ref_name}{suffix}")),
+            &expr(&format!("{name}{suffix}")),
             true,
         );
     }
-    text
+    for q in ['"', '\''] {
+        text = text.replace(
+            &format!("{q}{}{q}", expr(ref_name)),
+            &format!("{q}{}{q}", expr(name)),
+        );
+    }
+    let left = ref_name != name && {
+        let needle = expr(ref_name);
+        text.match_indices(&needle)
+            .any(|(i, _)| starts_name(&text, i) && ends_name(&text, i + needle.len()))
+    };
+    (!left).then_some(text)
+}
+
+/// A string inside a Bases expression (as the built-in Bases write it).
+fn expr(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// The wiki's own Bases (file name, content) for the template's blocks: a
 /// copy of the reference wiki's Base when the template has `bases_from` and
-/// `files` (vault path → text) holds it, else the built-in Base.
+/// `files` (vault path → text) holds it and the copy is safe (see
+/// [`copy_reference`]), else the built-in Base.
 pub fn wiki_base_files(
     profile: &Profile,
     t: &WikiTemplate,
@@ -245,7 +256,7 @@ pub fn wiki_base_files(
                 };
                 files
                     .get(&format!("{ref_folder}/{ref_file}"))
-                    .map(|text| copy_reference(text, ref_folder, folder))
+                    .and_then(|text| copy_reference(text, ref_folder, folder))
             });
             (file, copied.unwrap_or(content))
         })
@@ -253,10 +264,11 @@ pub fn wiki_base_files(
 }
 
 /// The wiki text with its anchors to its own Bases (`names`: file name →
-/// the views the Base will have) set as the reference wiki's: for each
-/// anchor, the one view the reference wiki uses for that Base and that kind
-/// of link (embed or button); else the name kept when the Base has it; else
-/// the one view that matches it loosely. Labels stay as they are.
+/// the views the Base will have) repaired: an anchor whose view the Base
+/// has stays; else the one view the reference wiki uses for that Base and
+/// that kind of link (embed or button); else the one view that matches it
+/// loosely. Only links to `<folder>/<file>` or the bare file count. Labels
+/// stay as they are.
 pub fn align_anchors(
     text: &str,
     folder: &str,
@@ -271,6 +283,12 @@ pub fn align_anchors(
         let Some(views) = names.get(a.name()) else {
             continue;
         };
+        if a.file != a.name() && a.file != format!("{folder}/{}", a.name()) {
+            continue;
+        }
+        if views.contains(&a.view) {
+            continue;
+        }
         // The same Base of the reference: events for events, tasks for tasks.
         let ref_name = if a.name() == events_base(folder) {
             events_base(ref_folder)
@@ -281,19 +299,23 @@ pub fn align_anchors(
         };
         let mut used: Vec<&str> = theirs
             .iter()
-            .filter(|r| !ref_name.is_empty() && r.name() == ref_name && r.embed == a.embed)
+            .filter(|r| {
+                !ref_name.is_empty()
+                    && r.name() == ref_name
+                    && (r.file == ref_name || r.file == format!("{ref_folder}/{ref_name}"))
+                    && r.embed == a.embed
+            })
             .map(|r| r.view.as_str())
             .filter(|v| views.iter().any(|n| n == v))
             .collect();
+        used.sort_unstable();
         used.dedup();
         let wanted = if used.len() == 1 {
             Some(used[0].to_string())
-        } else if views.contains(&a.view) {
-            None
         } else {
             unique_match(views, &a.view)
         };
-        if let Some(w) = wanted.filter(|w| *w != a.view) {
+        if let Some(w) = wanted {
             renames.push((a, w));
         }
     }
@@ -317,7 +339,7 @@ pub fn new_wiki(
     let bases = wiki_base_files(profile, t, folder, files);
     let names = bases
         .iter()
-        .map(|(file, content)| (file.clone(), view_names(content)))
+        .map(|(file, content)| (file.clone(), view_names(content).unwrap_or_default()))
         .collect();
     let reference = reference(t)
         .filter(|(f, _)| *f != folder)
@@ -344,10 +366,18 @@ mod tests {
     #[test]
     fn views_are_read_from_the_views_list() {
         assert_eq!(
-            view_names(TASKS),
+            view_names(TASKS).unwrap(),
             ["Alle dossiertaken", "Open dossiertaken", "Taaksamenvatting"]
         );
-        assert!(view_names("filters:\n  name: x\n").is_empty());
+        assert_eq!(view_names("filters:\n  name: x\n"), None);
+        // A list at indent 0 under `views:`.
+        assert_eq!(
+            view_names("views:\n- type: table\n  name: Events\n  sort:\n    - property: x\n- type: table\n  name: \"Event notes\"\nfilters:\n  name: no\n").unwrap(),
+            ["Events", "Event notes"]
+        );
+        // `views:` present but nothing readable: unknown, not empty.
+        assert_eq!(view_names("views: []\n"), None);
+        assert_eq!(view_names("views:\n  - {type: table, name: X}\n"), None);
     }
 
     #[test]
@@ -364,14 +394,77 @@ mod tests {
         assert!(found[1].embed);
         let renamed = rename_anchors(text, &[(&found[0], "Alle dossiertaken".into())]);
         assert!(renamed.starts_with("> - [[a-taken.base#Alle dossiertaken|Taken →]]\n"));
+        // Inline code spans and ~~~ fences (also inside a callout) hide links.
+        let code = "Zie `![[a-events.base#Eventnotes]]` en ``[[a-taken.base#X]]``.\n~~~\n[[a-taken.base#Y]]\n~~~\n> ~~~\n> ![[a-events.base#Z]]\n> ~~~\nNa ![[a-events.base#Echt]]";
+        let found = anchors(code);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert_eq!(found[0].view, "Echt");
+        assert_eq!(
+            &code.split('\n').next_back().unwrap()[found[0].start..found[0].end],
+            "Echt"
+        );
+    }
+
+    #[test]
+    fn valid_anchors_stay_when_one_base_is_copied() {
+        // The reference: one embed of its events Base, one button to its
+        // tasks Base. Only the events Base is copied.
+        let reference =
+            "![[ref-events.base#Event notes]]\n- [[ref-taken.base#Alle dossiertaken|Taken]]\n";
+        let wiki = "- [[sales-taken.base#Open dossiertaken|Open]]\n![[sales-events.base#Events]]\n![[sales-events.base#Eventnotes]]\n![[other/sales-events.base#Eventnotes]]\n";
+        let names = BTreeMap::from([(
+            "sales-events.base".to_string(),
+            vec!["Events".to_string(), "Event notes".to_string()],
+        )]);
+        let after = align_anchors(
+            wiki,
+            "dossiers/sales",
+            &names,
+            Some((reference, "dossiers/ref")),
+        );
+        assert_eq!(
+            after,
+            "- [[sales-taken.base#Open dossiertaken|Open]]\n![[sales-events.base#Events]]\n![[sales-events.base#Event notes]]\n![[other/sales-events.base#Eventnotes]]\n"
+        );
     }
 
     #[test]
     fn reference_copies_get_the_wiki_folder_and_name() {
         let base = "- file.path == \"dossiers/ai-minuut/ai-minuut.md\" || file.folder == \"dossiers/ai-minuut/\" + file.name\n- file.inFolder(\"dossiers/ai-minuut\")\n- link(\"ai-minuut-taken.base\")\n- \"dossiers/ai-minuut-old/x\" and ai-minuutje\n";
         assert_eq!(
-            copy_reference(base, "dossiers/ai-minuut", "dossiers/ai-voor-sales"),
+            copy_reference(base, "dossiers/ai-minuut", "dossiers/ai-voor-sales").unwrap(),
             "- file.path == \"dossiers/ai-voor-sales/ai-voor-sales.md\" || file.folder == \"dossiers/ai-voor-sales/\" + file.name\n- file.inFolder(\"dossiers/ai-voor-sales\")\n- link(\"ai-voor-sales-taken.base\")\n- \"dossiers/ai-minuut-old/x\" and ai-minuutje\n"
+        );
+    }
+
+    #[test]
+    fn reference_copies_replace_quoted_names_or_are_not_offered() {
+        // Contact Bases filter on the bare slug.
+        let base = "- note.entity.contains(\"yanniek-ter-beek\")\n- file.inFolder('contacts/people/yanniek-ter-beek')\n";
+        assert_eq!(
+            copy_reference(
+                base,
+                "contacts/people/yanniek-ter-beek",
+                "contacts/people/ada"
+            )
+            .unwrap(),
+            "- note.entity.contains(\"ada\")\n- file.inFolder('contacts/people/ada')\n"
+        );
+        // The name left in another form: no copy.
+        let base = "- note.entity.contains(\"x\") || file.name.startsWith(\"yanniek-ter-beek \")\n";
+        assert_eq!(
+            copy_reference(
+                base,
+                "contacts/people/yanniek-ter-beek",
+                "contacts/people/ada"
+            ),
+            None
+        );
+        // A folder with a quote is written escaped, as the built-in Bases do.
+        let base = "- file.inFolder(\"dossiers/ref\")\n";
+        assert_eq!(
+            copy_reference(base, "dossiers/ref", "dossiers/say \"hi\"").unwrap(),
+            "- file.inFolder(\"dossiers/say \\\"hi\\\"\")\n"
         );
     }
 

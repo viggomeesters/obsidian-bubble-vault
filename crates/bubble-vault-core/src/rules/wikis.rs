@@ -28,13 +28,13 @@
 //! A folder note inside a dated event package (a sources or attachments
 //! folder of that event) is no wiki of its own; these rules skip it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::layout::{NoteKind, after_buttons, in_event_package, meta_field, note_kind};
 use super::{EntryKind, Finding, Snapshot, callout_head, finding, split};
 use crate::bases::{
-    Anchor, align_anchors, anchors, copy_reference, reference, reference_note, rename_anchors,
-    unique_match, view_names, wiki_base_files,
+    Anchor, align_anchors, anchors, copy_reference, normalised, reference, reference_note,
+    rename_anchors, unique_match, view_names, wiki_base_files,
 };
 use crate::frontmatter;
 use crate::profile::{Profile, WikiTemplate};
@@ -60,7 +60,9 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             .filter(|(p, _)| note_kind(profile, p) == Some(NoteKind::Wiki) && !in_event_package(p))
     };
     // The project-meta fields each wiki with a bar shows: the house design.
-    let shown: BTreeMap<&str, Vec<String>> = wikis()
+    // Per field the number of wikis showing it, and the number of wikis
+    // with a bar, so each wiki can leave out its own share.
+    let shown: BTreeMap<&str, BTreeSet<String>> = wikis()
         .filter_map(|(p, t)| {
             let bars = bars(profile, t);
             (!bars.is_empty()).then(|| {
@@ -71,6 +73,12 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             })
         })
         .collect();
+    let mut showing: BTreeMap<&str, usize> = BTreeMap::new();
+    for fields in shown.values() {
+        for f in fields {
+            *showing.entry(f.as_str()).or_default() += 1;
+        }
+    }
     let peers = peers(profile, snapshot);
     for (path, text) in &snapshot.notes {
         if note_kind(profile, path) == Some(NoteKind::Wiki) && !in_event_package(path) {
@@ -91,13 +99,12 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                 // A field that no other wiki with a bar shows is not part of
                 // the house design; without other wikis with bars every
                 // field counts.
-                let others: Vec<&Vec<String>> = shown
-                    .iter()
-                    .filter(|(p, _)| **p != path.as_str())
-                    .map(|(_, f)| f)
-                    .collect();
-                let house =
-                    |f: &str| others.is_empty() || others.iter().any(|o| o.iter().any(|x| x == f));
+                let own = shown.get(path.as_str());
+                let others = shown.len() - usize::from(own.is_some());
+                let house = |f: &str| {
+                    let mine = own.is_some_and(|o| o.contains(f));
+                    others == 0 || showing.get(f).copied().unwrap_or(0) > usize::from(mine)
+                };
                 project_meta(profile, t, path, text, &house, &mut out);
             }
         }
@@ -290,7 +297,7 @@ fn bases(
     for (file, content) in wiki_base_files(profile, t, folder, &snapshot.bases) {
         let full = format!("{folder}/{file}");
         if !exists(&full) {
-            created.insert(file.clone(), view_names(&content));
+            created.insert(file.clone(), view_names(&content).unwrap_or_default());
             // The message names no file, so it stays the same when the wiki
             // is renamed.
             let what = if file.ends_with("-events.base") {
@@ -392,18 +399,28 @@ fn base_views(
     out: &mut Vec<Finding>,
 ) {
     let folder = split(path).0;
-    // The own Bases the snapshot holds: file name → views.
+    // The own Bases the snapshot holds whose views can be read: file name →
+    // views. A Base whose `views:` this reader cannot follow is unknown and
+    // gets no finding.
     let mut views: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for name in [events_base(folder), tasks_base(folder)] {
-        if let Some(base) = snapshot.bases.get(&format!("{folder}/{name}")) {
-            views.insert(name, view_names(base));
+        if let Some(names) = snapshot
+            .bases
+            .get(&format!("{folder}/{name}"))
+            .and_then(|b| view_names(b))
+        {
+            views.insert(name, names);
         }
     }
     if views.is_empty() {
         return;
     }
-    // Against the reference wiki: Bases whose views differ get its copy.
+    // Against the reference wiki: Bases whose views differ get its copy, but
+    // only when the copy loses no own view and can be made safely; otherwise
+    // the difference is reported without a fix.
     let mut copies = Vec::new();
+    let mut parts = Vec::new();
+    let mut safe = true;
     if let Some((ref_folder, _)) = reference(t).filter(|(f, _)| *f != folder) {
         for (name, ref_name) in [
             (events_base(folder), events_base(ref_folder)),
@@ -415,30 +432,41 @@ fn base_views(
             ) else {
                 continue;
             };
-            let copy = copy_reference(theirs, ref_folder, folder);
-            let wanted = view_names(&copy);
-            if *have != wanted {
-                copies.push((name, copy, wanted));
+            let Some(wanted) = view_names(theirs) else {
+                continue;
+            };
+            if *have == wanted {
+                continue;
+            }
+            parts.push(format!(
+                "`{name}` has the views {}, the reference wiki's has {}",
+                list(have),
+                list(&wanted)
+            ));
+            let theirs_norm: Vec<String> = wanted.iter().map(|v| normalised(v)).collect();
+            let subset = have.iter().all(|v| theirs_norm.contains(&normalised(v)));
+            match copy_reference(theirs, ref_folder, folder) {
+                Some(copy) if subset => copies.push((name, copy, wanted)),
+                _ => safe = false,
             }
         }
     }
-    if !copies.is_empty() {
-        let mut changes = Vec::new();
-        let mut parts = Vec::new();
-        for (name, copy, wanted) in &copies {
-            let full = format!("{folder}/{name}");
-            parts.push(format!(
-                "`{name}` has the views {}, the reference wiki's has {}",
-                list(&views[name]),
-                list(wanted)
-            ));
-            changes.push(replace(&full, &snapshot.bases[&full], copy.clone()));
-            views.insert(name.clone(), wanted.clone());
-        }
-        let after = align_anchors(text, folder, &views, reference_wiki(snapshot, t, folder));
-        if after != text {
-            changes.push(replace(path, text, after));
-        }
+    if !parts.is_empty() {
+        let fix = safe.then(|| {
+            let mut changes = Vec::new();
+            // Only the copied Bases' anchors move; valid ones stay.
+            let mut copied = BTreeMap::new();
+            for (name, copy, wanted) in &copies {
+                let full = format!("{folder}/{name}");
+                changes.push(replace(&full, &snapshot.bases[&full], copy.clone()));
+                copied.insert(name.clone(), wanted.clone());
+            }
+            let after = align_anchors(text, folder, &copied, reference_wiki(snapshot, t, folder));
+            if after != text {
+                changes.push(replace(path, text, after));
+            }
+            WriteSet { changes }
+        });
         out.extend(finding(
             profile,
             BASE_VIEWS,
@@ -449,7 +477,7 @@ fn base_views(
                 t.bases_from.trim_matches('/'),
                 parts.join("; ")
             ),
-            Some(WriteSet { changes }),
+            fix,
         ));
         // The anchors follow with the copy; broken ones show after the fix.
         return;
@@ -993,8 +1021,10 @@ mod tests {
         const P: &str = "dossiers/sales/sales.md";
         let note = "---\ntype: project\ncategory: work\n---\n# Sales\n> [!navigation|shortcuts]\n> - [[sales-events.base#Events|Events →]]\n> - [[sales-taken.base#Alle taken|Mijn taken →]]\n\n> [!info|event-summary] Eventnotes\n>\n> ![[sales-events.base#Eventnotes]]\n\n> [!info|event-summary] Taken\n>\n> ![[sales-taken.base#Taaksamenvatting]]\n";
         let [(re, ref_events), (rt, ref_tasks)] = reference_bases();
+        // Every own view is one of the reference's (loosely): the copy
+        // loses nothing.
         let own_events = views(&["Events", "Eventnotes"]);
-        let own_tasks = views(&["Alle taken", "Taaksamenvatting"]);
+        let own_tasks = views(&["Alle dossiertaken", "Taaksamenvatting"]);
         let bases = [
             (re.as_str(), ref_events.as_str()),
             (rt.as_str(), ref_tasks.as_str()),
@@ -1014,7 +1044,7 @@ mod tests {
         assert!(tasks.contains("file.inFolder(\"dossiers/sales\")"));
         assert!(!events.contains("ref") && !tasks.contains("ref"));
         assert_eq!(
-            crate::bases::view_names(&tasks),
+            crate::bases::view_names(&tasks).unwrap(),
             ["Alle dossiertaken", "Open dossiertaken", "Taaksamenvatting"]
         );
         let wiki = written(&found[0], P);
@@ -1039,6 +1069,71 @@ mod tests {
     }
 
     #[test]
+    fn base_copies_keep_own_views_and_valid_anchors() {
+        let profile = Profile::from_toml(REFERENCE_PROFILE).unwrap();
+        const P: &str = "dossiers/sales/sales.md";
+        let [(re, ref_events), (rt, ref_tasks)] = reference_bases();
+        // Only the events Base deviates; the tasks button and the `#Events`
+        // embed are valid and stay as they are.
+        let note = "---\ntype: project\ncategory: work\n---\n# Sales\n> [!navigation|shortcuts]\n> - [[sales-taken.base#Open dossiertaken|Open →]]\n\n> ![[sales-events.base#Events]]\n> ![[sales-events.base#Eventnotes]]\n";
+        let own_events = views(&["Events", "Eventnotes"]);
+        let bases = [
+            (re.as_str(), ref_events.as_str()),
+            (rt.as_str(), ref_tasks.as_str()),
+            ("dossiers/sales/sales-events.base", own_events.as_str()),
+            (
+                "dossiers/sales/sales-taken.base",
+                ref_tasks.replace("dossiers/ref", "dossiers/sales").leak(),
+            ),
+        ];
+        let notes = [(P, note), ("dossiers/ref/ref.md", REF_WIKI)];
+        let found = with_bases(&profile, BASE_VIEWS, &notes, &bases);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        let wiki = written(&found[0], P);
+        assert_eq!(
+            wiki,
+            note.replace("#Eventnotes]]", "#Event notes]]"),
+            "only the anchor to the missing view moves"
+        );
+        assert_eq!(found[0].fix.as_ref().unwrap().changes.len(), 2);
+        // An own view the reference lacks: reported, not overwritten.
+        let extra = views(&["Events", "Eventnotes", "Mijn eigen"]);
+        let bases_extra = [
+            bases[0],
+            bases[1],
+            ("dossiers/sales/sales-events.base", extra.as_str()),
+            bases[3],
+        ];
+        let found = with_bases(&profile, BASE_VIEWS, &notes, &bases_extra);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].fix.is_none());
+        assert!(
+            found[0].message.contains("`Mijn eigen`"),
+            "{}",
+            found[0].message
+        );
+        // A reference whose copy would keep its own name: reported only.
+        let odd = ref_events.replace("views:", "formulas:\n  x: '\"ref\" + \"-x\"'\nviews:");
+        let odd = odd.replace(
+            "formulas:\n  x: '\"ref\" + \"-x\"'",
+            "formulas:\n  x: file.name.startsWith(\"ref \")",
+        );
+        let bases_odd = [(re.as_str(), odd.as_str()), bases[1], bases[2], bases[3]];
+        let found = with_bases(&profile, BASE_VIEWS, &notes, &bases_odd);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].fix.is_none());
+        // Views this reader cannot follow: unknown, no finding.
+        let flow = "views:\n  - {type: table, name: X}\n";
+        let bases_flow = [
+            bases[0],
+            bases[1],
+            ("dossiers/sales/sales-events.base", flow),
+            bases[3],
+        ];
+        assert!(with_bases(&profile, BASE_VIEWS, &notes, &bases_flow).is_empty());
+    }
+
+    #[test]
     fn missing_bases_are_copied_from_the_reference_wiki() {
         let profile = Profile::from_toml(REFERENCE_PROFILE).unwrap();
         const P: &str = "dossiers/sales/sales.md";
@@ -1054,7 +1149,7 @@ mod tests {
         let tasks = written(&found[0], "dossiers/sales/sales-taken.base");
         assert_eq!(
             tasks,
-            crate::bases::copy_reference(&ref_tasks, "dossiers/ref", "dossiers/sales")
+            crate::bases::copy_reference(&ref_tasks, "dossiers/ref", "dossiers/sales").unwrap()
         );
         let wiki = written(&found[0], P);
         assert!(
