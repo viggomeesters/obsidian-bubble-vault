@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" alt="Bubble Vault: a note with an Activity timeline of message bubbles, next to a sidebar with Add bubble, Note to bubbles, Task from selection and task status actions" width="100%">
+  <img src="assets/hero.png" alt="Bubble Vault: a note with an Activity timeline of message bubbles, next to a sidebar with Fix, New bubble, New task and task status actions" width="100%">
 </p>
 
 <p align="center">

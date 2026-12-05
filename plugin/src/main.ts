@@ -328,7 +328,10 @@ export default class BubbleVaultPlugin extends Plugin {
 				new Notice("Bubble Vault: open a note first.");
 				return;
 			}
-			scope = { kind, path: file.parent?.path === "/" ? "" : (file.parent?.path ?? "") };
+			// A package note checks the folder around its package.
+			let folder = file.parent;
+			if (folder && folder.name === file.basename) folder = folder.parent;
+			scope = { kind, path: !folder || folder.path === "/" ? "" : folder.path };
 		}
 		const profile = await this.profile();
 		if (!profile) return;
@@ -906,7 +909,8 @@ export default class BubbleVaultPlugin extends Plugin {
 		const body = text ?? (await askText(this.app, "New task", "What needs doing?"));
 		if (!body?.trim()) return;
 		try {
-			const source = await this.app.vault.read(target.file);
+			// The editor's text, as rewrite() compares against it.
+			const source = target.editor?.getValue() ?? (await this.app.vault.read(target.file));
 			const plan = core.newTask(
 				profile.toml,
 				target.file.path,

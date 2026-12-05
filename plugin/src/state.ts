@@ -122,12 +122,20 @@ export function checkReport(
 	for (const group of groupFindings(list, "rule", "", ruleName)) {
 		lines.push("", `## ${group.name} (${group.findings.length})`, "");
 		for (const f of group.findings.slice(0, REPORT_LIMIT)) {
-			const name = f.path.split("/").pop() ?? f.path;
-			const where = name.endsWith(".md") ? `[[${name.slice(0, -3)}]]` : `\`${f.path}\``;
-			lines.push(`- ${where}: ${f.message.replace(/\s+/g, " ").trim()}`);
+			const name = (f.path.split("/").pop() ?? f.path).replace(/\.md$/, "");
+			const linkable = f.path.endsWith(".md") && !/[|#^[\]`]/.test(f.path);
+			const where = linkable ? `[[${name}]]` : code(f.path);
+			// Code, so links in a message stay text and the report adds no checks.
+			lines.push(`- ${where}: ${code(f.message.replace(/\s+/g, " ").trim())}`);
 		}
 		const rest = group.findings.length - REPORT_LIMIT;
 		if (rest > 0) lines.push(`- … and ${rest} more`);
 	}
 	return lines.join("\n");
+}
+
+/** Inline code that survives backticks in `text`. */
+function code(text: string): string {
+	const ticks = text.includes("`") ? "``" : "`";
+	return `${ticks}${ticks === "``" ? ` ${text} ` : text}${ticks}`;
 }

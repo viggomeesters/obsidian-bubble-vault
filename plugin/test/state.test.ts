@@ -94,13 +94,18 @@ test("checkReport groups findings per rule and links notes", () => {
 			"",
 			"## A (2)",
 			"",
-			"- [[x]]: first line",
-			"- [[z]]: second",
+			"- [[x]]: `first line`",
+			"- [[z]]: `second`",
 			"",
 			"## B (1)",
 			"",
-			"- `dossiers/house/y.png`: loose file",
+			"- `dossiers/house/y.png`: `loose file`",
 		].join("\n"),
 	);
 	assert.equal(checkReport("whole vault", [], (r) => r), "Check report whole vault\n\nNo findings.");
+});
+
+test("checkReport keeps links and backticks in messages as code", () => {
+	const f: Finding = { ...finding(false), path: "a|b.md", message: "Back should be [[t|l]] not `x`" };
+	assert.match(checkReport("v", [f], (r) => r), /\n- `a\|b\.md`: `` Back should be \[\[t\|l\]\] not `x` ``$/);
 });

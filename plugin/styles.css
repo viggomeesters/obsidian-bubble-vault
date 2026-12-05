@@ -526,21 +526,21 @@
 .bv-add { margin-top: var(--size-4-2); }
 
 /* Fix shows the note's state: green in order, red with checks. */
-.bv-fix-ok {
+.bv-sidebar button.bv-fix-ok {
   background-color: rgba(var(--color-green-rgb), 0.18);
   color: var(--text-success);
 }
 
-.bv-fix-ok:hover {
+.bv-sidebar button.bv-fix-ok:hover {
   background-color: rgba(var(--color-green-rgb), 0.28);
 }
 
-.bv-fix-problem {
+.bv-sidebar button.bv-fix-problem {
   background-color: var(--background-modifier-error);
   color: var(--text-on-accent);
 }
 
-.bv-fix-problem:hover {
+.bv-sidebar button.bv-fix-problem:hover {
   background-color: var(--background-modifier-error-hover);
 }
 

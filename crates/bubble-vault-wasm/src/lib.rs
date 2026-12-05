@@ -310,10 +310,6 @@ pub fn task_title(note: &str, from: u32, to: u32) -> Result<String, JsError> {
     task::suggested_title(note, from, to).map_err(js)
 }
 
-/// `{ path, content, before, after }`: the new task and the source note's
-/// text before and after the selection became a link to it. `from`/`to`
-/// are zero-based lines; an empty `title` takes the proposed one, `owner`
-/// is the category of the wiki the task goes in.
 /// `{ path, content, before, after }`: a new task from typed `text`, next
 /// to the package or folder of `source_path`, and the source with a bubble
 /// that links to it. See `task::new_task`.
@@ -365,6 +361,10 @@ pub fn new_task(
     }
 }
 
+/// `{ path, content, before, after }`: the new task and the source note's
+/// text before and after the selection became a link to it. `from`/`to`
+/// are zero-based lines; an empty `title` takes the proposed one, `owner`
+/// is the category of the wiki the task goes in.
 #[wasm_bindgen(js_name = taskFromNote)]
 #[allow(clippy::too_many_arguments)]
 pub fn task_from_note(
