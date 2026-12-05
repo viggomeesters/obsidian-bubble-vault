@@ -1295,6 +1295,12 @@ class ActionsView extends ItemView {
 			button(parent, "bv-row", icon, label, command, run);
 		};
 
+		// Capture: always at the top, also without an open note.
+		const bar = root.createDiv({ cls: "bv-capture-bar" });
+		button(bar, "bv-capture", "sticky-note", "Note", "capture.note", () => void this.plugin.capture(false));
+		button(bar, "bv-capture", "square-check", "Task", "capture.task", () => void this.plugin.capture(true));
+		button(bar, "bv-capture", "bookmark", "Bookmark", "capture.bookmark", () => void this.plugin.bookmark());
+
 		// The open note: its kind, Fix and Checks.
 		const head = root.createDiv({ cls: "bv-note-head" });
 		head.createSpan({
@@ -1446,11 +1452,6 @@ class ActionsView extends ItemView {
 				() => void this.plugin.toOwner(true, undefined, file.path),
 			);
 		}
-
-		const capture = section("Capture");
-		row(capture, "sticky-note", "Quick note", "capture.note", () => void this.plugin.capture(false));
-		row(capture, "square-check", "Quick task", "capture.task", () => void this.plugin.capture(true));
-		row(capture, "bookmark", "Quick bookmark", "capture.bookmark", () => void this.plugin.bookmark());
 
 		const check = section("Check");
 		row(check, "file-search", "This note", "check.note", () => void this.plugin.check("note"));
