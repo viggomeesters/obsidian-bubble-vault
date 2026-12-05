@@ -22,6 +22,7 @@ mod checker;
 mod clock;
 mod expect;
 mod find;
+mod identity;
 mod inbox;
 mod mail;
 mod processed;
@@ -85,6 +86,7 @@ USAGE:
   bvault raw adopt <file> --vault <dir> --into <folder> [--source <uri>] [--plain]
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--allow-findings] [--json]
   bvault resolve <id> --vault <dir> [--json]
+  bvault resolve --key <key>=<value> --vault <dir> [--json]
   bvault prompt <note> --vault <dir> [--today <YYYY-MM-DD>] [--json]
   bvault find <question> --vault <dir> [--scope <folder>] [--limit <n>] [--json]
   bvault open <action> --vault <dir> [--note <path>] [--text <text>] [--print]
@@ -100,6 +102,11 @@ frontmatter (user info dropped), in the inbox or --into; without --title it
 is named after the host and path. When a note directly in that folder
 already has the URL, it prints that note and writes nothing (`existing:
 true` with --json). Other folders are not searched. No network is used.
+--source-id <key>=<value> on capture note|task|bookmark, raw adopt and task
+stage: a key from [identity] keys. When a note anywhere in the vault
+(ignored folders left out) has it, that note is printed and nothing is
+written (`existing: true` with --json); otherwise the new note gets the
+field. resolve --key prints the note with that value.
 Without --at, bubbles and captures (note, task, bookmark) use the time from
 the system clock (macOS and Linux; on Windows --at is required for now). --at with Z or an offset is converted
 to [activity] timezone (default: local time); without one it is already in
@@ -245,6 +252,12 @@ fn run(args: &[String]) -> Result<Exit, String> {
             ));
         }
     }
+    if flags.has("source-id") && !identity::supported(&words) {
+        return Err(format!(
+            "--source-id is not supported by '{}'; it works with capture note|task|bookmark, raw adopt and task stage",
+            words.join(" ")
+        ));
+    }
     match words.as_slice() {
         ["write-check"] => return writes::write_check(&flags),
         ["apply"] => return writes::apply(&flags),
@@ -353,7 +366,11 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["task", "from-note"] => tasks::from_note(&flags),
         ["task", "list"] => tasks::list(&flags),
         ["inbox", "list"] => inbox::list(&flags),
+        ["resolve", _] if flags.has("key") => {
+            Err("resolve takes an id or --key key=value, not both".into())
+        }
         ["resolve", id] => raw::resolve(&flags, id),
+        ["resolve"] => identity::resolve(&flags, flags.required("key")?),
         ["prompt", note] => raw::prompt(&flags, note),
         ["find", question @ ..] if !question.is_empty() => find::find(&flags, &question.join(" ")),
         [] | ["help"] => {
@@ -534,6 +551,13 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
     };
     let at = clock::at(flags, &profile)?;
     let root = vault.canonicalize().map_err(|e| e.to_string())?;
+    let source_id = identity::source_id(flags, &profile)?;
+    if let Some(id) = &source_id
+        && let Some(path) = identity::existing_in(flags, &root, &profile, id)?
+    {
+        identity::print_existing(flags, &path, id);
+        return Ok(());
+    }
     let request = Capture {
         kind,
         text: &text,
@@ -550,6 +574,11 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
             fs::symlink_metadata(root.join(rel)).is_ok()
         })
         .map_err(|e| e.to_string())?;
+        let mut change = change;
+        if let (Some(id), Change::Create { path, .. }) = (&source_id, &change) {
+            let path = path.clone();
+            identity::stamp_create(std::slice::from_mut(&mut change), &path, id)?;
+        }
         let Change::Create { path, content } = &change else {
             return Err("internal: expected a Create change".into());
         };

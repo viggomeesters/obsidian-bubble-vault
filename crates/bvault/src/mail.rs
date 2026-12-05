@@ -37,6 +37,8 @@ pub(crate) struct Adopt<'a> {
     pub bytes: &'a [u8],
     pub source: &'a str,
     pub author: &'a str,
+    /// `--source-id`, set on the new package note.
+    pub source_id: Option<&'a bubble_vault_core::identity::SourceId>,
 }
 
 fn digest_of(path: &Path) -> Result<Digest, String> {
@@ -182,7 +184,10 @@ pub(crate) fn adopt(a: Adopt<'_>) -> Result<Exit, String> {
         at: a.at,
         author: a.author,
     };
-    let planned = mail::plan(a.profile, a.snap, a.ids, &request).map_err(|e| e.to_string())?;
+    let mut planned = mail::plan(a.profile, a.snap, a.ids, &request).map_err(|e| e.to_string())?;
+    if let Some(id) = a.source_id {
+        crate::identity::stamp_create(&mut planned.raw.plan.changes, &planned.raw.path, id)?;
+    }
     let plan = with_link_updates(a.snap, &planned.raw.plan, true)?;
     let new = new_findings(a.root, a.profile, &plan, a.day)?;
     let dry = a.flags.has("dry-run");

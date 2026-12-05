@@ -133,6 +133,9 @@ project_meta = ["status", "start"]  # frontmatter fields of the [!info|project-m
 # [[templates.wiki]]: category, type, folder, frontmatter, blocks, task_category — one per category
 # (dossier, project, person, organization; see examples/profile.toml)
 
+[identity]                        # frontmatter fields that identify a note vault-wide
+keys = []                         # e.g. ["mail_id", "url"]: --source-id and resolve --key
+
 [links]
 aliases = "drop"                  # link-style: drop | keep the label of [[slug|label]]
 
@@ -144,7 +147,8 @@ aliases = "drop"                  # link-style: drop | keep the label of [[slug|
 # match = { type = "task" }       # optional: every field must equal its value
 # required = ["category", "status"]
 # values = { status = ["todo", "done"] }   # list items are checked one by one
-# unique = ["id"]                 # no two matched notes share the value
+# unique = ["id"]                 # no two matched notes share the value;
+                                  # with no folder or match: across the whole vault
 
 [rules]                           # off | report | fix
 empty-folder = "fix"

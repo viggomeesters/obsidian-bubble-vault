@@ -16,7 +16,7 @@ use crate::{Exit, Flags, load};
 
 /// Every note with its text, also those in ignored folders, so ids stay
 /// unique across the whole vault. Hidden folders are not read.
-fn all_notes(root: &Path, snap: &Snapshot) -> Vec<(String, String)> {
+pub(crate) fn all_notes(root: &Path, snap: &Snapshot) -> Vec<(String, String)> {
     snap.entries
         .iter()
         .filter(|e| e.kind == EntryKind::File && e.path.ends_with(".md"))
@@ -106,6 +106,18 @@ pub(crate) fn package(flags: &Flags, file: &str, purpose: Purpose) -> Result<Exi
         .into_iter()
         .map(|(id, _)| id)
         .collect();
+    let source_id = crate::identity::source_id(flags, &profile)?;
+    if let Some(id) = &source_id {
+        // The source note itself may carry the value; it is no package yet.
+        // A source that is gone (moved by an earlier run) is no reason to
+        // fail: the package it went into is what the importer wants back.
+        let own = file.trim_start_matches("./");
+        let others: Vec<(String, String)> =
+            notes.iter().filter(|(p, _)| p != own).cloned().collect();
+        if let Some(path) = crate::identity::existing(&profile, &others, id)? {
+            return existing(flags, &others, &path, id);
+        }
+    }
     let found = find_source(&root, file)?;
     let (origin, recorded) = match &found {
         Found::Inside(rel) => (Origin::Moved { from: rel }, rel.as_str()),
@@ -152,6 +164,7 @@ pub(crate) fn package(flags: &Flags, file: &str, purpose: Purpose) -> Result<Exi
                 bytes: &bytes,
                 source,
                 author,
+                source_id: source_id.as_ref(),
             });
         }
     }
@@ -164,7 +177,10 @@ pub(crate) fn package(flags: &Flags, file: &str, purpose: Purpose) -> Result<Exi
         author,
         code: None,
     };
-    let planned = raw::plan(&profile, &snap, &ids, &request).map_err(|e| e.to_string())?;
+    let mut planned = raw::plan(&profile, &snap, &ids, &request).map_err(|e| e.to_string())?;
+    if let Some(id) = &source_id {
+        crate::identity::stamp_create(&mut planned.plan.changes, &planned.path, id)?;
+    }
     let plan = with_link_updates(&snap, &planned.plan, true)?;
     let new = new_findings(&root, &profile, &plan, day)?;
     let dry = flags.has("dry-run");
@@ -201,6 +217,49 @@ pub(crate) fn package(flags: &Flags, file: &str, purpose: Purpose) -> Result<Exi
         println!("{}  {}", planned.id, planned.path);
     }
     Ok(if refused { Exit::Findings } else { Exit::Clean })
+}
+
+/// The package that already has the source id: change nothing and say
+/// where it is.
+fn existing(
+    flags: &Flags,
+    notes: &[(String, String)],
+    path: &str,
+    id: &bubble_vault_core::identity::SourceId,
+) -> Result<Exit, String> {
+    let text = notes
+        .iter()
+        .find(|(p, _)| p == path)
+        .map_or("", |(_, t)| t.as_str());
+    let get = |key: &str| bubble_vault_core::frontmatter::get(text, key);
+    let package_id = get("id").ok_or_else(|| {
+        format!(
+            "{path} already has {}={} but is no raw package (it has no id); nothing written",
+            id.key, id.value
+        )
+    })?;
+    if flags.has("json") {
+        let out = json!({
+            "schema": RAW_SCHEMA,
+            "id": package_id,
+            "path": path,
+            "file": null,
+            "source": get("source"),
+            "applied": false,
+            "dry_run": flags.has("dry-run"),
+            "existing": true,
+            "changes": [],
+            "findings": [],
+        });
+        println!("{out}");
+    } else {
+        eprintln!(
+            "bvault: {}={} is already in {path}; nothing written",
+            id.key, id.value
+        );
+        println!("{package_id}  {path}");
+    }
+    Ok(Exit::Clean)
 }
 
 /// `bvault prompt <note>`: the AI prompt for a wiki or an event.

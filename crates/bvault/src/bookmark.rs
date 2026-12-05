@@ -31,6 +31,13 @@ pub(crate) fn capture(flags: &Flags, url: &str) -> Result<(), String> {
         .collect::<Vec<_>>()
         .join("/");
     let at = clock::at(flags, &profile)?;
+    let source_id = crate::identity::source_id(flags, &profile)?;
+    if let Some(id) = &source_id
+        && let Some(path) = crate::identity::existing_in(flags, &root, &profile, id)?
+    {
+        crate::identity::print_existing(flags, &path, id);
+        return Ok(());
+    }
     let request = Bookmark {
         url,
         title: flags.get("title"),
@@ -57,6 +64,11 @@ pub(crate) fn capture(flags: &Flags, url: &str) -> Result<(), String> {
             }
             Planned::New(change) => change,
         };
+        let mut change = change;
+        if let (Some(id), Change::Create { path, .. }) = (&source_id, &change) {
+            let path = path.clone();
+            crate::identity::stamp_create(std::slice::from_mut(&mut change), &path, id)?;
+        }
         let Change::Create { path, content } = &change else {
             return Err("internal: expected a Create change".into());
         };
