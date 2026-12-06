@@ -397,6 +397,25 @@ pub(crate) fn has_event_owner(text: &str) -> bool {
     owner_head(&text.split('\n').collect::<Vec<_>>()).is_some()
 }
 
+/// The link target on the owner line of the `[!event-owner]` block (the
+/// part before `|` and `#`), or `None` without a block or an owner link.
+pub(crate) fn event_owner_link(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let head = owner_head(&lines)?;
+    let mut end = head + 1;
+    while end < lines.len() && lines[end].starts_with('>') {
+        end += 1;
+    }
+    let line = lines[head + 1..end].iter().find(|l| {
+        let l = l.trim_start_matches('>').trim_start();
+        l.contains("[[") && !l.starts_with("![[")
+    })?;
+    let start = line.find("[[")? + 2;
+    let inner = &line[start..start + line[start..].find("]]")?];
+    let target = inner.split(['|', '#']).next()?.trim();
+    (!target.is_empty()).then(|| target.to_string())
+}
+
 /// Point the `[!event-owner]` block at `link`: update the owner line of an
 /// existing block, or add the block right below the buttons (with the
 /// `status` embed under the owner).
