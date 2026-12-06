@@ -79,3 +79,17 @@ export function planRound(
 	}
 	return batch;
 }
+
+/** What the Fix all progress shows: tried fixes out of the confirmed total, which grows when more are tried. */
+export function progressOf(tried: number, total: number): { percent: number; label: string } {
+	const of = Math.max(total, tried);
+	const percent = of === 0 ? 100 : Math.round((tried / of) * 100);
+	return { percent, label: `${tried} / ${of}` };
+}
+
+/** The number of fixes Fix all may try in total. */
+export function totalOf(allowance: Map<string, number>): number {
+	let total = 0;
+	for (const n of allowance.values()) total += n;
+	return total;
+}

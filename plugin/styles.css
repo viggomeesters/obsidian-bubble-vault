@@ -726,3 +726,43 @@
 ) {
   min-inline-size: calc(100% - 242px);
 }
+
+.bv-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-2);
+  min-width: 240px;
+}
+
+.bv-progress-head,
+.bv-progress-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.bv-progress-title {
+  font-weight: var(--font-semibold);
+}
+
+.bv-progress-count,
+.bv-progress-status {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bv-progress-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--background-modifier-border);
+  overflow: hidden;
+}
+
+.bv-progress-fill {
+  height: 100%;
+  width: 0;
+  background: var(--interactive-accent);
+  transition: width 150ms ease-out;
+}
