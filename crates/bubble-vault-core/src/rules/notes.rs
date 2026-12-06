@@ -148,8 +148,16 @@ fn is_footer(line: &str) -> bool {
 
 /// `text` with the lines from `tail` (1-based, a heading after Activity) to
 /// the end moved above the Activity heading on line `start`. `None` when
-/// that part leaves a code fence or comment open, or holds `heading` again.
-fn activity_last(text: &str, start: usize, tail: usize, heading: &str) -> Option<String> {
+/// that part leaves a code fence or comment open, or holds `heading` again;
+/// in an event also when it holds a `#` heading, since everything above the
+/// first `##` heading there counts as loose activity text.
+fn activity_last(
+    text: &str,
+    start: usize,
+    tail: usize,
+    heading: &str,
+    event: bool,
+) -> Option<String> {
     let raw: Vec<&str> = text.split_inclusive('\n').collect();
     if start == 0 || tail <= start || tail > raw.len() {
         return None;
@@ -160,8 +168,8 @@ fn activity_last(text: &str, start: usize, tail: usize, heading: &str) -> Option
     let mut fences = Fences::default();
     let mut tail_lines = moved.lines();
     if tail_lines.any(|l| {
-        fences.is_code(l);
-        l.trim_end() == heading
+        let code = fences.is_code(l);
+        l.trim_end() == heading || (event && !code && l.starts_with("# "))
     }) || fences.is_code("")
         || moved.matches("%%").count() % 2 == 1
         || moved.matches("<!--").count() != moved.matches("-->").count()
@@ -170,10 +178,11 @@ fn activity_last(text: &str, start: usize, tail: usize, heading: &str) -> Option
     }
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out = before.concat();
-    out.push_str(moved.trim_end());
+    let eol = ['\r', '\n'];
+    out.push_str(moved.trim_end_matches(eol));
     out.push_str(nl);
     out.push_str(nl);
-    out.push_str(section.concat().trim_end());
+    out.push_str(section.concat().trim_end_matches(eol));
     out.push_str(nl);
     Some(out)
 }
@@ -197,7 +206,7 @@ fn activity(
         .position(|(_, l)| is_section_heading(l))
         .unwrap_or(rest.len());
     if let Some((line, _)) = rest.get(end) {
-        let fix = activity_last(text, lines[start].0, *line, &heading).map(|after| {
+        let fix = activity_last(text, lines[start].0, *line, &heading, event).map(|after| {
             WriteSet::single(Change::Replace {
                 path: path.to_string(),
                 before: text.to_string(),
@@ -921,6 +930,63 @@ mod tests {
             let not_last = found.iter().find(|f| f.rule == ACTIVITY).unwrap();
             assert!(not_last.fix.is_none(), "{tail}");
         }
+    }
+
+    #[test]
+    fn activity_not_last_in_an_event_moves_only_level_two_parts() {
+        let path = "dossiers/house/20261202-call/20261202-call.md";
+        let note =
+            format!("# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n## Persons\n\n- Alex\n");
+        let found = run(&[(path, &note)], &[]);
+        let after = apply(found.iter().find(|f| f.rule == ACTIVITY).unwrap());
+        assert!(
+            after.starts_with("# Call\n\n## Persons\n\n- Alex\n\n## Activity"),
+            "{after}"
+        );
+        assert!(
+            run(&[(path, &after)], &[])
+                .iter()
+                .all(|f| f.rule != ACTIVITY && f.rule != LOOSE),
+            "{after}"
+        );
+        // A `#` part would count as loose text above Activity: report only.
+        let note = format!("# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n# Other\n\ntext\n");
+        let found = run(&[(path, &note)], &[]);
+        assert!(
+            found
+                .iter()
+                .find(|f| f.rule == ACTIVITY)
+                .unwrap()
+                .fix
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn activity_not_last_fix_keeps_line_endings_and_frontmatter() {
+        let crlf = format!(
+            "---\ntitle: N\n---\n# N\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n## Later\n\nkept  \n"
+        )
+        .replace('\n', "\r\n");
+        let found = run(&[("n.md", &crlf)], &[]);
+        let after = apply(found.iter().find(|f| f.rule == ACTIVITY).unwrap());
+        let want = format!(
+            "---\ntitle: N\n---\n# N\n\n## Later\n\nkept  \n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n"
+        )
+        .replace('\n', "\r\n");
+        assert_eq!(after, want);
+        // No final newline; an Activity heading inside code above the real one.
+        let note = format!(
+            "# N\n\n```\n## Activity\n```\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n## Later\n\nend"
+        );
+        let found = run(&[("n.md", &note)], &[]);
+        let after = apply(found.iter().find(|f| f.rule == ACTIVITY).unwrap());
+        assert_eq!(
+            after,
+            format!(
+                "# N\n\n```\n## Activity\n```\n\n## Later\n\nend\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n"
+            )
+        );
     }
 
     #[test]
