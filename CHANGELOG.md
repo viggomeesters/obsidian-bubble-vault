@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `event-legacy`: an event that still has parts of the old capture format is reported, and its fix removes the empty `vault-event-detail` block (only when the status embed is there), an `[!event-context]` that only repeats the title, a `text` block that repeats the bubble, and the unused keys `task-id`, `capture-id`, `capture` and `name` (when it repeats the title), and rewrites a bare-date day header to the long date (#194).
 - `event-unassigned`: an event or task in the inbox or outside a dossier or contact wiki is reported as incomplete, with Assign to dossier as the way out. `event-owner` also reports an `[!event-owner]` block that links another wiki than the one the event is in, and its fix points the link at that wiki (#191). `bvault fix --stdin` on an inbox note now ends with exit 1 and `event-unassigned` in `remaining`.
 - Plan, Today and Deadline log a changed date as a bubble `Plan: 2026-12-05 → 2026-12-07` (no arrow when there was none) and a clear as `Plan cleared (was 2026-12-05)`, with the optional reason below it, like a status change. `bvault task plan|today|deadline --note` does the same and takes `--reason` (#189).
 - Fix all shows a progress bar with the round, the rule it is fixing and a Stop button that ends the run after the current fix (#187).

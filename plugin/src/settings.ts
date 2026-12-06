@@ -56,6 +56,7 @@ export const RULES: Record<string, [string, string]> = {
 	"event-frontmatter": ["Event frontmatter", "Events have type, category, dates, activity_contract and the event classes, and no wiki classes."],
 	"event-source": ["Event source", "Events say where they came from in source."],
 	"event-owner": ["Event owner", "Events show their wiki or inbox and status under the buttons, linked to the wiki they are in."],
+	"event-legacy": ["Old event format", "Removes the parts of the old capture format: an empty detail block, a context that repeats the title, bare-date day headers, a text block that repeats the bubble and unused capture keys."],
 	"event-unassigned": ["Event without dossier", "Events and tasks in the inbox or outside a wiki are incomplete until Assign to dossier."],
 	"wiki-frontmatter": ["Wiki frontmatter", "Wikis have the type and classes of their wiki template."],
 	"wiki-bases-missing": ["Wiki Bases", "Wikis have their own events and tasks Base, embedded and linked."],

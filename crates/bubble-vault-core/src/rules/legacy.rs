@@ -1,0 +1,290 @@
+//! `event-legacy`: an event still carries parts of the old capture format.
+//! The fix removes or rewrites each part and leaves the rest of the note
+//! as it is:
+//!
+//! - an empty `vault-event-detail` block, when the `[!event-owner]` block
+//!   already embeds the status view (else it is the only status the note
+//!   shows, and it stays);
+//! - an `[!event-context]` callout that only repeats the title
+//!   (`Oorspronkelijke opdracht: <title>`); any other context stays;
+//! - a day header that shows the bare date (`2026-11-18`) instead of the
+//!   long date in the profile's language (`Wednesday 18 November 2026`);
+//! - a `text` code block in a bubble that repeats the bubble's first line;
+//! - the frontmatter keys `task-id`, `capture-id` and `capture`, which
+//!   nothing reads any more, and `name` when it repeats the title and the
+//!   note has no `task-code`.
+
+use super::layout::{NoteKind, note_kind};
+use super::{Finding, Snapshot, finding};
+use crate::activity::render_day_header;
+use crate::date::Date;
+use crate::frontmatter;
+use crate::profile::Profile;
+use crate::writeset::{Change, WriteSet};
+
+pub const RULE: &str = "event-legacy";
+
+const OLD_KEYS: [&str; 3] = ["task-id", "capture-id", "capture"];
+const CONTEXT_PREFIX: &str = "> Oorspronkelijke opdracht: ";
+
+pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for (path, text) in &snapshot.notes {
+        if note_kind(profile, path) != Some(NoteKind::Event) {
+            continue;
+        }
+        let Some((after, parts)) = clean(profile, text) else {
+            continue;
+        };
+        let fix = WriteSet::single(Change::Replace {
+            path: path.clone(),
+            before: text.clone(),
+            after,
+        });
+        out.extend(finding(
+            profile,
+            RULE,
+            path,
+            None,
+            format!("Old event format: {}.", parts.join(", ")),
+            Some(fix),
+        ));
+    }
+    out
+}
+
+/// The note without its old-format parts, and what was found; `None` when
+/// the note has none.
+pub(crate) fn clean(profile: &Profile, text: &str) -> Option<(String, Vec<&'static str>)> {
+    let title = title(text);
+    let mut parts = Vec::new();
+    let mut note = text.to_string();
+    let mut keys = false;
+    for key in OLD_KEYS {
+        if frontmatter::has(&note, key)
+            && let Ok(next) = frontmatter::set(&note, key, None)
+        {
+            note = next;
+            keys = true;
+        }
+    }
+    if let Some(title) = title.as_deref()
+        && frontmatter::get(&note, "name").as_deref().map(str::trim) == Some(title)
+        && !frontmatter::has(&note, "task-code")
+        && let Ok(next) = frontmatter::set(&note, "name", None)
+    {
+        note = next;
+        keys = true;
+    }
+    if keys {
+        parts.push("old frontmatter keys");
+    }
+    let body_start = match frontmatter::body(&note) {
+        Some(body) if note.ends_with(body) => note.len() - body.len(),
+        _ => 0,
+    };
+    let (head, body) = note.split_at(body_start);
+    let (body, found) = clean_body(profile, body, title.as_deref());
+    parts.extend(found);
+    if parts.is_empty() {
+        return None;
+    }
+    Some((format!("{head}{body}"), parts))
+}
+
+/// The text of the first `# ` heading.
+fn title(text: &str) -> Option<String> {
+    let body = frontmatter::body(text).unwrap_or(text);
+    body.lines()
+        .find_map(|l| l.strip_prefix("# "))
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
+fn clean_body(profile: &Profile, body: &str, title: Option<&str>) -> (String, Vec<&'static str>) {
+    let lines: Vec<&str> = body.split_inclusive('\n').collect();
+    let bare = |i: usize| lines.get(i).map(|l| l.trim_end_matches(['\n', '\r']));
+    let mut drop = vec![false; lines.len()];
+    let mut replace: Vec<Option<String>> = vec![None; lines.len()];
+    let mut found: Vec<&'static str> = Vec::new();
+    let note = |part: &'static str, found: &mut Vec<&'static str>| {
+        if !found.contains(&part) {
+            found.push(part);
+        }
+    };
+    let status_embed = body.contains("![[vault-event-status.base");
+    let day_prefix = format!("> [!{}|", profile.activity.day_callout);
+    let mut fences = crate::links::Fences::default();
+    // The first text line of the bubble the scan is in.
+    let mut bubble_first: Option<String> = None;
+    let mut i = 0;
+    while i < lines.len() {
+        let line = bare(i).unwrap_or("");
+        if line == "> ```text"
+            && bare(i + 2) == Some("> ```")
+            && let Some(first) = bubble_first.as_deref()
+            && bare(i + 1)
+                .and_then(|l| l.strip_prefix("> "))
+                .map(str::trim)
+                == Some(first)
+        {
+            for j in i..=i + 2 {
+                fences.is_code(lines[j]);
+                drop[j] = true;
+            }
+            if i > 0 && bare(i - 1).map(str::trim) == Some(">") && !drop[i - 1] {
+                drop[i - 1] = true;
+            }
+            note("text block that repeats the bubble", &mut found);
+            i += 3;
+            continue;
+        }
+        if fences.is_code(lines[i]) {
+            // Only a top-level fence can be the detail block.
+            if status_embed && line == "```vault-event-detail" && bare(i + 1) == Some("```") {
+                fences.is_code(lines[i + 1]);
+                remove_block(&mut drop, &lines, i, i + 1);
+                note("empty detail block", &mut found);
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if !line.starts_with('>') {
+            bubble_first = None;
+        }
+        if line.starts_with("> [!activity-message") {
+            bubble_first = bare(i + 1)
+                .and_then(|l| l.strip_prefix("> "))
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty());
+        }
+        if line.starts_with("> [!event-context]")
+            && let Some(title) = title
+            && bare(i + 1) == Some(format!("{CONTEXT_PREFIX}{title}").as_str())
+            && !bare(i + 2).is_some_and(|l| l.starts_with('>'))
+        {
+            remove_block(&mut drop, &lines, i, i + 1);
+            note("context that repeats the title", &mut found);
+            i += 2;
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix(day_prefix.as_str())
+            && let Some((key, shown)) = rest.split_once(']')
+            && shown.trim() == key
+            && let Ok(date) = Date::parse(key)
+        {
+            let eol = &lines[i][line.len()..];
+            replace[i] = Some(format!("{}{eol}", render_day_header(profile, date)));
+            note("day header without the long date", &mut found);
+        }
+        i += 1;
+    }
+    let mut out = String::with_capacity(body.len());
+    for (i, line) in lines.iter().enumerate() {
+        if drop[i] {
+            continue;
+        }
+        match &replace[i] {
+            Some(r) => out.push_str(r),
+            None => out.push_str(line),
+        }
+    }
+    (out, found)
+}
+
+/// Drop lines `from..=to` and one blank line after them when a blank line
+/// (or the start) already precedes them, so no double gap is left.
+fn remove_block(drop: &mut [bool], lines: &[&str], from: usize, to: usize) {
+    for d in drop.iter_mut().take(to + 1).skip(from) {
+        *d = true;
+    }
+    let blank = |i: usize| lines.get(i).is_some_and(|l| l.trim().is_empty());
+    // The nearest line before the block that stays.
+    let before = (0..from).rev().find(|&i| !drop[i]);
+    let before_blank = before.is_none_or(blank);
+    if before_blank && blank(to + 1) {
+        drop[to + 1] = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OLD: &str = "---\ntype: task\nstatus: \"🔵 waiting\"\ntask-id: \"task:4169\"\nname: \"Inchecken\"\ncaptured: \"2026-11-18T09:30\"\ncapture: ruycast-work\ncapture-id: \"4169\"\nwiki_target: \"[[accenture#X]]\"\nsource: \"Ruycast\"\n---\n\n# Inchecken\n\n> [!event-owner]\n> **[[accenture]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n\n```vault-event-detail\n```\n\n> [!event-context] Context\n> Oorspronkelijke opdracht: Inchecken\n\n## Activity\n\n> [!activity-day|2026-11-18] 2026-11-18\n\n> [!activity-message|human] Viggo\n> Inchecken\n> \n> Bron: [[call]]\n> \n> ```text\n> Inchecken\n> ```\n>\n> *09:30 · Viggo · Ruycast*\n\n> [!activity-day|2026-12-05] Saturday 5 December 2026\n";
+
+    const NEW: &str = "---\ntype: task\nstatus: \"🔵 waiting\"\ncaptured: \"2026-11-18T09:30\"\nwiki_target: \"[[accenture#X]]\"\nsource: \"Ruycast\"\n---\n\n# Inchecken\n\n> [!event-owner]\n> **[[accenture]]**\n>\n> ![[vault-event-status.base#Wiki status]]\n\n## Activity\n\n> [!activity-day|2026-11-18] Wednesday 18 November 2026\n\n> [!activity-message|human] Viggo\n> Inchecken\n> \n> Bron: [[call]]\n>\n> *09:30 · Viggo · Ruycast*\n\n> [!activity-day|2026-12-05] Saturday 5 December 2026\n";
+
+    #[test]
+    fn the_old_capture_format_is_cleaned() {
+        let (after, parts) = clean(&Profile::default(), OLD).unwrap();
+        assert_eq!(after, NEW);
+        assert_eq!(parts.len(), 5, "{parts:?}");
+        // A clean note has nothing left.
+        assert!(clean(&Profile::default(), &after).is_none());
+    }
+
+    #[test]
+    fn the_long_date_follows_the_locale() {
+        let mut profile = Profile::default();
+        profile.locale = crate::profile::Locale::Nl;
+        let note = "# X\n\n## Activity\n\n> [!activity-day|2026-12-05] 2026-12-05\n";
+        let (after, _) = clean(&profile, note).unwrap();
+        assert!(after.contains("> [!activity-day|2026-12-05] Zaterdag 5 december 2026\n"));
+    }
+
+    #[test]
+    fn real_content_stays() {
+        let p = Profile::default();
+        // Context that says something else, a detail block without the
+        // status embed elsewhere, a text block with other text, a name
+        // that differs, a name next to a task code, a weekday header.
+        for note in [
+            "# X\n\n> [!event-context] Context\n> Voorbereiding op het overleg\n",
+            "# X\n\n> [!event-context] Context\n> Oorspronkelijke opdracht: X\n> En meer.\n",
+            "# X\n\n```vault-event-detail\n```\n",
+            "# X\n\n> [!activity-message|human] A\n> Hi\n>\n> ```text\n> Something else\n> ```\n",
+            "---\nname: Other\n---\n\n# X\n",
+            "---\nname: X\ntask-code: T-1\n---\n\n# X\n",
+            "# X\n\n> [!activity-day|2026-12-05] Saturday\n",
+            "# X\n\n```\n> [!activity-day|2026-12-05] 2026-12-05\n```\n",
+        ] {
+            assert!(clean(&p, note).is_none(), "{note}");
+        }
+    }
+
+    #[test]
+    fn only_events_are_reported() {
+        use super::super::{Entry, EntryKind};
+        use std::collections::BTreeMap;
+        let notes = [
+            ("dossiers/x/20261118-call/20261118-call.md", OLD),
+            ("dossiers/x/x.md", OLD),
+        ];
+        let snap = Snapshot {
+            entries: notes
+                .iter()
+                .map(|(p, _)| Entry {
+                    path: (*p).into(),
+                    kind: EntryKind::File,
+                })
+                .collect(),
+            notes: notes
+                .iter()
+                .map(|(p, t)| (p.to_string(), t.to_string()))
+                .collect(),
+            today: Date::new(2026, 12, 2).unwrap(),
+            time: None,
+            snippets: BTreeMap::new(),
+            bases: Default::default(),
+            peers: Default::default(),
+            base: None,
+        };
+        let found = check(&Profile::default(), &snap);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, notes[0].0);
+        assert!(found[0].fix.is_some());
+    }
+}
