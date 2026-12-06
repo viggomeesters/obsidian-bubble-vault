@@ -98,6 +98,22 @@ impl Date {
         ((sunday_based + 6) % 7) as u32
     }
 
+    /// The month of a `YYYY-MM` text as people write it, e.g. "oktober 2026"
+    /// (nl) or "October 2026" (en); `None` for any other text.
+    pub fn month_year(text: &str, locale: Locale) -> Option<String> {
+        let (y, m) = text.trim().split_once('-')?;
+        if y.len() != 4 || m.len() != 2 || !(y.bytes().chain(m.bytes())).all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        let long = Self::new(y.parse().ok()?, m.parse().ok()?, 1)
+            .ok()?
+            .long(locale);
+        // "<weekday> 1 <month> <year>": keep the last two words.
+        let words: Vec<&str> = long.split(' ').collect();
+        Some(words[words.len() - 2..].join(" "))
+    }
+
     /// Long, human date for day headers, e.g. "Wednesday 2 December 2026".
     pub fn long(&self, locale: Locale) -> String {
         let (days, months): (&[&str; 7], &[&str; 12]) = match locale {
@@ -212,6 +228,21 @@ fn days_in_month(year: i32, month: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn month_year_reads_as_people_write_it() {
+        assert_eq!(
+            Date::month_year("2026-10", Locale::Nl).as_deref(),
+            Some("oktober 2026")
+        );
+        assert_eq!(
+            Date::month_year(" 2026-01 ", Locale::En).as_deref(),
+            Some("January 2026")
+        );
+        for other in ["2026-13", "2026-1", "26-10", "2026-10-01", "Sales", ""] {
+            assert_eq!(Date::month_year(other, Locale::Nl), None, "{other}");
+        }
+    }
 
     #[test]
     fn weekday_matches_known_dates() {
