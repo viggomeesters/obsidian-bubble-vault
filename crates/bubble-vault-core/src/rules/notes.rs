@@ -390,24 +390,15 @@ fn activity(
     }
 }
 
-/// The note with the time, author and source of the bubble whose header is
-/// on `header` (zero-based) moved into a footer line after its last line
-/// (`stop` is the first line after the bubble). Older writers kept them as
-/// `<span class="activity-meta">time · source</span>` in the header, with
-/// the header label as author, or as a `` > `time · author · source` `` line
-/// right under the header. `None` for any other form, a missing part, or a
-/// bubble that would be left without a body.
 /// `text` with a two-part footer completed: `*time · source*` gets the
 /// header label as author, `*author · source*` (author equal to the label)
 /// gets `—` for the unknown time. `last` is the bubble's last prose line;
-/// `None` when the footer is any other form or sits in code.
+/// `None` when the footer is any other form, sits in code, is the bubble's
+/// only line, or the result would still be no valid footer.
 fn short_footer(text: &str, header: usize, stop: usize, last: &str) -> Option<String> {
     let chunks: Vec<&str> = text.split_inclusive('\n').collect();
     let bare = |i: usize| chunks[i].trim_end_matches(['\n', '\r']);
     let label = bare(header).split_once("] ")?.1.trim();
-    if label.is_empty() || label.contains(['<', '*', '`']) {
-        return None;
-    }
     let at = (header + 1..stop).rev().find(|&i| bare(i).trim() != ">")?;
     if last.is_empty() || bare(at).trim_end() != last.trim_end() {
         return None;
@@ -417,8 +408,17 @@ fn short_footer(text: &str, header: usize, stop: usize, last: &str) -> Option<St
     let [first, source] = parts[..] else {
         return None;
     };
-    let usable = |p: &str| !p.is_empty() && !p.contains(['*', '`', '<', '>']) && !p.contains("{{");
-    if !usable(first) || !usable(source) {
+    let usable = |p: &str| {
+        !p.is_empty()
+            && !p.contains(['*', '`', '<', '>'])
+            && !p.contains("{{")
+            && !p.contains(" · ")
+    };
+    if !usable(first) || !usable(source) || !usable(label) {
+        return None;
+    }
+    // A footer that is the bubble's only line would leave it without a body.
+    if !(header + 1..at).any(|i| !matches!(bare(i).trim(), "" | ">")) {
         return None;
     }
     let clock = |p: &str| {
@@ -436,6 +436,9 @@ fn short_footer(text: &str, header: usize, stop: usize, last: &str) -> Option<St
     } else {
         return None;
     };
+    if !is_footer(&footer) {
+        return None;
+    }
     let newline = if chunks[at].ends_with("\r\n") {
         "\r\n"
     } else if chunks[at].ends_with('\n') {
@@ -455,6 +458,13 @@ fn short_footer(text: &str, header: usize, stop: usize, last: &str) -> Option<St
     Some(after)
 }
 
+/// The note with the time, author and source of the bubble whose header is
+/// on `header` (zero-based) moved into a footer line after its last line
+/// (`stop` is the first line after the bubble). Older writers kept them as
+/// `<span class="activity-meta">time · source</span>` in the header, with
+/// the header label as author, or as a `` > `time · author · source` `` line
+/// right under the header. `None` for any other form, a missing part, or a
+/// bubble that would be left without a body.
 fn legacy_footer(text: &str, header: usize, stop: usize) -> Option<String> {
     let chunks: Vec<&str> = text.split_inclusive('\n').collect();
     let bare = |i: usize| chunks[i].trim_end_matches(['\n', '\r']);
@@ -1187,6 +1197,17 @@ mod tests {
             "07:27 · <b>x</b>",
         ] {
             assert_eq!(fixed(&note(footer)), None, "{footer}");
+        }
+        // A label that would break the footer, or a bubble with only the footer.
+        for (label, body) in [
+            ("Viggo · X", "> Hi.\n>\n"),
+            ("A > b", "> Hi.\n"),
+            ("Viggo", ""),
+        ] {
+            let note = format!(
+                "## Activity\n\n{DAY}\n\n> [!activity-message|human] {label}\n{body}> *07:27 · Obsidian*\n"
+            );
+            assert_eq!(fixed(&note), None, "{label}");
         }
         let code = format!(
             "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> ```\n> *07:27 · Obsidian*\n"
