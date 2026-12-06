@@ -255,7 +255,7 @@ Then enable **Bubble Vault** under Settings → Community plugins. The sidebar o
 | **Note to bubbles** | A command; in the sidebar, Fix does it as part of its round. Moves the loose paragraphs below the title and those typed inside the Activity section, or the selected ones, into bubbles. A list stays one bubble. Headings, callouts, code, tables, comments and embeds stay where they are; an image embed is loose content and moves with its paragraph. |
 | **Quick note / Quick task** | Creates a new event note in the inbox, whatever note is open, and opens it. A task shows its status as a bubble too. |
 | **Task status** | Changes the status of a task and logs it as a bubble, with an optional reason. |
-| **Plan / Today / Deadline** | Sets or clears the plan date (`work_date`) or deadline (`due`) of a task. |
+| **Plan / Today / Deadline** | Sets or clears the plan date (`work_date`) or deadline (`due`) of a task and logs it as a bubble (`Plan: 2026-12-05 → 2026-12-07`). |
 | **Task from selection** | Asks for a task name (the selection's first line is proposed), makes a task note next to the note with the selection in its first bubble, and replaces the selection with a link to the task. |
 | **New task** | On a wiki or event: asks what needs doing, makes a task note in the same dossier with a link back, and adds a bubble here that links to the task. |
 | **Quick bookmark** | Keeps a URL as a note in the inbox. The same URL anywhere in the vault (ignored folders and templates left out) opens that note instead. |

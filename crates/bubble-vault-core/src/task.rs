@@ -361,9 +361,12 @@ pub fn set_date(
     )?)
 }
 
-/// Set a task date like [`set_date`], but when the date is the one the task
-/// already has, reconfirm it: a bubble says the date stays (with the
-/// reason), and only an `updated` field in the frontmatter changes.
+/// Set or clear a task date like [`set_date`] and log it as a bubble, with
+/// the reason below it when one is given: `Plan: old → new` for a change,
+/// `Plan cleared (was old)` for a clear. When the date is the one the task
+/// already has, reconfirm it: a bubble says the date stays, and only an
+/// `updated` field in the frontmatter changes. Clearing a date that is not
+/// there changes nothing.
 pub fn set_or_confirm_date(
     profile: &Profile,
     note: &str,
@@ -373,31 +376,49 @@ pub fn set_or_confirm_date(
     at: DateTime,
     author: &str,
 ) -> Result<String, TaskError> {
-    let Some(date) = date else {
-        return set_date(profile, note, field, None);
-    };
     if !is_task(note) {
         return Err(TaskError::NotATask);
-    }
-    let value = date.to_string();
-    // `get` drops quotes, so `due: '2026-12-05'` counts as the same date.
-    let current = frontmatter::get(note, field.key(profile));
-    if current.as_deref().map(str::trim) != Some(value.as_str()) {
-        return set_date(profile, note, field, Some(date));
     }
     let name = match field {
         DateField::Plan => "Plan",
         DateField::Deadline => "Deadline",
     };
-    let after = touch_updated(note, at)?;
-    log(
-        profile,
-        &after,
-        format!("{name} stays {value}"),
-        reason,
-        at,
-        author,
-    )
+    // `get` drops quotes, so `due: '2026-12-05'` counts as the same date.
+    let current = frontmatter::get(note, field.key(profile))
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty() && v != "null" && v != "~");
+    let Some(date) = date else {
+        let Some(old) = current else {
+            return set_date(profile, note, field, None);
+        };
+        let after = set_date(profile, note, field, None)?;
+        return log(
+            profile,
+            &after,
+            format!("{name} cleared (was {old})"),
+            reason,
+            at,
+            author,
+        );
+    };
+    let value = date.to_string();
+    if current.as_deref() == Some(value.as_str()) {
+        let after = touch_updated(note, at)?;
+        return log(
+            profile,
+            &after,
+            format!("{name} stays {value}"),
+            reason,
+            at,
+            author,
+        );
+    }
+    let after = set_date(profile, note, field, Some(date))?;
+    let text = match current {
+        Some(old) => format!("{name}: {old} → {value}"),
+        None => format!("{name}: {value}"),
+    };
+    log(profile, &after, text, reason, at, author)
 }
 
 /// The selected lines (zero-based, inclusive) as task text: quote marks of
@@ -913,18 +934,69 @@ mod tests {
             .unwrap();
         assert!(out.contains("> Deadline stays 2026-12-05\n"), "{out}");
         assert!(out.contains("updated: 2026-12-02\n"), "{out}");
-        // A different date or a clear behaves as before: no bubble.
-        let other = Date::new(2026, 12, 6).unwrap();
-        assert_eq!(
-            set_or_confirm_date(&p, note, DateField::Plan, Some(other), None, at(), "Alex"),
-            set_date(&p, note, DateField::Plan, Some(other))
-        );
-        assert_eq!(
-            set_or_confirm_date(&p, note, DateField::Plan, None, None, at(), "Alex"),
-            set_date(&p, note, DateField::Plan, None)
-        );
         assert_eq!(
             set_or_confirm_date(&p, "# x\n", DateField::Plan, Some(d), None, at(), "Alex"),
+            Err(TaskError::NotATask)
+        );
+    }
+
+    #[test]
+    fn changed_and_cleared_dates_are_logged_with_a_bubble() {
+        let p = profile();
+        let note = "---\ntype: task\nwork_date: 2026-12-05\n---\n\n# Fix it\n";
+        let other = Date::new(2026, 12, 7).unwrap();
+        let out = set_or_confirm_date(
+            &p,
+            note,
+            DateField::Plan,
+            Some(other),
+            Some("Busy day"),
+            at(),
+            "Alex",
+        )
+        .unwrap();
+        assert!(out.contains("work_date: 2026-12-07\n"), "{out}");
+        assert!(
+            out.contains("> Plan: 2026-12-05 → 2026-12-07\n>\n> Busy day\n"),
+            "{out}"
+        );
+        // No date yet: no arrow.
+        let out = set_or_confirm_date(
+            &p,
+            note,
+            DateField::Deadline,
+            Some(other),
+            None,
+            at(),
+            "Alex",
+        )
+        .unwrap();
+        assert!(out.contains("due: 2026-12-07\n"), "{out}");
+        assert!(out.contains("> Deadline: 2026-12-07\n"), "{out}");
+        // A clear says what the date was.
+        let out = set_or_confirm_date(&p, note, DateField::Plan, None, None, at(), "Alex").unwrap();
+        assert!(!out.contains("work_date"), "{out}");
+        assert!(out.contains("> Plan cleared (was 2026-12-05)\n"), "{out}");
+        // A `null` date counts as none: no "was null" in a bubble.
+        let empty = "---\ntype: task\ndue: null\n---\n\n# Fix it\n";
+        let out = set_or_confirm_date(
+            &p,
+            empty,
+            DateField::Deadline,
+            Some(other),
+            None,
+            at(),
+            "Alex",
+        )
+        .unwrap();
+        assert!(out.contains("> Deadline: 2026-12-07\n"), "{out}");
+        // Clearing a date that is not there changes nothing.
+        assert_eq!(
+            set_or_confirm_date(&p, note, DateField::Deadline, None, None, at(), "Alex").unwrap(),
+            note
+        );
+        assert_eq!(
+            set_or_confirm_date(&p, "# x\n", DateField::Plan, None, None, at(), "Alex"),
             Err(TaskError::NotATask)
         );
     }

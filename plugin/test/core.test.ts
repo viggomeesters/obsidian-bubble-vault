@@ -155,7 +155,10 @@ test("task status, dates, from note and move", () => {
   const at = "2026-12-02T10:00";
   const planned = wasm.taskDate("", task, "plan", "2026-12-03", "", at);
   assert.match(planned, /work_date: 2026-12-03\n---/);
-  assert.equal(wasm.taskDate("", planned, "plan", "", "", at), task);
+  assert.match(planned, /> Plan: 2026-12-03\n/);
+  const cleared = wasm.taskDate("", planned, "plan", "", "", at);
+  assert.doesNotMatch(cleared, /plan_date|work_date|^plan:/m);
+  assert.match(cleared, /> Plan cleared \(was 2026-12-03\)\n/);
   const kept = wasm.taskDate("", planned, "plan", "2026-12-03", "Still on", at);
   assert.match(kept, /> Plan stays 2026-12-03\n>\n> Still on\n/);
   assert.throws(() => wasm.taskDate("", "# N\n", "deadline", "2026-12-03", "", at));

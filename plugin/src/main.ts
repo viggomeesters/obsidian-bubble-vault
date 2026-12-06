@@ -843,8 +843,9 @@ export default class BubbleVaultPlugin extends Plugin {
 
 	/**
 	 * Set or clear the plan date or deadline. `date` "" clears; undefined asks.
-	 * `today` plans the task for today. Choosing the date the task already has
-	 * reconfirms it, with an optional reason.
+	 * `today` plans the task for today. A change or clear is logged as a
+	 * bubble; choosing the date the task already has reconfirms it, with an
+	 * optional reason.
 	 */
 	async taskDate(
 		which: DateAction,
