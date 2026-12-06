@@ -66,6 +66,7 @@ ignore = ["archive", ".trash"]    # never checked, never written
 case = "kebab"                    # kebab | any
 event_package = true              # YYYYMMDD-slug/YYYYMMDD-slug.md
 folder_notes = true               # <dir>/<dir>.md instead of README/index
+keep = ["HOME.md", "**/attachments"]  # names name-case leaves alone (globs, case-sensitive; a folder covers its contents)
 
 [activity]
 heading = "Activity"
@@ -271,8 +272,8 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `folder-note-missing` | a used event package or top-level dossier folder without `<dir>/<dir>.md` | create `<dir>.md` the way Bubble Vault makes it there: an event package gets the event frontmatter (dates from its name, the package as `source`), title and navigation; a dossier the wiki template with its Bases; anything else a title |
 | `readme-instead-of-folder-note` | `README.md` or `index.md` as folder note | rename to `<dir>.md` |
 | `event-package-mismatch` | `20261202-foo/20261201-bar.md` | rename the only note to match its folder; report when there are several |
-| `name-case` | names that break the naming case | rename (report only by default) |
-| `activity-not-last` | a section after `## Activity` | report; moving content is a human call |
+| `name-case` | names that break the naming case; agent files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), `__pycache__`, `node_modules` and `naming.keep` paths excepted | rename (report only by default) |
+| `activity-not-last` | a section after `## Activity` | move that part, unchanged, above Activity; report when it holds an open code fence or comment, another Activity heading or, in an event, a `#` heading |
 | `stray-file-in-area-root` | loose files directly in the inbox, dossiers or contacts root | move a note into its own inbox event package |
 | `folder-out-of-place` | a folder directly in the contacts root that is not `people` or `companies` | move it to its contact group (from `contact_kind`) or to the dossiers |
 | `bubble-malformed` | a bubble without footer or day header, an invalid or out-of-order day, callouts without a blank line between them | insert the missing blank lines; report the rest |

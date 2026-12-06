@@ -128,7 +128,7 @@ fn matches(rule: &SchemaRule, path: &str, text: &str) -> bool {
 /// True when a vault-relative path matches a glob: a `**` segment stands
 /// for any number of folders, `*` and `?` match within one name. Both
 /// levels run in time linear in pattern × path, whatever the pattern.
-fn glob(pattern: &str, path: &str) -> bool {
+pub(crate) fn glob(pattern: &str, path: &str) -> bool {
     let pattern: Vec<&str> = pattern.split('/').collect();
     let path: Vec<&str> = path.split('/').collect();
     let (n, m) = (pattern.len(), path.len());
