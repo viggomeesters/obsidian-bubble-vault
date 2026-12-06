@@ -3,9 +3,11 @@
 //! turns every other section into a bubble on the note's date, so nothing
 //! of it is lost and it takes its place in the timeline.
 
+use std::collections::BTreeSet;
+
 use super::folders::dated;
 use super::notes::{is_section_heading, prose_lines};
-use super::{Finding, finding};
+use super::{Finding, Snapshot, finding};
 use crate::activity::{Bubble, Provenance, Speaker, render_bubble_with, render_day_header};
 use crate::date::{Date, DateTime, Time};
 use crate::frontmatter;
@@ -14,10 +16,61 @@ use crate::writeset::{Change, WriteSet};
 
 pub const RULE: &str = "event-sections";
 
+/// The `[[note#Heading]]` links of the snapshot, as (note name, heading),
+/// both lowercase. A fix that removes a linked heading would break them.
+pub(super) fn heading_links(snapshot: &Snapshot) -> BTreeSet<(String, String)> {
+    let mut out = BTreeSet::new();
+    for (path, text) in &snapshot.notes {
+        let own = stem(path);
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("[[") {
+            rest = &rest[at + 2..];
+            let Some(end) = rest.find("]]") else { break };
+            let inner = rest[..end].split('|').next().unwrap_or("");
+            rest = &rest[end + 2..];
+            let Some((target, headings)) = inner.split_once('#') else {
+                continue;
+            };
+            let note = if target.trim().is_empty() {
+                own.clone()
+            } else {
+                stem(target.trim())
+            };
+            for heading in headings.split('#') {
+                out.insert((note.clone(), heading.trim().to_lowercase()));
+            }
+        }
+    }
+    out
+}
+
+/// "a/b/Note.md" → "note".
+fn stem(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.strip_suffix(".md").unwrap_or(name).to_lowercase()
+}
+
+/// A heading's name without closing hashes: `## Notes ##` → `Notes`.
+fn section_name(rest: &str) -> &str {
+    let name = rest.trim();
+    let bare = name.trim_end_matches('#');
+    if bare.len() < name.len() && (bare.is_empty() || bare.ends_with(' ')) {
+        bare.trim_end()
+    } else {
+        name
+    }
+}
+
 /// Report the sections above Activity that the profile does not allow in
 /// the event at `path`. A note without an Activity section is left to the
 /// other rules.
-pub(super) fn check_note(profile: &Profile, path: &str, text: &str, out: &mut Vec<Finding>) {
+pub(super) fn check_note(
+    profile: &Profile,
+    path: &str,
+    text: &str,
+    linked: &BTreeSet<(String, String)>,
+    out: &mut Vec<Finding>,
+) {
     let heading = format!("## {}", profile.activity.heading);
     let lines = prose_lines(text);
     let Some(act) = lines.iter().position(|(_, l)| l.trim_end() == heading) else {
@@ -27,7 +80,7 @@ pub(super) fn check_note(profile: &Profile, path: &str, text: &str, out: &mut Ve
     let sections: Vec<(usize, &str)> = lines[..act]
         .iter()
         .enumerate()
-        .filter_map(|(i, (_, l))| l.strip_prefix("## ").map(|name| (i, name.trim())))
+        .filter_map(|(i, (_, l))| l.strip_prefix("## ").map(|rest| (i, section_name(rest))))
         .collect();
     let allowed = &profile.activity.event_sections;
     let extra: Vec<(usize, &str)> = sections
@@ -54,13 +107,21 @@ pub(super) fn check_note(profile: &Profile, path: &str, text: &str, out: &mut Ve
             quoted(&mut allowed.iter().map(String::as_str))
         }
     );
-    let fix = plan(profile, path, text, &lines, act, &sections, &extra).map(|after| {
-        WriteSet::single(Change::Replace {
-            path: path.to_string(),
-            before: text.to_string(),
-            after,
-        })
-    });
+    // A heading other notes link to stays until those links are changed.
+    let own = stem(path);
+    let is_linked = extra
+        .iter()
+        .any(|(_, name)| linked.contains(&(own.clone(), name.to_lowercase())));
+    let fix = (!is_linked)
+        .then(|| plan(profile, path, text, &lines, act, &sections, &extra))
+        .flatten()
+        .map(|after| {
+            WriteSet::single(Change::Replace {
+                path: path.to_string(),
+                before: text.to_string(),
+                after,
+            })
+        });
     out.extend(finding(
         profile,
         RULE,
@@ -106,8 +167,10 @@ enum Place {
 /// author, with an unknown time (`—`), under the day of [`note_date`]. The
 /// bubble opens with the section's heading in bold and holds its text as
 /// written. `None` (report only) when the note has no date, Activity is not
-/// the last section, a section holds a day or message callout of its own,
-/// a day header has no readable date or a bubble cannot be written.
+/// the last section, a comment is open above Activity, a section holds a
+/// callout start without its `>`, a `#` heading or a day or message callout
+/// of its own, a day header has no readable date or a bubble cannot be
+/// written.
 fn plan(
     profile: &Profile,
     path: &str,
@@ -135,6 +198,13 @@ fn plan(
     };
     // Zero-based raw line of the Activity heading.
     let act_raw = lines[act].0 - 1;
+    // A comment above Activity may span a section boundary.
+    if (0..act_raw).any(|i| {
+        let l = bare(i);
+        l.contains("<!--") || l.contains("-->") || l.contains("%%")
+    }) {
+        return None;
+    }
     let at = DateTime {
         date,
         time: Time { hour: 0, minute: 0 },
@@ -153,7 +223,17 @@ fn plan(
             .find(|(j, _)| *j > i)
             .map_or(act_raw, |(j, _)| lines[*j].0 - 1);
         let body: Vec<&str> = (start + 1..end).map(bare).collect();
-        if body.iter().any(|l| callout_head(l)) {
+        // A bare `[!` line would open a callout inside the bubble; a `#`
+        // title would leave the note.
+        let prose = lines[i + 1..]
+            .iter()
+            .take_while(|(n, _)| *n - 1 < end)
+            .map(|(_, l)| *l);
+        if body
+            .iter()
+            .any(|l| callout_head(l) || l.trim_start().starts_with("[!"))
+            || prose.clone().any(is_section_heading)
+        {
             return None;
         }
         if let Some(from) = body.iter().position(|l| !l.trim().is_empty()) {
@@ -171,11 +251,12 @@ fn plan(
         removed[start..end].iter_mut().for_each(|r| *r = true);
     }
     let day_prefix = format!("> [!{}|", profile.activity.day_callout);
+    // Day headers outside code fences, by zero-based raw line.
     let mut days = Vec::new();
-    for k in act_raw + 1..chunks.len() {
-        if let Some(rest) = bare(k).strip_prefix(&day_prefix) {
+    for &(n, line) in &lines[act + 1..] {
+        if let Some(rest) = line.trim_end_matches('\r').strip_prefix(&day_prefix) {
             let (value, _) = rest.split_once(']')?;
-            days.push((k, Date::parse(value).ok()?));
+            days.push((n - 1, Date::parse(value).ok()?));
         }
     }
     let place = if bubbles.is_empty() {
@@ -193,14 +274,13 @@ fn plan(
         .collect::<Vec<_>>()
         .join(&format!("{newline}{newline}"));
     let header = render_day_header(profile, date);
-    // A quote line right before a new block would join it to the callout.
+    // A new day needs a blank line before it, or it joins a callout.
     let gap = |out: &mut String| {
-        let last = out
-            .trim_end_matches(['\n', '\r'])
-            .rsplit('\n')
-            .next()
-            .unwrap_or("");
-        if last.starts_with('>') {
+        let blank = out.is_empty()
+            || out.ends_with("\n\n")
+            || out.ends_with("\r\n\r\n")
+            || !out.ends_with('\n');
+        if !blank {
             out.push_str(newline);
         }
     };
@@ -410,5 +490,62 @@ mod tests {
         let note =
             "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Broncontext\n\nBron.\n\n## Activity\n";
         assert!(run_with(&profile, note).is_empty());
+    }
+
+    #[test]
+    fn more_risky_notes_are_reported_without_a_fix() {
+        let base = |extra: &str, activity: &str| {
+            format!(
+                "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Context\n\n[[#Result]] x\n\n## Result\n\n{extra}\n\n## Activity\n{activity}"
+            )
+        };
+        // A heading the note itself links to.
+        assert!(run(&base("Paid.", ""))[0].fix.is_none());
+        let unlinked =
+            |extra: &str, activity: &str| base(extra, activity).replace("[[#Result]] ", "");
+        assert!(run(&unlinked("Paid.", ""))[0].fix.is_some());
+        // A bare callout start, a comment, a `#` title.
+        for body in [
+            "[!note] Hi",
+            "<!-- open\n\nshut -->",
+            "%% hidden %%",
+            "# Title",
+        ] {
+            assert!(run(&unlinked(body, ""))[0].fix.is_none(), "{body}");
+        }
+    }
+
+    #[test]
+    fn links_from_other_notes_count() {
+        let snapshot = Snapshot {
+            entries: Vec::new(),
+            notes: [(
+                "a/Other.md".to_string(),
+                "See [[20261112-x#Result|here]] and [[x/Y.md#One#Two]].".to_string(),
+            )]
+            .into(),
+            today: test_day(),
+            time: None,
+            base: None,
+            snippets: Default::default(),
+            bases: Default::default(),
+            peers: Default::default(),
+        };
+        let links = heading_links(&snapshot);
+        assert!(links.contains(&("20261112-x".into(), "result".into())));
+        assert!(links.contains(&("y".into(), "one".into())));
+        assert!(links.contains(&("y".into(), "two".into())));
+    }
+
+    #[test]
+    fn closing_hashes_and_fenced_day_headers() {
+        let note =
+            "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Context ##\n\nWhy.\n\n## Activity\n";
+        assert!(run(note).is_empty());
+        // A day header inside a code fence is no day: the bubble gets its own.
+        let note = "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Notes\n\nText.\n\n## Activity\n\n```\n> [!activity-day|2026-12-03] x\n```\n";
+        let after = apply(&run(note)[0]);
+        let fence = after.find("```").unwrap();
+        assert!(after.find(OLD_DAY).unwrap() > fence, "{after}");
     }
 }

@@ -42,6 +42,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     // Markdown links may name a folder too.
     let paths = PathIndex::new(snapshot.entries.iter().map(|e| e.path.as_str()));
     let system = profile.folders.system.trim_matches('/');
+    let linked = super::event_sections::heading_links(snapshot);
     let mut out = Vec::new();
     for (path, text) in &snapshot.notes {
         if is_skipped(path, &profile.folders.ignore)
@@ -58,7 +59,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         activity(profile, path, text, at, event, &mut out);
         if event {
             event_loose(profile, path, text, at, &mut out);
-            super::event_sections::check_note(profile, path, text, &mut out);
+            super::event_sections::check_note(profile, path, text, &linked, &mut out);
         }
         links(profile, path, text, &index, &mut out);
         broken_markdown_links(profile, path, text, &paths, &index, &mut out);
