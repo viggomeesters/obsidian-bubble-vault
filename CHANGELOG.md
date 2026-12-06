@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `name-case` leaves agent files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), `__pycache__` and `node_modules` alone, and every path matching a glob in the new `naming.keep` list, a folder with its contents (#176).
+- Fix for `activity-not-last` moves everything from the first `#`/`##` heading after Activity to the end of the note, unchanged, above the Activity heading. It stays a report when that part holds an open code fence or comment, or another Activity heading (#177).
 - Fix for `event-source` gives an event with a message ID (`mail.message_id_field`) the source `mail`, or `mail (<source_system>)` when `source_system` is filled, before the footer of the bubble that processed it or the package folder of an empty body (#174).
 - Fix for `loose-activity-text` keeps text that follows a day header in its place: each run becomes a bubble of the profile author with an unknown time (`— · author · Note to Bubbles`), instead of moving under today's date. Text before the first day, or above Activity in an event, still moves as Note to Bubbles does (#172).
 - Fix repairs `bubble-malformed` on bubbles that keep their time, author and source in an older form: `<span class="activity-meta">time · source</span>` in the header (the label is the author) or a `` > `time · author · source` `` line under it. The fix moves them into the footer line; other forms and missing parts stay a report (#170).

@@ -5,7 +5,10 @@
 //! - `event-package-mismatch`: a dated folder (`YYYYMMDD-…`) whose note is
 //!   not named after the folder.
 //! - `folder-note-missing`: a dossier or an event package without any note.
-//! - `name-case`: a note or folder name that is not kebab-case.
+//! - `name-case`: a note or folder name that is not kebab-case. Names that
+//!   tools read as they are (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`,
+//!   `__pycache__`, `node_modules`) and paths under a `naming.keep` glob
+//!   are left alone.
 //! - `stray-file-in-area-root`: a file directly in the inbox, dossiers or
 //!   contacts folder instead of in a package or subfolder.
 //! - `folder-out-of-place`: a folder directly in the contacts folder that is
@@ -329,6 +332,29 @@ fn out_of_place(profile: &Profile, snapshot: &Snapshot, tree: &Tree<'_>, out: &m
     }
 }
 
+/// Files that agents and tools look up by this exact name.
+const TOOL_FILES: [&str; 3] = ["AGENTS.md", "CLAUDE.md", "GEMINI.md"];
+/// Folders that tools create and look up by this exact name.
+const TOOL_FOLDERS: [&str; 2] = ["__pycache__", "node_modules"];
+
+/// True when `path` or a folder above it is a tool folder or matches a
+/// `naming.keep` glob.
+fn kept_name(profile: &Profile, path: &str) -> bool {
+    let mut prefix = String::new();
+    path.split('/').any(|part| {
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(part);
+        TOOL_FOLDERS.contains(&part)
+            || profile
+                .naming
+                .keep
+                .iter()
+                .any(|pattern| super::schema::glob(pattern.trim_matches('/'), &prefix))
+    })
+}
+
 fn name_case(profile: &Profile, snapshot: &Snapshot, tree: &Tree<'_>, out: &mut Vec<Finding>) {
     let system = profile.folders.system.trim_matches('/');
     for entry in &snapshot.entries {
@@ -336,6 +362,8 @@ fn name_case(profile: &Profile, snapshot: &Snapshot, tree: &Tree<'_>, out: &mut 
         if is_skipped(path, &profile.folders.ignore)
             || path == system
             || path.starts_with(&format!("{system}/"))
+            || kept_name(profile, path)
+            || (entry.kind == EntryKind::File && TOOL_FILES.contains(&split(path).1))
         {
             continue;
         }
@@ -669,6 +697,50 @@ mod tests {
                 "dossiers/My Garden/seeds-list.md".into()
             )]
         );
+    }
+
+    #[test]
+    fn name_case_keeps_tool_names_and_kept_paths() {
+        let paths = [
+            "AGENTS.md",
+            "CLAUDE.md",
+            "HOME.md",
+            "dossiers/",
+            "dossiers/course/",
+            "dossiers/course/__pycache__/",
+            "dossiers/course/__pycache__/Mod.pyc",
+            "dossiers/course/cases/",
+            "dossiers/course/cases/Start hier.md",
+            "dossiers/course/cases/Fase 2/",
+            "dossiers/course/cases/Fase 2/CLAUDE.md",
+            "dossiers/course/Plan B.md",
+            "dossiers/mail/",
+            "dossiers/mail/20261202-mail/",
+            "dossiers/mail/20261202-mail/attachments/",
+            "dossiers/mail/20261202-mail/attachments/Offer IMG.md",
+        ];
+        let case = |profile: &Profile| -> Vec<String> {
+            check(profile, &snap(&paths))
+                .into_iter()
+                .filter(|f| f.rule == NAME_CASE)
+                .map(|f| f.path)
+                .collect()
+        };
+        assert_eq!(
+            case(&Profile::default()),
+            [
+                "HOME.md",
+                "dossiers/course/cases/Start hier.md",
+                "dossiers/course/cases/Fase 2",
+                "dossiers/course/Plan B.md",
+                "dossiers/mail/20261202-mail/attachments/Offer IMG.md",
+            ]
+        );
+        let profile = Profile::from_toml(
+            "[naming]\nkeep = [\"HOME.md\", \"dossiers/*/cases/\", \"**/attachments\"]\n",
+        )
+        .unwrap();
+        assert_eq!(case(&profile), ["dossiers/course/Plan B.md"]);
     }
 
     #[test]

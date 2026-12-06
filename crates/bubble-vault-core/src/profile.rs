@@ -71,6 +71,10 @@ pub struct Naming {
     pub case: NameCase,
     pub event_package: bool,
     pub folder_notes: bool,
+    /// Globs (`**` for any folders, `*` and `?` within a name) of paths
+    /// whose names `name-case` leaves as they are, such as originals or
+    /// course material; a matching folder keeps everything under it.
+    pub keep: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -956,6 +960,7 @@ impl Default for Naming {
             case: NameCase::Kebab,
             event_package: true,
             folder_notes: true,
+            keep: Vec::new(),
         }
     }
 }
