@@ -44,6 +44,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A backtick line with a backtick in its info string (inline code such as ```` ```` x ```` ````) no longer opens a code block, as in CommonMark; bubbles and footers after such a line were read as code (#179).
 - Note to bubbles moves a paragraph with an image embed into a bubble in its place, instead of leaving it above Activity and breaking the order. Other embeds (Bases, notes) still stay (#122).
 - `assign <note> <owner> --new` with a path as owner (such as `contacts/people/ada`) makes the wiki at that path, from the navigation page of its parent folder and with that folder's template (a person card under `contacts/people`), instead of a dossier named `contacts-people-ada`. The last part is the title, its slug the folder. A plain name still makes a dossier; a path out of the vault, or one where the wiki would land elsewhere (a taken name, a folder that is no wiki area), is refused (#138).
 
