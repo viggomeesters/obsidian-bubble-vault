@@ -18,7 +18,7 @@ import { type Change, type Finding, type Snapshot, core } from "./core.ts";
 import { minimalEdit, stamp } from "./diff.ts";
 import { safeSnippetName, writableHidden } from "./paths.ts";
 import { isSubmitKey } from "./keys.ts";
-import { allowanceOf, confirmKey, fingerprint, planRound } from "./rounds.ts";
+import { allowanceOf, confirmKey, fingerprint, planRound, progressOf, totalOf } from "./rounds.ts";
 import { RULES } from "./settings.ts";
 import { type GroupBy, groupFindings, isFolderNote, PeerCache, shortFolder, splitPath } from "./state.ts";
 import { log, logError } from "./log.ts";
@@ -720,17 +720,22 @@ export class CheckerView extends ItemView {
 		const seen = new Set<string>();
 		const skipped: string[] = [];
 		let done = 0;
+		let progress: FixProgress | undefined;
 		try {
 			const ok = await confirm(this.app, current, auto);
 			const toml = ok ? await this.profile() : null;
 			if (toml === null) return;
-			for (;;) {
+			progress = new FixProgress(totalOf(allowance));
+			for (let n = 1; !progress.stopped; n++) {
+				progress.checking(n, done + skipped.length);
 				const round = (await findings(this.app, toml, this.target)).filter(
 					(f) => f.auto || !auto,
 				);
 				const batch = planRound(round, seen, allowance);
 				if (batch.length === 0) break;
 				for (const next of batch) {
+					if (progress.stopped) break;
+					progress.fixing(n, done + skipped.length, ruleName(next.rule));
 					const key = confirmKey(next);
 					allowance.set(key, (allowance.get(key) ?? 0) - 1);
 					seen.add(fingerprint(next.id, next.fix));
@@ -744,19 +749,78 @@ export class CheckerView extends ItemView {
 			}
 		} finally {
 			this.busy = false;
+			progress?.hide();
 		}
+		const stopped = progress?.stopped ? ", stopped" : "";
 		void log({
 			action: auto ? "fix-auto" : "fix-all",
-			result: `${done} fixed, ${skipped.length} skipped`,
+			result: `${done} fixed, ${skipped.length} skipped${stopped}`,
 			messages: skipped.map((s) => `skipped: ${s}`),
 		});
 		new Notice(
 			skipped.length === 0
-				? `${done} fixed.`
-				: `${done} fixed, ${skipped.length} skipped:\n${skipped.join("\n")}`,
+				? `${done} fixed${stopped}.`
+				: `${done} fixed, ${skipped.length} skipped${stopped}:\n${skipped.join("\n")}`,
 			skipped.length === 0 ? 4000 : 0,
 		);
 		await this.run();
+	}
+}
+
+/**
+ * The Fix all progress: a notice that stays until the run ends, with a bar,
+ * the tried fixes out of the confirmed total, what the run does now and a
+ * Stop button that lets the current fix finish.
+ */
+class FixProgress {
+	stopped = false;
+	private readonly notice: Notice;
+	private readonly fill: HTMLElement;
+	private readonly count: HTMLElement;
+	private readonly status: HTMLElement;
+
+	constructor(private readonly total: number) {
+		this.notice = new Notice("", 0);
+		// messageEl exists from Obsidian 1.8.7; older versions only have noticeEl.
+		const el = this.notice.messageEl ?? this.notice.noticeEl;
+		el.empty();
+		const box = el.createDiv({ cls: "bv-progress" });
+		// A click on a notice hides it; keep the bar and its Stop button visible.
+		box.addEventListener("click", (event) => event.stopPropagation());
+		const head = box.createDiv({ cls: "bv-progress-head" });
+		head.createSpan({ cls: "bv-progress-title", text: "Fix all" });
+		this.count = head.createSpan({ cls: "bv-progress-count" });
+		const bar = box.createDiv({ cls: "bv-progress-bar" });
+		this.fill = bar.createDiv({ cls: "bv-progress-fill" });
+		const foot = box.createDiv({ cls: "bv-progress-foot" });
+		this.status = foot.createSpan({ cls: "bv-progress-status" });
+		const stop = foot.createEl("button", { cls: "bv-progress-stop", text: "Stop" });
+		stop.addEventListener("click", () => {
+			this.stopped = true;
+			stop.disabled = true;
+			this.status.setText("Stopping after this fix…");
+		});
+		this.show(0);
+	}
+
+	checking(round: number, tried: number): void {
+		this.show(tried);
+		if (!this.stopped) this.status.setText(`Round ${round} · checking…`);
+	}
+
+	fixing(round: number, tried: number, rule: string): void {
+		this.show(tried);
+		if (!this.stopped) this.status.setText(`Round ${round} · ${rule}`);
+	}
+
+	hide(): void {
+		this.notice.hide();
+	}
+
+	private show(tried: number): void {
+		const { percent, label } = progressOf(tried, this.total);
+		this.fill.setCssProps({ width: `${percent}%` });
+		this.count.setText(label);
 	}
 }
 

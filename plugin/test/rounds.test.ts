@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Change, Finding } from "../src/core.ts";
-import { allowanceOf, confirmKey, fingerprint, planRound } from "../src/rounds.ts";
+import { allowanceOf, confirmKey, fingerprint, planRound, progressOf, totalOf } from "../src/rounds.ts";
 
 const edit = (path: string, after = "b"): Change => ({ op: "replace", path, before: "a", after });
 const finding = (id: string, fix: Change[] | null): Finding => ({
@@ -53,4 +53,14 @@ test("each rule and note tries only as many fixes as it had at confirmation", ()
 	// A fix that keeps coming back with a new plan stops once the allowance is spent.
 	all.set(confirmKey(a), 0);
 	assert.deepEqual(planRound([finding(a.id, [edit("a.md", "z")])], new Set(), all), []);
+});
+
+test("progress counts tried fixes against the confirmed total", () => {
+	const a = finding("bubble-malformed:a.md:4", [edit("a.md")]);
+	const b = finding("bubble-malformed:a.md:9", [edit("a.md")]);
+	const c = finding("bubble-malformed:b.md:1", null);
+	assert.equal(totalOf(allowanceOf([a, b, c])), 2);
+	assert.deepEqual(progressOf(1, 4), { percent: 25, label: "1 / 4" });
+	assert.deepEqual(progressOf(5, 4), { percent: 100, label: "5 / 5" });
+	assert.deepEqual(progressOf(0, 0), { percent: 100, label: "0 / 0" });
 });
