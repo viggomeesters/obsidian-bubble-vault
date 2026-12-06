@@ -95,7 +95,9 @@ pub(crate) fn clean(profile: &Profile, text: &str) -> Option<(String, Vec<&'stat
 /// The text of the first `# ` heading.
 fn title(text: &str) -> Option<String> {
     let body = frontmatter::body(text).unwrap_or(text);
+    let mut fences = crate::links::Fences::default();
     body.lines()
+        .filter(|l| !fences.is_code(l))
         .find_map(|l| l.strip_prefix("# "))
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
@@ -114,6 +116,7 @@ fn clean_body(profile: &Profile, body: &str, title: Option<&str>) -> (String, Ve
     };
     let status_embed = body.contains("![[vault-event-status.base");
     let day_prefix = format!("> [!{}|", profile.activity.day_callout);
+    let message_prefix = format!("> [!{}", profile.activity.message_callout);
     let mut fences = crate::links::Fences::default();
     // The first text line of the bubble the scan is in.
     let mut bubble_first: Option<String> = None;
@@ -121,6 +124,7 @@ fn clean_body(profile: &Profile, body: &str, title: Option<&str>) -> (String, Ve
     while i < lines.len() {
         let line = bare(i).unwrap_or("");
         if line == "> ```text"
+            && !fences.is_open()
             && bare(i + 2) == Some("> ```")
             && let Some(first) = bubble_first.as_deref()
             && bare(i + 1)
@@ -139,9 +143,14 @@ fn clean_body(profile: &Profile, body: &str, title: Option<&str>) -> (String, Ve
             i += 3;
             continue;
         }
+        let was_open = fences.is_open();
         if fences.is_code(lines[i]) {
-            // Only a top-level fence can be the detail block.
-            if status_embed && line == "```vault-event-detail" && bare(i + 1) == Some("```") {
+            // Only a fence that opens a block can be the detail block.
+            if !was_open
+                && status_embed
+                && line == "```vault-event-detail"
+                && bare(i + 1) == Some("```")
+            {
                 fences.is_code(lines[i + 1]);
                 remove_block(&mut drop, &lines, i, i + 1);
                 note("empty detail block", &mut found);
@@ -154,13 +163,16 @@ fn clean_body(profile: &Profile, body: &str, title: Option<&str>) -> (String, Ve
         if !line.starts_with('>') {
             bubble_first = None;
         }
-        if line.starts_with("> [!activity-message") {
+        if line.starts_with(message_prefix.as_str()) {
             bubble_first = bare(i + 1)
                 .and_then(|l| l.strip_prefix("> "))
                 .map(|l| l.trim().to_string())
                 .filter(|l| !l.is_empty());
         }
-        if line.starts_with("> [!event-context]")
+        if line
+            .strip_prefix("> [!event-context]")
+            .map(|h| h.trim_start_matches(['-', '+']).trim())
+            .is_some_and(|h| h.is_empty() || h == "Context")
             && let Some(title) = title
             && bare(i + 1) == Some(format!("{CONTEXT_PREFIX}{title}").as_str())
             && !bare(i + 2).is_some_and(|l| l.starts_with('>'))
@@ -249,6 +261,13 @@ mod tests {
             "---\nname: Other\n---\n\n# X\n",
             "---\nname: X\ntask-code: T-1\n---\n\n# X\n",
             "# X\n\n> [!activity-day|2026-12-05] Saturday\n",
+            // Review #194: a heading with its own text, blocks inside a
+            // fence, a title inside a fence.
+            "# X\n\n> [!event-context] Klant belde boos\n> Oorspronkelijke opdracht: X\n",
+            "# X\n\n![[vault-event-status.base]]\n\n```\n```vault-event-detail\n```\n",
+            "# X\n\n![[vault-event-status.base]]\n\n````md\n```vault-event-detail\n```\n````\n",
+            "# X\n\n> [!activity-message|human] A\n> Hi\n> ````md\n> ```text\n> Hi\n> ```\n> ````\n",
+            "---\nname: foo\n---\n```\n# foo\n```\n# Real\n",
             "# X\n\n```\n> [!activity-day|2026-12-05] 2026-12-05\n```\n",
         ] {
             assert!(clean(&p, note).is_none(), "{note}");
