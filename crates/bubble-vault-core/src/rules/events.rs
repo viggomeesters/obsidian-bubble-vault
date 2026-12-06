@@ -117,7 +117,21 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         };
         let target = back_target(profile, folder);
         let target_note = format!("{target}.md");
-        if !crate::move_note::owner_wiki(profile, &target_note) {
+        // Assigned once any folder above it has a dossier or contact wiki:
+        // a plain folder note inside a dossier (a sources index, say) does
+        // not unassign what sits below it.
+        let in_wiki = {
+            let mut up = split(path).0;
+            let mut found = false;
+            while !up.is_empty() && !found {
+                let note = format!("{}.md", back_target(profile, up));
+                found =
+                    known.contains(note.as_str()) && crate::move_note::owner_wiki(profile, &note);
+                up = split(up).0;
+            }
+            found || crate::move_note::owner_wiki(profile, &target_note)
+        };
+        if !in_wiki {
             let place =
                 if target == profile.layout.home || note_kind(profile, &target_note).is_none() {
                     "the vault root"
@@ -895,6 +909,25 @@ mod tests {
         assert!(
             top[0].contains("the vault root") || top[0].contains("in "),
             "{top:?}"
+        );
+        // A plain folder note inside a dossier keeps the event assigned.
+        let deep = "dossiers/garden/20261025-bronnen/99-work/20261202-call/20261202-call.md";
+        assert!(
+            unassigned(
+                deep,
+                &[
+                    ("dossiers/garden/garden.md", ""),
+                    (
+                        "dossiers/garden/20261025-bronnen/20261025-bronnen.md",
+                        "---\ntype: reference\nevent_date: '2026-10-25'\n---\n"
+                    ),
+                    (
+                        "dossiers/garden/20261025-bronnen/99-work/99-work.md",
+                        "---\ntype: reference\n---\n"
+                    ),
+                ]
+            )
+            .is_empty()
         );
         // A folder note in the inbox is no dossier.
         let sub = "inbox/mail/20261202-call/20261202-call.md";
