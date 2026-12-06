@@ -42,6 +42,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     // Markdown links may name a folder too.
     let paths = PathIndex::new(snapshot.entries.iter().map(|e| e.path.as_str()));
     let system = profile.folders.system.trim_matches('/');
+    let linked = super::event_sections::heading_links(snapshot);
     let mut out = Vec::new();
     for (path, text) in &snapshot.notes {
         if is_skipped(path, &profile.folders.ignore)
@@ -58,6 +59,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         activity(profile, path, text, at, event, &mut out);
         if event {
             event_loose(profile, path, text, at, &mut out);
+            super::event_sections::check_note(profile, path, text, &linked, &mut out);
         }
         links(profile, path, text, &index, &mut out);
         broken_markdown_links(profile, path, text, &paths, &index, &mut out);
@@ -111,7 +113,7 @@ fn broken_markdown_links(
 }
 
 /// Lines outside front matter and code fences, as (line number, text).
-fn prose_lines(text: &str) -> Vec<(usize, &str)> {
+pub(super) fn prose_lines(text: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
     let mut fences = Fences::default();
     let mut front_matter = false;
@@ -134,7 +136,7 @@ fn prose_lines(text: &str) -> Vec<(usize, &str)> {
 }
 
 /// `#` and `##` headings end the Activity section, as in `add_bubble`.
-fn is_section_heading(line: &str) -> bool {
+pub(super) fn is_section_heading(line: &str) -> bool {
     let hashes = line.bytes().take_while(|b| *b == b'#').count();
     (hashes == 1 || hashes == 2) && line.as_bytes().get(hashes) == Some(&b' ')
 }

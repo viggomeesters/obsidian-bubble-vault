@@ -63,6 +63,7 @@ export const RULES: Record<string, [string, string]> = {
 	"wiki-base-views": ["Wiki Base views", "Embeds and buttons name views their own Base has; with bases_from the Bases match the reference wiki's."],
 	"wiki-project-meta-missing": ["Wiki project bar", "The project-meta bar shows every project_meta field the frontmatter holds."],
 	"internal-link-in-locations": ["Internal links in locations", "The locations block holds Finder, GitHub and website links only."],
+	"event-sections": ["Event sections", "A ## section above Activity in an event that activity.event_sections does not list; the fix turns it into a bubble on the note's date."],
 	"loose-activity-text": ["Loose text in Activity", "Text in the Activity section outside a bubble (in an event also above it); the fix wraps it into bubbles."],
 	"project-meta-format": ["Project data bar", "The project-meta bar shows the frontmatter fields on one line, without bullets; the fix fills it from the frontmatter."],
 	"index-missing-child": ["Index: missing children", "A navigation page lists every direct subfolder and note (off by default)."],
