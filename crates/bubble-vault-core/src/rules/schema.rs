@@ -194,7 +194,7 @@ fn is_null(value: &str) -> bool {
 
 /// A one-line value to compare: `None` for a missing field, a YAML null
 /// or a value that goes on over more lines (only its first line is read).
-fn scalar(text: &str, field: &str) -> Option<String> {
+pub(crate) fn scalar(text: &str, field: &str) -> Option<String> {
     let value = frontmatter::get(text, field)?;
     let next = key_line(text, field).and_then(|line| {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
