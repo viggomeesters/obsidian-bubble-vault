@@ -8,6 +8,7 @@ use bubble_vault_core::clean::clean_note;
 use bubble_vault_core::date::Date;
 use bubble_vault_core::links::plan_link_updates;
 use bubble_vault_core::rules::{Finding, Snapshot, check_all};
+use bubble_vault_core::writeset::Change;
 use bubble_vault_core::{Profile, WriteSet};
 use serde_json::{Value, json};
 
@@ -19,8 +20,9 @@ pub(crate) use bubble_vault_fs::{apply, describe};
 
 use crate::{Exit, Flags, load, now};
 
-/// `fix --all` stops after this many fixes, as a guard against a rule that
-/// keeps planning new work.
+/// `fix --all` tries at most this many fixes, or three per fixable finding
+/// it starts with when that is more: a guard against a rule that keeps
+/// planning new work, not a limit on a large vault.
 const MAX_FIXES: usize = 1000;
 
 pub(crate) fn check(flags: &Flags) -> Result<Exit, String> {
@@ -242,31 +244,83 @@ fn fix_with(
                 }
                 return Ok(());
             }
-            let mut tried = BTreeSet::new();
-            let (mut done, mut skipped) = (0, 0);
-            while done + skipped < MAX_FIXES {
-                // Every fix changes the tree, so plan the next one afresh.
+            // Plan in rounds: from one snapshot, apply every fix that only
+            // replaces text in files no earlier fix of the round touched
+            // (a replace refuses stale text), then plan afresh. A rename,
+            // create or delete runs on its own at the start of a round.
+            // Findings tried without success, by path; a fix that changes a
+            // file forgets that file's entries, since its lines have moved.
+            let mut tried: BTreeSet<(String, String)> = BTreeSet::new();
+            // A fix that was applied and comes back unchanged did not help.
+            let mut applied: BTreeSet<u64> = BTreeSet::new();
+            let (mut done, mut skipped, mut tries) = (0, 0, 0);
+            let mut budget = None;
+            let mut stopped = false;
+            'rounds: loop {
                 let snapshot = snapshot(root, profile, today)?;
-                let Some(found) = check_all(profile, &snapshot)
+                let open: Vec<Finding> = check_all(profile, &snapshot)
                     .into_iter()
-                    .find(|f| f.auto && !tried.contains(&f.id()))
-                else {
-                    break;
-                };
-                tried.insert(found.id());
-                let Some(fix) = &found.fix else { continue };
-                let result = with_link_updates(&snapshot, fix, with_links)
-                    .and_then(|plan| apply(root, &plan).map(|()| plan).map_err(String::from));
-                match result {
-                    Ok(plan) => {
-                        log.fixed(&found, &plan);
-                        done += 1;
+                    .filter(|f| f.auto && !tried.contains(&(f.path.clone(), f.id())))
+                    .collect();
+                let budget = *budget.get_or_insert(MAX_FIXES.max(open.len() * 3));
+                let mut touched = BTreeSet::new();
+                let before = tries;
+                for found in open {
+                    let Some(fix) = &found.fix else {
+                        tried.insert((found.path.clone(), found.id()));
+                        continue;
+                    };
+                    let key = fix_key(&found.id(), fix);
+                    if applied.contains(&key) {
+                        tried.insert((found.path.clone(), found.id()));
+                        continue;
                     }
-                    Err(e) => {
-                        log.skipped(&found, &e);
-                        skipped += 1;
+                    let alone = !fix
+                        .changes
+                        .iter()
+                        .all(|c| matches!(c, Change::Replace { .. }));
+                    let paths: Vec<&str> = fix.changes.iter().map(Change::target).collect();
+                    if (alone && !touched.is_empty()) || paths.iter().any(|p| touched.contains(*p))
+                    {
+                        if alone {
+                            break;
+                        }
+                        continue;
+                    }
+                    if tries == budget {
+                        stopped = true;
+                        break 'rounds;
+                    }
+                    tries += 1;
+                    let result = with_link_updates(&snapshot, fix, with_links)
+                        .and_then(|plan| apply(root, &plan).map(|()| plan).map_err(String::from));
+                    match result {
+                        Ok(plan) => {
+                            log.fixed(&found, &plan);
+                            done += 1;
+                            applied.insert(key);
+                            touched.extend(plan.changes.iter().map(|c| c.target().to_string()));
+                            tried.retain(|(path, _)| !touched.contains(path));
+                        }
+                        Err(e) => {
+                            log.skipped(&found, &e);
+                            skipped += 1;
+                            tried.insert((found.path.clone(), found.id()));
+                        }
+                    }
+                    if alone {
+                        break;
                     }
                 }
+                // Every round with an open fix tries at least one.
+                if tries == before {
+                    break;
+                }
+            }
+            if stopped {
+                eprintln!(
+                    "bvault: stopped after {tries} tries ({done} fixed), the most for this run; run `bvault fix --all` again for the rest"
+                );
             }
             if !log.json {
                 println!("{done} fixed, {skipped} skipped");
@@ -341,4 +395,13 @@ impl FixLog {
             println!("skip {}: {error}", found.id());
         }
     }
+}
+
+/// A short fingerprint of a finding's id and its planned fix.
+fn fix_key(id: &str, fix: &WriteSet) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    id.hash(&mut hasher);
+    format!("{fix:?}").hash(&mut hasher);
+    hasher.finish()
 }

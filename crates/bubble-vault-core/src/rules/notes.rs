@@ -11,7 +11,7 @@
 //!   `keep`), or with a folder path where the name alone is unique; and Markdown links (`[x](a.md)`) that point to
 //!   no file or folder.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::layout::{LOCATIONS, NoteKind, note_kind};
 use super::{EntryKind, Finding, Snapshot, callout_lines, finding, is_skipped};
@@ -197,6 +197,8 @@ fn activity(
     // Bubbles whose footer comes after lines that lost their `> `: the
     // lines to quote again (zero-based), by the bubble's line.
     let mut repairs: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    // Day headers that repeat the day before them (one-based lines).
+    let mut repeats: BTreeSet<usize> = BTreeSet::new();
     let raw: Vec<&str> = text.lines().collect();
     for (i, (number, line)) in section.iter().enumerate() {
         if !line.starts_with("> [!") {
@@ -216,6 +218,9 @@ fn activity(
                 )),
                 _ => None,
             };
+            if date.is_some() && date == last_day {
+                repeats.insert(*number);
+            }
             last_day = date.or(last_day);
             if let Some(message) = problem {
                 problems.entry(*number).or_default().push(message);
@@ -257,23 +262,27 @@ fn activity(
     for (line, messages) in problems {
         // Quoting the lines again fixes the bubble only when the footer is
         // its one problem.
-        let fix = repairs
-            .get(&line)
-            .filter(|_| messages.len() == 1)
-            .map(|lines| {
-                let mut after = String::with_capacity(text.len() + lines.len() * 2);
-                for (index, chunk) in text.split_inclusive('\n').enumerate() {
-                    if lines.contains(&index) {
-                        after.push_str("> ");
+        let repeat = (messages.len() == 1 && repeats.contains(&line))
+            .then(|| without_repeated_day(path, text, line));
+        let fix = repeat.or_else(|| {
+            repairs
+                .get(&line)
+                .filter(|_| messages.len() == 1)
+                .map(|lines| {
+                    let mut after = String::with_capacity(text.len() + lines.len() * 2);
+                    for (index, chunk) in text.split_inclusive('\n').enumerate() {
+                        if lines.contains(&index) {
+                            after.push_str("> ");
+                        }
+                        after.push_str(chunk);
                     }
-                    after.push_str(chunk);
-                }
-                WriteSet::single(Change::Replace {
-                    path: path.to_string(),
-                    before: text.to_string(),
-                    after,
+                    WriteSet::single(Change::Replace {
+                        path: path.to_string(),
+                        before: text.to_string(),
+                        after,
+                    })
                 })
-            });
+        });
         out.extend(finding(
             profile,
             BUBBLE,
@@ -309,6 +318,34 @@ fn activity(
             })),
         ));
     }
+}
+
+/// The note without the day header on `line` (one-based) that repeats the
+/// day before it: the header and the blank lines around it become one blank
+/// line, so the bubbles join the day above.
+fn without_repeated_day(path: &str, text: &str, line: usize) -> WriteSet {
+    let chunks: Vec<&str> = text.split_inclusive('\n').collect();
+    let blank = |i: usize| chunks[i].trim().is_empty();
+    let header = line - 1;
+    let mut from = header;
+    while from > 0 && blank(from - 1) {
+        from -= 1;
+    }
+    let mut to = header + 1;
+    while to < chunks.len() && blank(to) {
+        to += 1;
+    }
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut after = chunks[..from].concat();
+    if from > 0 && to < chunks.len() {
+        after.push_str(newline);
+    }
+    after.push_str(&chunks[to..].concat());
+    WriteSet::single(Change::Replace {
+        path: path.to_string(),
+        before: text.to_string(),
+        after,
+    })
 }
 
 /// The lines (zero-based) from `from` on that lost their `> ` inside a
@@ -596,6 +633,34 @@ mod tests {
         assert!(found[1].message.contains("footer"));
         assert_eq!(found[2].line, Some(13));
         assert!(found[2].message.contains("ascend"));
+    }
+
+    #[test]
+    fn a_repeated_day_header_is_fixed_and_an_earlier_one_is_only_reported() {
+        let note = format!("## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n\n{DAY}\n\n{BUBBLE_OK}\n");
+        let found = run(&[("n.md", &note)], &[]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let Change::Replace { after, .. } = &found[0].fix.as_ref().unwrap().changes[0] else {
+            panic!()
+        };
+        assert_eq!(
+            after,
+            &format!("## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n{BUBBLE_OK}\n")
+        );
+        assert!(run(&[("n.md", after)], &[]).is_empty());
+        // At the end of the note the header goes with the blank lines before it.
+        let last = format!("## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n{DAY}\n");
+        let found = run(&[("n.md", &last)], &[]);
+        let Change::Replace { after, .. } = &found[0].fix.as_ref().unwrap().changes[0] else {
+            panic!()
+        };
+        assert_eq!(after, &format!("## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n"));
+        // A day before the one above is out of order: no fix.
+        let earlier = "> [!activity-day|2026-12-01] Tuesday 1 December 2026";
+        let note = format!("## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n{earlier}\n\n{BUBBLE_OK}\n");
+        let found = run(&[("n.md", &note)], &[]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].fix.is_none());
     }
 
     #[test]

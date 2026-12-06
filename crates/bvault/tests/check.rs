@@ -54,6 +54,42 @@ fn fix_all_applies_only_auto_fixes() {
 }
 
 #[test]
+fn fix_all_works_through_several_fixes_per_note_in_rounds() {
+    let v = vault("rounds");
+    write(
+        &v,
+        ".bubble-vault/profile.toml",
+        "[rules]\nbubble-malformed = \"fix\"\n",
+    );
+    let day = "> [!activity-day|2026-12-02] Wednesday 2 December 2026";
+    let bubble = "> [!activity-message|human] Alex\n> Hi.\n>\n> *14:05 · Alex · Add Bubble*";
+    let note = format!(
+        "# N\n\n## Activity\n\n{day}\n\n{bubble}\n\n{day}\n\n{bubble}\n\n{day}\n\n{bubble}\n"
+    );
+    let clean = format!("# N\n\n## Activity\n\n{day}\n\n{bubble}\n\n{bubble}\n\n{bubble}\n");
+    for n in ["a", "b", "c"] {
+        write(&v, &format!("inbox/{n}.md"), &note);
+    }
+    // Two repeats in a row: fixing the first moves the second onto its line.
+    let twice = format!("# N\n\n## Activity\n\n{day}\n\n{bubble}\n\n{day}\n\n{day}\n\n{bubble}\n");
+    write(&v, "inbox/d.md", &twice);
+    let out = bvault(&v, &["fix", "--all"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(stdout(&out).contains("8 fixed, 0 skipped"), "{out:?}");
+    for n in ["a", "b", "c"] {
+        assert_eq!(
+            fs::read_to_string(v.join(format!("inbox/{n}.md"))).unwrap(),
+            clean
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(v.join("inbox/d.md")).unwrap(),
+        format!("# N\n\n## Activity\n\n{day}\n\n{bubble}\n\n{bubble}\n")
+    );
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
 fn rename_with_links_needs_consent() {
     let v = vault("links");
     write(&v, "dossiers/Plan-B/Plan-B.md", "# P\n");
