@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Fix for `schema-required`: a schema rule can name `defaults = { field = "value" }`, and the fix writes that value for a missing required field, with a frontmatter block when the note has none. A field several rules require is reported once, with the default of any of them; a field present with an empty value stays a report. The profile refuses a default for a field outside `required` or outside `values` (#181).
 - Fix for `bubble-malformed` completes a two-part footer: `*time · source*` gets the header label as author, `*author · source*` (the label) gets `—` as time (#179).
 - `name-case` leaves agent files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), `__pycache__` and `node_modules` alone, and every path matching a glob in the new `naming.keep` list, a folder with its contents (#176).
 - Fix for `activity-not-last` moves everything from the first `#`/`##` heading after Activity to the end of the note, unchanged, above the Activity heading. It stays a report when that part holds an open code fence or comment, or another Activity heading (#177).
@@ -44,6 +45,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The `schema-required` message reads `in daily` instead of `for in daily` (#181).
 - A backtick line with a backtick in its info string (inline code such as ```` ```` x ```` ````) no longer opens a code block, as in CommonMark; bubbles and footers after such a line were read as code (#179).
 - Note to bubbles moves a paragraph with an image embed into a bubble in its place, instead of leaving it above Activity and breaking the order. Other embeds (Bases, notes) still stay (#122).
 - `assign <note> <owner> --new` with a path as owner (such as `contacts/people/ada`) makes the wiki at that path, from the navigation page of its parent folder and with that folder's template (a person card under `contacts/people`), instead of a dossier named `contacts-people-ada`. The last part is the title, its slug the folder. A plain name still makes a dossier; a path out of the vault, or one where the wiki would land elsewhere (a taken name, a folder that is no wiki area), is refused (#138).

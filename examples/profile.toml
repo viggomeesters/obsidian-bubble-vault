@@ -195,6 +195,7 @@ aliases = "drop"                  # link-style: drop | keep the label of [[slug|
 # values = { status = ["todo", "done"] }   # list items are checked one by one
 # unique = ["id"]                 # no two matched notes share the value;
                                   # with no folder or match: across the whole vault
+# defaults = { category = "task" }  # optional: what the fix writes for a missing required field
 
 [rules]                           # off | report | fix
 empty-folder = "fix"
