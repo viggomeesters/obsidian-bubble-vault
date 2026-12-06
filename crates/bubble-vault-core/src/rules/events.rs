@@ -22,6 +22,12 @@
 //!   Back target) and the status embed (`templates.event_status`, else the
 //!   status view of `vault-event-status.base` when the vault has it), so an
 //!   unassigned event shows its place and status as an assigned one does.
+//!   A block whose owner link names another note than the wiki or inbox the
+//!   event is in (after a move by hand) is reported too; the fix points the
+//!   link at that owner.
+//! - `event-unassigned`: an event or task whose owner is no wiki (the inbox,
+//!   an area root, the vault root) is incomplete: it belongs to no dossier
+//!   or contact. Only Assign to dossier knows where it goes, so no fix.
 
 use super::folders::dated;
 use super::layout::{NoteKind, back_target, note_kind};
@@ -34,6 +40,7 @@ use crate::writeset::{Change, WriteSet};
 pub const FRONTMATTER: &str = "event-frontmatter";
 pub const SOURCE: &str = "event-source";
 pub const OWNER: &str = "event-owner";
+pub const UNASSIGNED: &str = "event-unassigned";
 
 pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     let mut out = Vec::new();
@@ -48,6 +55,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         .map(|e| e.path.as_str())
         .collect();
     let known: std::collections::BTreeSet<&str> = files.iter().copied().collect();
+    let index = crate::links::LinkIndex::new(files.iter().copied());
     for (path, text) in &snapshot.notes {
         if note_kind(profile, path) != Some(NoteKind::Event) {
             continue;
@@ -92,40 +100,90 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                 fix,
             ));
         }
-        if !crate::move_note::has_event_owner(text) {
-            // The nearest wiki or navigation note that exists: a package in a
-            // `sources/` folder of another package belongs to that package's
-            // owner.
-            let mut folder = split(path).0;
-            while !folder.is_empty() && {
-                let target = format!("{}.md", back_target(profile, folder));
-                !known.contains(target.as_str())
-                    || note_kind(profile, &target) == Some(NoteKind::Event)
-            } {
-                folder = split(folder).0;
+        // The nearest wiki or navigation note that exists: a package in a
+        // `sources/` folder of another package belongs to that package's
+        // owner.
+        let mut folder = split(path).0;
+        while !folder.is_empty() && {
+            let target = format!("{}.md", back_target(profile, folder));
+            !known.contains(target.as_str()) || note_kind(profile, &target) == Some(NoteKind::Event)
+        } {
+            folder = split(folder).0;
+        }
+        let folder = if folder.is_empty() {
+            split(path).0
+        } else {
+            folder
+        };
+        let target = back_target(profile, folder);
+        let target_note = format!("{target}.md");
+        if !crate::move_note::owner_wiki(profile, &target_note) {
+            let place =
+                if target == profile.layout.home || note_kind(profile, &target_note).is_none() {
+                    "the vault root"
+                } else {
+                    target.rsplit('/').next().unwrap_or(&target)
+                };
+            out.extend(finding(
+                profile,
+                UNASSIGNED,
+                path,
+                None,
+                format!(
+                    "Event has no dossier: it sits in {place}, not in a dossier or contact wiki. Use Assign to dossier."
+                ),
+                None,
+            ));
+        }
+        let owner = crate::template::owner_link(profile, folder, Some(&files));
+        let message = match crate::move_note::event_owner_link(text) {
+            _ if !crate::move_note::has_event_owner(text) => Some(
+                "Event shows no owner: add the `[!event-owner]` block under the buttons."
+                    .to_string(),
+            ),
+            None => Some("Event owner block names no wiki: add the link to its owner.".to_string()),
+            Some(link)
+                if !if known.contains(target_note.as_str()) {
+                    index.resolve(&link) == Some(target_note.as_str())
+                } else {
+                    same_note(&link, &target)
+                } =>
+            {
+                Some(format!(
+                    "Event owner block names [[{link}]], but the event sits in [[{owner}]]."
+                ))
             }
-            let folder = if folder.is_empty() {
-                split(path).0
-            } else {
-                folder
-            };
-            let owner = crate::template::owner_link(profile, folder, Some(&files));
+            Some(_) => None,
+        };
+        if let Some(message) = message {
             let after = crate::move_note::set_event_owner(text, &owner, status.as_deref());
             out.extend(finding(
                 profile,
                 OWNER,
                 path,
                 None,
-                "Event shows no owner: add the `[!event-owner]` block under the buttons.",
-                Some(WriteSet::single(Change::Replace {
-                    path: path.to_string(),
-                    before: text.to_string(),
-                    after,
-                })),
+                message,
+                (after != *text).then(|| {
+                    WriteSet::single(Change::Replace {
+                        path: path.to_string(),
+                        before: text.to_string(),
+                        after,
+                    })
+                }),
             ));
         }
     }
     out
+}
+
+/// True when the link target `link` names the note at `target` (a vault
+/// path without `.md`) when the note is not in the snapshot: the full path,
+/// a path suffix or the bare name, ignoring case.
+fn same_note(link: &str, target: &str) -> bool {
+    let link = link.trim().trim_start_matches('/');
+    let link = link.strip_suffix(".md").unwrap_or(link).to_lowercase();
+    let target = target.to_lowercase();
+    target == link || target.ends_with(&format!("/{link}"))
 }
 
 /// Bubble sources that log an action on a note that already existed, so they
@@ -325,10 +383,10 @@ mod tests {
             peers: Default::default(),
             base: None,
         };
-        // The owner block has its own tests.
+        // The owner block and the dossier have their own tests.
         check(&Profile::default(), &snap)
             .into_iter()
-            .filter(|f| f.rule != OWNER)
+            .filter(|f| f.rule != OWNER && f.rule != UNASSIGNED)
             .collect()
     }
 
@@ -697,12 +755,168 @@ mod tests {
             "\n## Activity",
             "> [!event-owner]\n> **[[dossiers/x/x#Werkwijze|X · Werkwijze]]**\n\n## Activity",
         );
-        assert!(owner_findings(&Profile::default(), &[(PATH, &note)]).is_empty());
+        let path = "dossiers/x/20261202-call/20261202-call.md";
+        let wiki = ("dossiers/x/x.md", "");
+        assert!(owner_findings(&Profile::default(), &[(path, &note), wiki]).is_empty());
         // A block further down, in the Activity, does not count.
         let late = format!("{BUTTONS}\n> [!event-owner]\n> **[[x]]**\n");
         assert_eq!(
             owner_findings(&Profile::default(), &[(PATH, &late)]).len(),
             1
+        );
+    }
+
+    #[test]
+    fn an_owner_block_naming_another_wiki_is_pointed_at_the_owner() {
+        let path = "dossiers/house/20261202-call/20261202-call.md";
+        let wiki = ("dossiers/house/house.md", "");
+        let block = |link: &str| {
+            BUTTONS.replace(
+                "\n## Activity",
+                &format!("> [!event-owner]\n> **[[{link}]]**\n>\n> ![[s.base#V]]\n\n## Activity"),
+            )
+        };
+        // The bare name, the full path and an alias all name the owner.
+        for ok in [
+            "house",
+            "dossiers/house/house",
+            "house|House",
+            "house#Werkwijze",
+        ] {
+            let note = block(ok);
+            assert!(
+                owner_findings(&Profile::default(), &[(path, &note), wiki]).is_empty(),
+                "{ok}"
+            );
+        }
+        let stale = block("garden");
+        let found = owner_findings(&Profile::default(), &[(path, &stale), wiki]);
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0].message.contains("[[garden]]"),
+            "{}",
+            found[0].message
+        );
+        let after = apply(&found[0]);
+        assert_eq!(after, block("house"));
+        assert!(owner_findings(&Profile::default(), &[(path, &after), wiki]).is_empty());
+        // Case and an escaped alias (in a table) do not matter.
+        for ok in ["House", "house\\|House"] {
+            let note = block(ok);
+            assert!(
+                owner_findings(&Profile::default(), &[(path, &note), wiki]).is_empty(),
+                "{ok}"
+            );
+        }
+        // A bare name two notes share resolves to neither.
+        let twin = ("contacts/people/house/house.md", "");
+        assert_eq!(
+            owner_findings(&Profile::default(), &[(path, &block("house")), wiki, twin]).len(),
+            1
+        );
+        // A stale link in the header line counts; the fix moves it out.
+        let header = BUTTONS.replace(
+            "\n## Activity",
+            "> [!event-owner] [[garden]]\n> **[[house]]**\n\n## Activity",
+        );
+        let found = owner_findings(&Profile::default(), &[(path, &header), wiki]);
+        assert_eq!(found.len(), 1);
+        let after = apply(&found[0]);
+        assert!(
+            after.contains("> [!event-owner]\n> **[[house]]**\n"),
+            "{after}"
+        );
+        assert!(owner_findings(&Profile::default(), &[(path, &after), wiki]).is_empty());
+        // A block with only the status embed gets the owner line, embed kept.
+        let embed = BUTTONS.replace(
+            "\n## Activity",
+            "> [!event-owner]\n> Status: ![[s.base#V]]\n\n## Activity",
+        );
+        let found = owner_findings(&Profile::default(), &[(path, &embed), wiki]);
+        assert!(
+            found[0].message.contains("names no wiki"),
+            "{}",
+            found[0].message
+        );
+        let after = apply(&found[0]);
+        assert!(
+            after.contains("> **[[house]]**\n> Status: ![[s.base#V]]"),
+            "{after}"
+        );
+        // A wiki elsewhere with the same tail is another note.
+        let other = block("dossiers/old/house-x");
+        assert_eq!(
+            owner_findings(&Profile::default(), &[(path, &other), wiki]).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn events_outside_a_wiki_are_unassigned() {
+        let unassigned = |path: &str, files: &[(&str, &str)]| {
+            let mut all = vec![(path, BUTTONS)];
+            all.extend_from_slice(files);
+            let snap = Snapshot {
+                entries: all
+                    .iter()
+                    .map(|(p, _)| Entry {
+                        path: (*p).into(),
+                        kind: EntryKind::File,
+                    })
+                    .collect(),
+                notes: all
+                    .iter()
+                    .map(|(p, t)| (p.to_string(), t.to_string()))
+                    .collect(),
+                today: Date::new(2026, 12, 2).unwrap(),
+                time: None,
+                snippets: BTreeMap::new(),
+                bases: Default::default(),
+                peers: Default::default(),
+                base: None,
+            };
+            check(&Profile::default(), &snap)
+                .into_iter()
+                .filter(|f| f.rule == UNASSIGNED)
+                .map(|f| {
+                    assert!(f.fix.is_none());
+                    f.message
+                })
+                .collect::<Vec<_>>()
+        };
+        let inbox = unassigned(PATH, &[("inbox/inbox.md", "")]);
+        assert_eq!(inbox.len(), 1);
+        assert!(inbox[0].contains("in inbox"), "{}", inbox[0]);
+        assert!(inbox[0].contains("Assign to dossier"));
+        // Straight under an area root, or at the vault root.
+        let root = "dossiers/20261202-call/20261202-call.md";
+        assert_eq!(unassigned(root, &[("dossiers/dossiers.md", "")]).len(), 1);
+        let top = unassigned("20261202-call/20261202-call.md", &[]);
+        assert!(
+            top[0].contains("the vault root") || top[0].contains("in "),
+            "{top:?}"
+        );
+        // A folder note in the inbox is no dossier.
+        let sub = "inbox/mail/20261202-call/20261202-call.md";
+        assert_eq!(
+            unassigned(sub, &[("inbox/inbox.md", ""), ("inbox/mail/mail.md", "")]).len(),
+            1
+        );
+        // In a dossier or contact wiki, also in a package's sources.
+        let dossier = "dossiers/house/20261202-call/20261202-call.md";
+        assert!(unassigned(dossier, &[("dossiers/house/house.md", "")]).is_empty());
+        let contact = "contacts/people/ann/20261202-call/20261202-call.md";
+        assert!(unassigned(contact, &[("contacts/people/ann/ann.md", "")]).is_empty());
+        let nested = "dossiers/house/20261111-quote/sources/20261202-call/20261202-call.md";
+        assert!(
+            unassigned(
+                nested,
+                &[
+                    ("dossiers/house/house.md", ""),
+                    ("dossiers/house/20261111-quote/20261111-quote.md", "")
+                ]
+            )
+            .is_empty()
         );
     }
 

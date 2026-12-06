@@ -397,6 +397,40 @@ pub(crate) fn has_event_owner(text: &str) -> bool {
     owner_head(&text.split('\n').collect::<Vec<_>>()).is_some()
 }
 
+/// The inside of the first wikilink in `line` that is no embed (`![[`).
+fn plain_link(line: &str) -> Option<&str> {
+    let mut from = 0;
+    while let Some(at) = line[from..].find("[[").map(|i| from + i) {
+        let end = line[at + 2..].find("]]").map(|i| at + 2 + i)?;
+        if !line[..at].ends_with('!') {
+            return Some(&line[at + 2..end]);
+        }
+        from = end + 2;
+    }
+    None
+}
+
+/// The link target the `[!event-owner]` block names (in its header line or
+/// on its owner line: the first line with a wikilink that is no embed), the
+/// part before `|` and `#`; `None` without a block or an owner link.
+pub(crate) fn event_owner_link(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let head = owner_head(&lines)?;
+    let mut end = head + 1;
+    while end < lines.len() && lines[end].starts_with('>') {
+        end += 1;
+    }
+    let header = lines[head].split_once(']').map_or("", |(_, rest)| rest);
+    let inner =
+        plain_link(header).or_else(|| lines[head + 1..end].iter().find_map(|l| plain_link(l)))?;
+    let target = inner
+        .split(['|', '#'])
+        .next()?
+        .trim_end_matches('\\')
+        .trim();
+    (!target.is_empty()).then(|| target.to_string())
+}
+
 /// Point the `[!event-owner]` block at `link`: update the owner line of an
 /// existing block, or add the block right below the buttons (with the
 /// `status` embed under the owner).
@@ -417,10 +451,7 @@ pub(crate) fn set_event_owner(text: &str, link: &str, status: Option<&str>) -> S
         while end < lines.len() && lines[end].starts_with('>') {
             end += 1;
         }
-        let line = (head + 1..end).find(|&i| {
-            let l = lines[i].trim_start_matches('>').trim_start();
-            l.contains("[[") && !l.starts_with("![[")
-        });
+        let line = (head + 1..end).find(|&i| plain_link(&lines[i]).is_some());
         match line {
             Some(i) => {
                 let cr = if lines[i].ends_with('\r') { "\r" } else { "" };

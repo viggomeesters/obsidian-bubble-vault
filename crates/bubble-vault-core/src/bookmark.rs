@@ -434,7 +434,11 @@ mod tests {
             let mut b = bookmark("https://example.com/a?b=1#c");
             b.base = base;
             let (path, content) = new(plan(&p, &b, &p.folders.inbox, &[], |_| false).unwrap());
-            let found = crate::rules::findings_for(&p, &[(&path, &content)], base);
+            // A bookmark lands in the inbox: no dossier until it is assigned.
+            let found: Vec<_> = crate::rules::findings_for(&p, &[(&path, &content)], base)
+                .into_iter()
+                .filter(|f| f.rule != crate::rules::events::UNASSIGNED)
+                .collect();
             assert!(found.is_empty(), "{base:?}: {found:#?}\n{content}");
         }
     }

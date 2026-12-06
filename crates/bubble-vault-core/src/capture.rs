@@ -345,7 +345,13 @@ mod tests {
                 let mut c = capture(kind, "Call supplier");
                 c.base = base;
                 let (path, content) = create(plan(&profile, &c, |_| false).unwrap());
-                let found = crate::rules::findings_for(&profile, &[(&path, &content)], base);
+                // A capture lands in the inbox: it has no dossier until
+                // Assign to dossier gives it one.
+                let found: Vec<_> =
+                    crate::rules::findings_for(&profile, &[(&path, &content)], base)
+                        .into_iter()
+                        .filter(|f| f.rule != crate::rules::events::UNASSIGNED)
+                        .collect();
                 assert!(found.is_empty(), "{kind:?} {base:?}: {found:#?}\n{content}");
             }
         }

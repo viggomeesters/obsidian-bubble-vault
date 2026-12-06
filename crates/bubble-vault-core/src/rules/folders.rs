@@ -648,6 +648,8 @@ mod tests {
         let left: Vec<_> = crate::rules::check_all(&profile, &snapshot)
             .into_iter()
             .filter(|f| made.contains(&f.path))
+            // An inbox package has no dossier until it is assigned one.
+            .filter(|f| f.rule != crate::rules::events::UNASSIGNED)
             .collect();
         assert!(left.is_empty(), "{left:#?}\n{:#?}", snapshot.notes);
     }
