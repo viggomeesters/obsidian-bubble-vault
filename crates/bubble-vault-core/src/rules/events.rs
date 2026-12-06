@@ -140,13 +140,16 @@ const ACTION_SOURCES: [&str; 5] = [
 
 /// `mail`, or `mail (<source_system>)`, for a note with a message ID.
 fn mail_source(profile: &Profile, text: &str) -> Option<String> {
-    let id = frontmatter::get(text, &profile.mail.message_id_field)?;
-    if id.trim().is_empty() {
-        return None;
-    }
-    Some(match frontmatter::get(text, "source_system") {
-        Some(system) if !system.trim().is_empty() => format!("mail ({})", system.trim()),
-        _ => "mail".to_string(),
+    // A YAML null or a value over more lines is no value.
+    let filled = |field: &str| {
+        super::schema::scalar(text, field)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    filled(&profile.mail.message_id_field)?;
+    Some(match filled("source_system") {
+        Some(system) => format!("mail ({system})"),
+        None => "mail".to_string(),
     })
 }
 
@@ -548,6 +551,16 @@ mod tests {
             ("message_id: \"<a@b>\"\nsource_system: \"\"\n", Some("mail")),
             ("message_id: \"\"\n", Some("Note to Bubbles")),
             ("source_system: manual-eml\n", Some("Note to Bubbles")),
+            (
+                "message_id: null\nsource_system: manual-eml\n",
+                Some("Note to Bubbles"),
+            ),
+            ("message_id: ~\n", Some("Note to Bubbles")),
+            ("message_id: \"<a@b>\"\nsource_system: ~\n", Some("mail")),
+            (
+                "message_id: \"<a@b>\"\nsource_system: |-\n  x\n",
+                Some("mail"),
+            ),
         ] {
             let mail = bubbles.replace("type: note\n", &format!("type: note\n{extra}"));
             let found = run(PATH, &mail);
@@ -556,6 +569,11 @@ mod tests {
                 frontmatter::get(&apply(source), "source").as_deref(),
                 expected,
                 "{extra}"
+            );
+            let after = apply(source);
+            assert!(
+                run(PATH, &after).iter().all(|f| f.rule != SOURCE),
+                "{after}"
             );
         }
         let empty = stub.replace("type: note\n", "type: note\nmessage_id: \"<a@b>\"\n");
