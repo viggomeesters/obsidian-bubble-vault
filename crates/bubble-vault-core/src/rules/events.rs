@@ -13,7 +13,10 @@
 //!   title and the navigation buttons, as a `folder-note-missing` stub) gets
 //!   its own package folder, the files the note stands for; a note with
 //!   bubbles gets the source in the footer of its first bubble (what wrote
-//!   it, such as Quick Note or Note to Bubbles). Other notes get no fix.
+//!   it, such as Quick Note or Note to Bubbles). A mail (a non-empty
+//!   `mail.message_id_field`) gets `mail`, or `mail (<source_system>)` when
+//!   `source_system` names the export, before any footer: its bubbles log
+//!   who processed it, not where it came from. Other notes get no fix.
 //! - `event-owner`: an event shows no `[!event-owner]` block at the top. The
 //!   fix adds it under the buttons: the wiki or inbox the event is in (the
 //!   Back target) and the status embed (`templates.event_status`, else the
@@ -58,13 +61,16 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         fields(profile, path, text, date, owner.as_deref(), &mut out);
         if frontmatter::get(text, "source").is_none() {
             let folder = split(path).0;
-            // An empty stub stands for its package folder; a note with
-            // bubbles came from what wrote its first bubble.
-            let source = if empty_body(text) {
-                Some(folder.to_string())
-            } else {
-                first_footer_source(text)
-            };
+            // A mail came from mail; an empty stub stands for its package
+            // folder; a note with bubbles came from what wrote its first
+            // bubble.
+            let source = mail_source(profile, text).or_else(|| {
+                if empty_body(text) {
+                    Some(folder.to_string())
+                } else {
+                    first_footer_source(text)
+                }
+            });
             let fix = source
                 .filter(|_| !frontmatter::has(text, "source"))
                 .and_then(|source| {
@@ -131,6 +137,18 @@ const ACTION_SOURCES: [&str; 5] = [
     crate::move_note::ASSIGN_SOURCE,
     "Processed",
 ];
+
+/// `mail`, or `mail (<source_system>)`, for a note with a message ID.
+fn mail_source(profile: &Profile, text: &str) -> Option<String> {
+    let id = frontmatter::get(text, &profile.mail.message_id_field)?;
+    if id.trim().is_empty() {
+        return None;
+    }
+    Some(match frontmatter::get(text, "source_system") {
+        Some(system) if !system.trim().is_empty() => format!("mail ({})", system.trim()),
+        _ => "mail".to_string(),
+    })
+}
 
 /// The source in the footer of the first bubble (`> *time · author ·
 /// source*`) outside code fences, skipping bubbles that log an action.
@@ -519,6 +537,33 @@ mod tests {
         let found = run(PATH, &logged);
         let source = found.iter().find(|f| f.rule == SOURCE).unwrap();
         assert!(source.fix.is_none(), "{logged}");
+        // A mail: its message ID says where it came from, before the footer
+        // of whoever processed it; also when the body is empty.
+        for (extra, expected) in [
+            (
+                "message_id: \"<a@b>\"\nsource_system: manual-eml\n",
+                Some("mail (manual-eml)"),
+            ),
+            ("message_id: \"<a@b>\"\n", Some("mail")),
+            ("message_id: \"<a@b>\"\nsource_system: \"\"\n", Some("mail")),
+            ("message_id: \"\"\n", Some("Note to Bubbles")),
+            ("source_system: manual-eml\n", Some("Note to Bubbles")),
+        ] {
+            let mail = bubbles.replace("type: note\n", &format!("type: note\n{extra}"));
+            let found = run(PATH, &mail);
+            let source = found.iter().find(|f| f.rule == SOURCE).unwrap();
+            assert_eq!(
+                frontmatter::get(&apply(source), "source").as_deref(),
+                expected,
+                "{extra}"
+            );
+        }
+        let empty = stub.replace("type: note\n", "type: note\nmessage_id: \"<a@b>\"\n");
+        let found = run(PATH, &empty);
+        assert_eq!(
+            frontmatter::get(&apply(&found[0]), "source").as_deref(),
+            Some("mail")
+        );
     }
 
     #[test]

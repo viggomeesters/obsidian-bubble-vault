@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Fix for `event-source` gives an event with a message ID (`mail.message_id_field`) the source `mail`, or `mail (<source_system>)` when `source_system` is filled, before the footer of the bubble that processed it or the package folder of an empty body (#174).
 - Fix for `loose-activity-text` keeps text that follows a day header in its place: each run becomes a bubble of the profile author with an unknown time (`— · author · Note to Bubbles`), instead of moving under today's date. Text before the first day, or above Activity in an event, still moves as Note to Bubbles does (#172).
 - Fix repairs `bubble-malformed` on bubbles that keep their time, author and source in an older form: `<span class="activity-meta">time · source</span>` in the header (the label is the author) or a `` > `time · author · source` `` line under it. The fix moves them into the footer line; other forms and missing parts stay a report (#170).
 - Plugin **Fix all** works in rounds: one rules run per round applies every fix that edits notes no other fix of the round touches, while a fix that creates, renames or moves runs alone. Each rule and note may try as many fixes as it had fixable findings when Fix all was confirmed, so a fix that shifts lines no longer drops later findings, other notes and rules stay untouched and every run ends; a fix that failed or comes back unchanged is not retried (#171).
