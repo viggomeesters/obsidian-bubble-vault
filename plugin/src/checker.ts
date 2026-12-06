@@ -27,7 +27,7 @@ export const CHECKER_VIEW = "bubble-vault-checker";
 /** Operating-system files that do not make a folder "used" (as in the core). */
 const SYSTEM_FILES = [".DS_Store", "Thumbs.db", "desktop.ini"];
 
-/** `fix all` stops after this many fixes, like `bvault fix --all`. */
+/** `fix all` tries at most this many fixes, or every confirmed one when that is more. */
 const MAX_FIXES = 1000;
 
 export type Scope =
@@ -721,7 +721,8 @@ export class CheckerView extends ItemView {
 			const ok = await confirm(this.app, current, auto);
 			const toml = ok ? await this.profile() : null;
 			if (toml === null) return;
-			while (done + skipped.length < MAX_FIXES) {
+			const most = Math.max(MAX_FIXES, confirmed.size);
+			while (done + skipped.length < most) {
 				const next = (await findings(this.app, toml, this.target)).find(
 					(f) => (f.auto || !auto) && f.fix && confirmed.has(f.id) && !tried.has(f.id),
 				);
