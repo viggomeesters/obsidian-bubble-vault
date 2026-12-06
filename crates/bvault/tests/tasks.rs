@@ -102,11 +102,19 @@ fn status_and_dates_edit_the_note() {
         note.contains("work_date: 2026-12-02\ndue: 2026-12-09\n---"),
         "{note}"
     );
+    assert!(note.contains("> Deadline: 2026-12-09\n"), "{note}");
     ok(&bvault(
         &v,
-        &["task", "plan", "--note", TASK_PATH, "--clear"],
+        &[
+            "task", "plan", "--note", TASK_PATH, "--clear", "--reason", "Later",
+        ],
     ));
-    assert!(!read(&v, TASK_PATH).contains("work_date"));
+    let note = read(&v, TASK_PATH);
+    assert!(!note.contains("work_date"), "{note}");
+    assert!(
+        note.contains("> Plan cleared (was 2026-12-02)\n>\n> Later\n"),
+        "{note}"
+    );
     let both = bvault(
         &v,
         &[

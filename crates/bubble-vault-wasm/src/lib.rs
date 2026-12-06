@@ -308,8 +308,9 @@ pub fn task_convert(
 }
 
 /// The note with its plan (`which` = "plan") or deadline date set; an empty
-/// `date` clears it. Setting the date the task already has reconfirms it
-/// with a bubble, with `reason` below it when one is given.
+/// `date` clears it. A change or clear is logged as a bubble; setting the
+/// date the task already has reconfirms it with a bubble. `reason` goes
+/// below the bubble text when one is given.
 #[wasm_bindgen(js_name = taskDate)]
 pub fn task_date(
     toml: &str,

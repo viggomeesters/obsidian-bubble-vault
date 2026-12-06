@@ -145,13 +145,24 @@ pub(crate) fn date(flags: &Flags, which: &str) -> Result<(), String> {
         let text = date.map(|d| d.to_string()).unwrap_or_default();
         let value = if which == "today" { "" } else { text.as_str() };
         let clear = if flags.has("clear") { "1" } else { "" };
-        return handoff(flags, &action, &[("date", value), ("clear", clear)]);
+        let reason = flags.get("reason").unwrap_or("");
+        return handoff(
+            flags,
+            &action,
+            &[("date", value), ("clear", clear), ("reason", reason)],
+        );
     };
     let (_, profile, _) = load(flags)?;
+    let at = at(flags, &profile)?;
+    let author = flags.get("author").unwrap_or(&profile.author).to_string();
+    let reason = flags.get("reason");
     edit(
         flags,
         rel,
-        |note| task::set_date(&profile, note, field, date).map_err(|e| e.to_string()),
+        |note| {
+            task::set_or_confirm_date(&profile, note, field, date, reason, at, &author)
+                .map_err(|e| e.to_string())
+        },
         if date.is_some() {
             "set date in"
         } else {
