@@ -143,7 +143,9 @@ fn fix_stdin_cleans_a_note_without_writing() {
     let path = "inbox/20261202-x/20261202-x.md";
     let note = "# X\n\nSee [[dossiers/house/house|House]].\n";
     let out = bvault(&v, &["fix", "--stdin", "--path", path, "--json"], note);
-    assert_eq!(out.status.code(), Some(0), "{out:?}"); // `source` comes from the bubble footer
+    // `source` comes from the bubble footer; what is left is the dossier an
+    // inbox note lacks until Assign to dossier.
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
     let report = json(&out);
     assert_eq!(report["schema"], "bubble-vault.note-fix.v1");
     let after = report["after"].as_str().unwrap();
@@ -158,7 +160,13 @@ fn fix_stdin_cleans_a_note_without_writing() {
     assert!(applied.contains(&"link-style"), "{applied:?}");
     assert!(applied.contains(&"event-source"), "{applied:?}");
     assert!(after.contains("source: \"Note to Bubbles\""), "{after}");
-    assert_eq!(report["remaining"].as_array().unwrap().len(), 0);
+    let remaining: Vec<&str> = report["remaining"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(remaining, ["event-unassigned"]);
     assert!(!v.join("inbox").exists());
 
     // Without a vault, and as plain text: the cleaned note on stdout. A
