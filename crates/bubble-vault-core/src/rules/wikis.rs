@@ -68,6 +68,17 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             })
         })
         .collect();
+    // The bar style of the house design: titled callouts (one per field)
+    // when most wikis with a bar have them, else the one-line bar.
+    let (titled, one_line) = wikis().fold((0usize, 0usize), |(t, o), (_, text)| {
+        let bars = bars(profile, text);
+        match (bars.is_empty(), bars.iter().any(|b| b.titled)) {
+            (true, _) => (t, o),
+            (false, true) => (t + 1, o),
+            (false, false) => (t, o + 1),
+        }
+    });
+    let titled_house = titled > one_line;
     let mut showing: BTreeMap<&str, usize> = BTreeMap::new();
     for fields in shown.values() {
         for f in fields {
@@ -100,7 +111,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                     let mine = own.is_some_and(|o| o.contains(f));
                     others == 0 || showing.get(f).copied().unwrap_or(0) > usize::from(mine)
                 };
-                project_meta(profile, t, path, text, &house, &mut out);
+                project_meta(profile, t, path, text, &house, titled_house, &mut out);
             }
         }
     }
@@ -661,6 +672,7 @@ fn project_meta(
     path: &str,
     text: &str,
     house: &dyn Fn(&str) -> bool,
+    titled_house: bool,
     out: &mut Vec<Finding>,
 ) {
     if !t.blocks.iter().any(|b| b == "project-meta") {
@@ -683,19 +695,49 @@ fn project_meta(
     }
     let folder = split(path).0;
     let lines: Vec<&str> = text.split('\n').collect();
-    let after = if bars.is_empty() {
-        insert_blocks(profile, &t.blocks, text, folder, &["project-meta"])
-    } else if let Some(last) = bars.iter().rev().find(|b| b.titled) {
-        // A titled callout per field, after the last bar.
-        let mut new: Vec<String> = lines[..last.end].iter().map(|l| l.to_string()).collect();
-        for (field, value) in &missing {
-            new.push(String::new());
+    // `months`: write a `YYYY-MM` value out as a month ("oktober 2026"),
+    // as the house design does; only for a wiki that has no bar yet.
+    let titled_callouts = |missing: &[(&str, String)], months: bool| -> Vec<String> {
+        let mut new = Vec::new();
+        for (i, (field, value)) in missing.iter().enumerate() {
+            if i > 0 {
+                new.push(String::new());
+            }
             new.push(format!(
                 "> [!info|project-meta] {}",
                 project_meta_label(profile, field)
             ));
-            new.push(format!("> {}", project_meta_value(profile, value)));
+            let shown = project_meta_value(profile, value);
+            let shown = match months {
+                true => crate::date::Date::month_year(&shown, profile.locale).unwrap_or(shown),
+                false => shown,
+            };
+            new.push(format!("> {shown}"));
         }
+        new
+    };
+    let after = if bars.is_empty() {
+        let placed = insert_blocks(profile, &t.blocks, text, folder, &["project-meta"]);
+        let placed_lines: Vec<&str> = placed.split('\n').collect();
+        match block_span(&placed_lines, "project-meta", folder) {
+            // The house design has a titled callout per field: put those
+            // where the one-line bar would go.
+            Some((start, end)) if titled_house => {
+                let mut new: Vec<String> = placed_lines[..start]
+                    .iter()
+                    .map(|l| l.to_string())
+                    .collect();
+                new.extend(titled_callouts(&missing, true));
+                new.extend(placed_lines[end..].iter().map(|l| l.to_string()));
+                new.join("\n")
+            }
+            _ => placed,
+        }
+    } else if let Some(last) = bars.iter().rev().find(|b| b.titled) {
+        // A titled callout per field, after the last bar.
+        let mut new: Vec<String> = lines[..last.end].iter().map(|l| l.to_string()).collect();
+        new.push(String::new());
+        new.extend(titled_callouts(&missing, false));
         new.extend(lines[last.end..].iter().map(|l| l.to_string()));
         new.join("\n")
     } else if bars.iter().all(|b| b.rendered) {
@@ -1350,6 +1392,35 @@ mod tests {
         assert!(with_bases(&profile, PROJECT_META, &[(P, note), (PEER, peer)], &[]).is_empty());
         let peer = "---\ntype: project\n---\n# Web\n> [!info|project-meta] Kaart vastgelegd\n> 2026-07-03\n";
         assert!(with_bases(&profile, PROJECT_META, &[(P, note), (PEER, peer)], &[]).is_empty());
+    }
+
+    #[test]
+    fn a_wiki_without_bar_gets_the_house_bar_style() {
+        let profile = Profile::from_toml(META_PROFILE).unwrap();
+        const P: &str = "dossiers/app/app.md";
+        const PEER: &str = "dossiers/web/web.md";
+        let note = "---\ntype: project\nproject-month: 2026-10\nprogram: Communications\n---\n# App\n> [!navigation|shortcuts]\n> - [[dossiers/dossiers|Back]]\n\n## Start\n";
+        // Most other wikis have a titled callout per field: so does the fix.
+        let titled = "---\ntype: project\nproject-month: 2026-09\nprogram: Sales\n---\n# Web\n> [!info|project-meta] Startmaand\n> september 2026\n\n> [!info|project-meta] Programma\n> Sales\n";
+        let found = with_bases(&profile, PROJECT_META, &[(P, note), (PEER, titled)], &[]);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        let fixed = written(&found[0], P);
+        assert!(
+            fixed.contains("> [!info|project-meta] Startmaand\n> oktober 2026\n\n> [!info|project-meta] Programma\n> Communications\n"),
+            "{fixed}"
+        );
+        assert!(!fixed.contains("**Startmaand**"), "{fixed}");
+        assert!(with_bases(&profile, PROJECT_META, &[(P, &fixed), (PEER, titled)], &[]).is_empty());
+        // Most other wikis have the one-line bar: so does the fix.
+        let one_line = "---\ntype: project\nproject-month: 2026-09\nprogram: Sales\n---\n# Web\n> [!info|project-meta] Project\n> **Startmaand** september 2026 · **Programma** Sales\n";
+        let found = with_bases(&profile, PROJECT_META, &[(P, note), (PEER, one_line)], &[]);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        let fixed = written(&found[0], P);
+        assert!(fixed.contains("**Startmaand**"), "{fixed}");
+        assert!(
+            !fixed.contains("> [!info|project-meta] Startmaand"),
+            "{fixed}"
+        );
     }
 
     #[test]

@@ -485,6 +485,14 @@ pub struct WikiTemplate {
 /// `category` (see [`Templates::wiki`]).
 fn merge_wiki<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<WikiTemplate>, D::Error> {
     let own = Vec::<WikiTemplate>::deserialize(d)?;
+    for (i, t) in own.iter().enumerate() {
+        if own[..i].iter().any(|o| o.category == t.category) {
+            return Err(serde::de::Error::custom(format!(
+                "templates.wiki: category {:?} has two templates; keep one",
+                t.category
+            )));
+        }
+    }
     let mut all = Templates::default().wiki;
     for t in own {
         match all.iter_mut().find(|b| b.category == t.category) {
@@ -1107,6 +1115,12 @@ mod tests {
             p.templates.wiki[1..],
             Profile::default().templates.wiki[1..]
         );
+        // Two templates for one category are refused.
+        let twice = "[[templates.wiki]]\ncategory = \"work\"\ntype = \"project\"\n";
+        assert!(matches!(
+            Profile::from_toml(&format!("{twice}{twice}")),
+            Err(ProfileError::Parse(_))
+        ));
     }
 
     #[test]
