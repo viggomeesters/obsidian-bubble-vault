@@ -199,6 +199,9 @@ fn activity(
     let mut repairs: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     // Day headers that repeat the day before them (one-based lines).
     let mut repeats: BTreeSet<usize> = BTreeSet::new();
+    // Bubbles that keep time, author and source in an older form: the note
+    // with those moved into a footer line, by the bubble's line.
+    let mut legacy: BTreeMap<usize, String> = BTreeMap::new();
     let raw: Vec<&str> = text.lines().collect();
     for (i, (number, line)) in section.iter().enumerate() {
         if !line.starts_with("> [!") {
@@ -255,6 +258,8 @@ fn activity(
                     .push("Bubble has no footer line (> *time · author · source*).".into());
                 if let Some(lines) = unquoted_to_footer(&raw, stop) {
                     repairs.insert(*number, lines);
+                } else if let Some(after) = legacy_footer(text, number - 1, stop) {
+                    legacy.insert(*number, after);
                 }
             }
         }
@@ -281,6 +286,18 @@ fn activity(
                         before: text.to_string(),
                         after,
                     })
+                })
+                .or_else(|| {
+                    legacy
+                        .get(&line)
+                        .filter(|_| messages.len() == 1)
+                        .map(|after| {
+                            WriteSet::single(Change::Replace {
+                                path: path.to_string(),
+                                before: text.to_string(),
+                                after: after.clone(),
+                            })
+                        })
                 })
         });
         out.extend(finding(
@@ -318,6 +335,113 @@ fn activity(
             })),
         ));
     }
+}
+
+/// The note with the time, author and source of the bubble whose header is
+/// on `header` (zero-based) moved into a footer line after its last line
+/// (`stop` is the first line after the bubble). Older writers kept them as
+/// `<span class="activity-meta">time · source</span>` in the header, with
+/// the header label as author, or as a `` > `time · author · source` `` line
+/// right under the header. `None` for any other form, a missing part, or a
+/// bubble that would be left without a body.
+fn legacy_footer(text: &str, header: usize, stop: usize) -> Option<String> {
+    let chunks: Vec<&str> = text.split_inclusive('\n').collect();
+    let bare = |i: usize| chunks[i].trim_end_matches(['\n', '\r']);
+    let head = bare(header);
+    let mut dropped = BTreeSet::new();
+    let mut new_head = None;
+    let parts: Vec<&str> =
+        if let Some((label, rest)) = head.split_once(" <span class=\"activity-meta\">") {
+            let meta: Vec<&str> = rest.strip_suffix("</span>")?.split(" · ").collect();
+            let author = label.split_once("] ")?.1;
+            new_head = Some(label);
+            match meta[..] {
+                [time, source] => vec![time, author, source],
+                _ => return None,
+            }
+        } else {
+            if header + 1 >= stop {
+                return None;
+            }
+            let meta = bare(header + 1).strip_prefix("> `")?.strip_suffix('`')?;
+            dropped.insert(header + 1);
+            if header + 2 < stop && bare(header + 2).trim_end() == ">" {
+                dropped.insert(header + 2);
+            }
+            meta.split(" · ").collect()
+        };
+    let usable = |part: &&str| {
+        let part = part.trim();
+        !part.is_empty() && !part.contains(['*', '`', '<', '>']) && !part.contains("{{")
+    };
+    if parts.len() != 3 || !parts.iter().all(usable) {
+        return None;
+    }
+    let body = (header + 1..stop).any(|i| !dropped.contains(&i) && bare(i).trim() != ">");
+    if !body {
+        return None;
+    }
+    // A footer after a quoted fence that is still open would land inside the
+    // code. A fence closes on the same character, at least as long, alone.
+    let mut open: Option<(char, usize)> = None;
+    for i in (header + 1..stop).filter(|i| !dropped.contains(i)) {
+        let inner = bare(i).strip_prefix('>').unwrap_or("").trim();
+        let Some(mark) = inner.chars().next().filter(|c| matches!(c, '`' | '~')) else {
+            continue;
+        };
+        let run = inner.chars().take_while(|&c| c == mark).count();
+        if run < 3 {
+            continue;
+        }
+        match open {
+            None => open = Some((mark, run)),
+            Some((c, n)) if c == mark && run >= n && inner.len() == run => open = None,
+            Some(_) => {}
+        }
+    }
+    if open.is_some() {
+        return None;
+    }
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let footer = format!(
+        "> *{}*",
+        parts
+            .iter()
+            .map(|p| p.trim())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    );
+    if !is_footer(&footer) {
+        return None;
+    }
+    let mut after = String::with_capacity(text.len() + footer.len() + 4);
+    for (i, chunk) in chunks.iter().enumerate() {
+        if dropped.contains(&i) {
+            continue;
+        }
+        match new_head.filter(|_| i == header) {
+            Some(label) => {
+                after.push_str(label.trim_end());
+                after.push_str(&chunk[head.len()..]);
+            }
+            None => after.push_str(chunk),
+        }
+        if i + 1 == stop {
+            let ended = chunk.ends_with('\n');
+            if !ended {
+                after.push_str(newline);
+            }
+            if bare(i).trim() != ">" {
+                after.push('>');
+                after.push_str(newline);
+            }
+            after.push_str(&footer);
+            if ended {
+                after.push_str(newline);
+            }
+        }
+    }
+    Some(after)
 }
 
 /// The note without the day header on `line` (one-based) that repeats the
@@ -462,11 +586,14 @@ fn loose(
     let Ok(moved) = note_to_bubbles(profile, text, &request(at.unwrap_or(probe))) else {
         return;
     };
-    let fix = at.map(|_| {
+    // Text that follows a day keeps its place; elsewhere it moves to today.
+    let after =
+        quote_in_place(profile, text, lines.is_none()).or_else(|| at.map(|_| moved.note.clone()));
+    let fix = after.map(|after| {
         WriteSet::single(Change::Replace {
             path: path.to_string(),
             before: text.to_string(),
-            after: moved.note.clone(),
+            after,
         })
     });
     let count = moved.count;
@@ -486,6 +613,133 @@ fn loose(
         ),
         fix,
     ));
+}
+
+/// The note with every run of loose text in the Activity section quoted in
+/// place as a bubble of the profile's author, with an unknown time (`—`):
+/// the text keeps the day it was typed under. `None` when loose text comes
+/// before the first day header, an event (`whole`) has loose text above
+/// Activity, a run holds quote lines or code, or the section holds anything
+/// but bubbles and plain paragraphs outside them.
+fn quote_in_place(profile: &Profile, text: &str, whole: bool) -> Option<String> {
+    use crate::activity::{Bubble, Provenance, Speaker, render_bubble_with};
+    let heading = format!("## {}", profile.activity.heading);
+    let lines = prose_lines(text);
+    let start = lines.iter().position(|(_, l)| l.trim_end() == heading)?;
+    let above = lines
+        .iter()
+        .position(|(_, l)| l.starts_with("## "))
+        .unwrap_or(lines.len());
+    if whole && first_loose(&lines[..above]).is_some() {
+        return None;
+    }
+    let rest = &lines[start + 1..];
+    let end = rest
+        .iter()
+        .position(|(_, l)| is_section_heading(l))
+        .unwrap_or(rest.len());
+    let section = &rest[..end];
+    // The section's raw lines (zero-based), code included.
+    let (from, to) = (section.first()?.0 - 1, section.last()?.0);
+    let chunks: Vec<&str> = text.split_inclusive('\n').collect();
+    let bare = |i: usize| chunks[i].trim_end_matches(['\n', '\r']);
+    let day_prefix = format!("> [!{}|", profile.activity.day_callout);
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let probe = DateTime {
+        date: Date {
+            year: 2000,
+            month: 1,
+            day: 1,
+        },
+        time: Time { hour: 0, minute: 0 },
+    };
+    let provenance = Provenance {
+        time_unknown: true,
+        invocation: None,
+    };
+    // Only plain paragraphs move into a bubble: a comment, heading, rule,
+    // table, embed or HTML line anywhere outside the bubbles leaves it all
+    // to the report.
+    let plain = |line: &str| {
+        let t = line.trim();
+        t.is_empty()
+            || t.starts_with('>')
+            || !(t.starts_with('#')
+                || t.starts_with('<')
+                || t.starts_with('|')
+                || t.starts_with("![[")
+                || t.starts_with("```")
+                || t.starts_with("~~~")
+                || t.contains("%%")
+                || t.contains("<!--")
+                || t.contains("-->")
+                || t.chars().all(|c| matches!(c, '-' | '=' | '*' | '_' | ' ')))
+    };
+    if !(from..to).all(|i| plain(bare(i))) {
+        return None;
+    }
+    // Runs of raw lines to quote: (first, last) inclusive.
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut day = false;
+    let mut i = from;
+    while i < to {
+        let line = bare(i);
+        if line.starts_with(&day_prefix) {
+            day = true;
+        }
+        if first_loose(&[(i + 1, line)]).is_none() {
+            i += 1;
+            continue;
+        }
+        if !day {
+            return None;
+        }
+        let mut last = i;
+        let mut j = i;
+        while j < to && !bare(j).starts_with("> [!") {
+            let t = bare(j).trim_start();
+            if t.starts_with('>') || t.starts_with("```") || t.starts_with("~~~") {
+                return None;
+            }
+            if !t.is_empty() {
+                last = j;
+            }
+            j += 1;
+        }
+        runs.push((i, last));
+        i = j;
+    }
+    if runs.is_empty() {
+        return None;
+    }
+    let mut after = String::with_capacity(text.len() + runs.len() * 80);
+    let mut index = 0;
+    for (first, last) in runs {
+        after.push_str(&chunks[index..first].concat());
+        if first > 0 && !bare(first - 1).trim().is_empty() {
+            after.push_str(newline);
+        }
+        let body: Vec<&str> = (first..=last).map(bare).collect();
+        let body = body.join("\n");
+        let bubble = Bubble {
+            at: probe,
+            speaker: Speaker::Human,
+            author: &profile.author,
+            source: "Note to Bubbles",
+            text: &body,
+        };
+        let rendered = render_bubble_with(profile, &bubble, &provenance).ok()?;
+        after.push_str(&rendered.replace('\n', newline));
+        if chunks[last].ends_with('\n') {
+            after.push_str(newline);
+        }
+        if last + 1 < chunks.len() && bare(last + 1).starts_with('>') {
+            after.push_str(newline);
+        }
+        index = last + 1;
+    }
+    after.push_str(&chunks[index..].concat());
+    Some(after)
 }
 
 fn links(profile: &Profile, path: &str, text: &str, index: &LinkIndex<'_>, out: &mut Vec<Finding>) {
@@ -701,6 +955,65 @@ mod tests {
         assert!(found[0].message.contains("footer"));
     }
 
+    fn fixed(note: &str) -> Option<String> {
+        let found = run(&[("n.md", note)], &[]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].message.contains("footer"));
+        let fix = found[0].fix.as_ref()?;
+        let Change::Replace { after, .. } = &fix.changes[0] else {
+            panic!()
+        };
+        Some(after.clone())
+    }
+
+    #[test]
+    fn older_metadata_moves_into_the_footer() {
+        let want = format!(
+            "## Activity\n\n{DAY}\n\n> [!activity-message|agent] Mail Drop\n> Hi.\n>\n> *09:16 · Mail Drop · Obsidian*\n"
+        );
+        // The time and source in a span in the header; the label is the author.
+        let span = format!(
+            "## Activity\n\n{DAY}\n\n> [!activity-message|agent] Mail Drop <span class=\"activity-meta\">09:16 · Obsidian</span>\n> Hi.\n"
+        );
+        assert_eq!(fixed(&span).as_deref(), Some(want.as_str()));
+        assert!(run(&[("n.md", &want)], &[]).is_empty());
+        // A trailing bare quote line is reused; CRLF and a missing last newline stay.
+        let crlf = span.replace("> Hi.\n", "> Hi.\n>").replace('\n', "\r\n");
+        assert_eq!(fixed(&crlf), Some(want.trim_end().replace('\n', "\r\n")));
+        // The time, author and source on a code line under the header.
+        let tick = format!(
+            "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> `— · Viggo · Codex`\n>\n> <!-- kept -->\n> Go.\n\n{BUBBLE_OK}\n"
+        );
+        assert_eq!(
+            fixed(&tick),
+            Some(format!(
+                "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> <!-- kept -->\n> Go.\n>\n> *— · Viggo · Codex*\n\n{BUBBLE_OK}\n"
+            ))
+        );
+        // Unknown parts or forms stay a report.
+        for head in [
+            "> [!activity-message|agent] Mail Drop <span class=\"activity-meta\">2026-12-01</span>\n> Hi.\n",
+            "> [!activity-message|human] Viggo\n> `{{time:HH:mm}} · Viggo · Obsidian`\n> Hi.\n",
+            "> [!activity-message|human] Viggo\n> `— · Viggo`\n> Hi.\n",
+            "> [!activity-message|human] Viggo\n> `— · Viggo · Codex`\n>\n",
+            "> [!activity-message|human] Viggo\n> Hi.\n",
+            // An author with the separator in it would make a footer of four parts.
+            "> [!activity-message|agent] A · B <span class=\"activity-meta\">09:16 · Obsidian</span>\n> Hi.\n",
+            // The footer would land inside a quoted fence that is still open.
+            "> [!activity-message|human] Viggo\n> `— · Viggo · Codex`\n> ```\n> code\n",
+            "> [!activity-message|human] Viggo\n> `— · Viggo · Codex`\n> ```\n> ~~~\n> x\n",
+            "> [!activity-message|human] Viggo\n> `— · Viggo · Codex`\n> ````\n> ```\n> x\n",
+            // HTML after the span is no metadata.
+            "> [!activity-message|agent] Mail <span class=\"activity-meta\">09:16 · X</span> tail <span>y</span>\n> Hi.\n",
+        ] {
+            assert_eq!(
+                fixed(&format!("## Activity\n\n{DAY}\n\n{head}")),
+                None,
+                "{head}"
+            );
+        }
+    }
+
     #[test]
     fn a_line_that_lost_its_quote_mark_is_quoted_again() {
         let broken = "> [!activity-message|human] Alex\n> Commit:\n[feat: add columns](https://example.com/c \"t\")\n> More.\n>\n> *14:05 · Alex · Note to Bubbles*";
@@ -907,11 +1220,63 @@ mod tests {
         let Change::Replace { after, .. } = &found[0].fix.as_ref().unwrap().changes[0] else {
             panic!()
         };
-        assert!(!after.contains("\nTyped here.\n\n"), "{after}");
+        // After a day the text keeps its place, with an unknown time.
+        assert_eq!(
+            after,
+            &format!(
+                "# N\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n> [!activity-message|human] Me\n> Typed here.\n>\n> *— · Me · Note to Bubbles*\n"
+            )
+        );
+        assert!(run(&[("n.md", after)], &[]).is_empty());
+        // Glued to the next bubble, a blank line separates them; CRLF stays.
+        let glued = format!("# N\n\n## Activity\n\n{DAY}\n\nOne\n\nTwo\n{BUBBLE_OK}\n")
+            .replace('\n', "\r\n");
+        let found = run(&[("n.md", &glued)], &[]);
+        let Change::Replace { after, .. } = &found[0].fix.as_ref().unwrap().changes[0] else {
+            panic!()
+        };
+        assert!(
+            after.contains("> One\r\n>\r\n> Two\r\n>\r\n> *— · Me · Note to Bubbles*\r\n\r\n> [!activity-message|human] Alex"),
+            "{after}"
+        );
+        assert!(run(&[("n.md", after)], &[]).is_empty());
+        // Before the first day it moves to today, as Note to Bubbles does.
+        let early = format!("# N\n\n## Activity\n\nTyped here.\n\n{DAY}\n\n{BUBBLE_OK}\n");
+        let found = run(&[("n.md", &early)], &[]);
+        let Change::Replace { after, .. } = &found[0].fix.as_ref().unwrap().changes[0] else {
+            panic!()
+        };
         assert!(
             after.contains("> Typed here.\n>\n> *09:30 · Me · Note to Bubbles*"),
             "{after}"
         );
+        // A comment, heading, rule or setext heading in the section: never in place.
+        for (extra, kept) in [
+            (
+                "<!--\nhidden note\n-->\n\nTyped.\n",
+                "<!--\nhidden note\n-->",
+            ),
+            ("%%\nhidden note\n%%\n\nTyped.\n", "%%\nhidden note\n%%"),
+            ("Typed.\n\n### Sub\n\nMore.\n", "### Sub"),
+            ("Typed.\n\n---\n\nMore.\n", "---"),
+            ("Notes\n-----\n\nOther text\n", "-----"),
+        ] {
+            let note = format!("# N\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n{extra}");
+            for f in run(&[("n.md", &note)], &[])
+                .iter()
+                .filter(|f| f.rule == LOOSE)
+            {
+                let Some(fix) = &f.fix else { continue };
+                let Change::Replace { after, .. } = &fix.changes[0] else {
+                    continue;
+                };
+                assert!(
+                    !after.contains("— · Me · Note to Bubbles"),
+                    "{extra}: {after}"
+                );
+                assert!(!after.contains(&format!("> {kept}")), "{extra}: {after}");
+            }
+        }
     }
 
     #[test]

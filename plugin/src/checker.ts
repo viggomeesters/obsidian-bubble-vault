@@ -18,6 +18,7 @@ import { type Change, type Finding, type Snapshot, core } from "./core.ts";
 import { minimalEdit, stamp } from "./diff.ts";
 import { safeSnippetName, writableHidden } from "./paths.ts";
 import { isSubmitKey } from "./keys.ts";
+import { allowanceOf, confirmKey, fingerprint, planRound } from "./rounds.ts";
 import { RULES } from "./settings.ts";
 import { type GroupBy, groupFindings, isFolderNote, PeerCache, shortFolder, splitPath } from "./state.ts";
 import { log, logError } from "./log.ts";
@@ -26,9 +27,6 @@ export const CHECKER_VIEW = "bubble-vault-checker";
 
 /** Operating-system files that do not make a folder "used" (as in the core). */
 const SYSTEM_FILES = [".DS_Store", "Thumbs.db", "desktop.ini"];
-
-/** `fix all` tries at most this many fixes, or every confirmed one when that is more. */
-const MAX_FIXES = 1000;
 
 export type Scope =
 	| { kind: "vault" }
@@ -706,33 +704,42 @@ export class CheckerView extends ItemView {
 	}
 
 	/**
-	 * Apply the confirmed fixes, planning each one afresh. Only findings
-	 * that were shown in the confirmation run; `auto` keeps to rules in fix
-	 * mode.
+	 * Apply the confirmed fixes in rounds. Each round runs the rules once
+	 * and applies every fix that only edits notes no other fix of the round
+	 * touched; a fix that creates, renames or moves runs alone. Each rule
+	 * and note may try as many fixes as it had fixable findings when Fix all
+	 * was confirmed, so a line that shifts stays confirmed, other rules and
+	 * notes are left alone, and the run always ends; `auto`
+	 * keeps to rules in fix mode. A fix that failed, or that comes back
+	 * unchanged after it was applied, is not tried again.
 	 */
 	private async fixAll(current: Finding[], auto: boolean): Promise<void> {
 		if (this.busy) return;
 		this.busy = true;
-		const confirmed = new Set(current.map((f) => f.id));
-		const tried = new Set<string>();
+		const allowance = allowanceOf(current.filter((f) => f.auto || !auto));
+		const seen = new Set<string>();
 		const skipped: string[] = [];
 		let done = 0;
 		try {
 			const ok = await confirm(this.app, current, auto);
 			const toml = ok ? await this.profile() : null;
 			if (toml === null) return;
-			const most = Math.max(MAX_FIXES, confirmed.size);
-			while (done + skipped.length < most) {
-				const next = (await findings(this.app, toml, this.target)).find(
-					(f) => (f.auto || !auto) && f.fix && confirmed.has(f.id) && !tried.has(f.id),
+			for (;;) {
+				const round = (await findings(this.app, toml, this.target)).filter(
+					(f) => f.auto || !auto,
 				);
-				if (!next?.fix) break;
-				tried.add(next.id);
-				try {
-					await applyFix(this.app, next.fix);
-					done++;
-				} catch (error) {
-					skipped.push(`${next.id}: ${message(error)}`);
+				const batch = planRound(round, seen, allowance);
+				if (batch.length === 0) break;
+				for (const next of batch) {
+					const key = confirmKey(next);
+					allowance.set(key, (allowance.get(key) ?? 0) - 1);
+					seen.add(fingerprint(next.id, next.fix));
+					try {
+						await applyFix(this.app, next.fix);
+						done++;
+					} catch (error) {
+						skipped.push(`${next.id}: ${message(error)}`);
+					}
 				}
 			}
 		} finally {
