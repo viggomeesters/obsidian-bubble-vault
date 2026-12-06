@@ -429,6 +429,10 @@ pub struct Templates {
     /// The classes every wiki has in `cssclasses`.
     pub wiki_cssclasses: Vec<String>,
     /// The wiki templates, one per `category`. The first is the fallback.
+    /// A profile's own templates merge into the built-in ones by
+    /// `category`: the same category replaces it in place, a new one is
+    /// added at the end, so the built-in fallback stays first.
+    #[serde(deserialize_with = "merge_wiki")]
     pub wiki: Vec<WikiTemplate>,
     /// The frontmatter fields the `[!info|project-meta]` bar shows, in
     /// order, as `**Label** value` separated by ` · `.
@@ -475,6 +479,20 @@ pub struct WikiTemplate {
     /// built-in Bases apply.
     #[serde(default)]
     pub bases_from: String,
+}
+
+/// The built-in wiki templates with a profile's own merged in by
+/// `category` (see [`Templates::wiki`]).
+fn merge_wiki<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<WikiTemplate>, D::Error> {
+    let own = Vec::<WikiTemplate>::deserialize(d)?;
+    let mut all = Templates::default().wiki;
+    for t in own {
+        match all.iter_mut().find(|b| b.category == t.category) {
+            Some(slot) => *slot = t,
+            None => all.push(t),
+        }
+    }
+    Ok(all)
 }
 
 impl WikiTemplate {
@@ -1049,6 +1067,46 @@ mod tests {
             Profile::from_toml("colour = \"red\""),
             Err(ProfileError::Parse(_))
         ));
+    }
+
+    #[test]
+    fn own_wiki_templates_merge_into_the_built_in_ones() {
+        let built_in: Vec<String> = Profile::default()
+            .templates
+            .wiki
+            .iter()
+            .map(|t| t.category.clone())
+            .collect();
+        // A new category is added at the end: the built-in fallback stays first.
+        let p = Profile::from_toml(
+            "[[templates.wiki]]\ncategory = \"work\"\ntype = \"project\"\nbases_from = \"dossiers/ai-minuut\"\n",
+        )
+        .unwrap();
+        let cats: Vec<&str> = p
+            .templates
+            .wiki
+            .iter()
+            .map(|t| t.category.as_str())
+            .collect();
+        assert_eq!(cats.len(), built_in.len() + 1);
+        assert_eq!(
+            cats[..built_in.len()],
+            built_in.iter().map(String::as_str).collect::<Vec<_>>()[..]
+        );
+        assert_eq!(cats.last(), Some(&"work"));
+        // The same category replaces the built-in one in place.
+        let p = Profile::from_toml(
+            "[[templates.wiki]]\ncategory = \"dossier\"\ntype = \"topic\"\nblocks = [\"toc\"]\n",
+        )
+        .unwrap();
+        assert_eq!(p.templates.wiki.len(), built_in.len());
+        assert_eq!(p.templates.wiki[0].category, "dossier");
+        assert_eq!(p.templates.wiki[0].kind, "topic");
+        assert_eq!(p.templates.wiki[0].blocks, vec!["toc".to_string()]);
+        assert_eq!(
+            p.templates.wiki[1..],
+            Profile::default().templates.wiki[1..]
+        );
     }
 
     #[test]

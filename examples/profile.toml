@@ -117,7 +117,9 @@ project_meta = ["status", "start"]
 # [templates.project_meta_values]
 # active = "actief"
 
-# One wiki template per category; the first is the fallback. A new wiki
+# One wiki template per category; the first is the fallback. Your own
+# templates merge into these by category: the same category replaces one,
+# a new category is added after them. A new wiki
 # under `folder` gets that template; otherwise it goes to folders.dossiers.
 # `frontmatter` may use {title}, {date}, {month} (YYYY-MM) and {id}. layout.add, when it
 # matches the folder, replaces these lines. `blocks` lists the wiki's blocks

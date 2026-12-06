@@ -130,7 +130,7 @@ project_meta = ["status", "start"]  # frontmatter fields of the [!info|project-m
 # client = "Opdrachtgever"
 # [templates.project_meta_values]   # frontmatter value → shown value
 # active = "actief"
-# [[templates.wiki]]: category, type, folder, frontmatter, blocks, task_category, bases_from (a reference wiki whose Bases and anchors new and fixed wikis copy) — one per category
+# [[templates.wiki]]: category, type, folder, frontmatter, blocks, task_category, bases_from (a reference wiki whose Bases and anchors new and fixed wikis copy) — one per category; a profile's own templates merge into the built-in ones by category (same category replaces it in place, a new one is added after them, so dossier stays the fallback)
 # (dossier, project, person, organization; see examples/profile.toml)
 
 [identity]                        # frontmatter fields that identify a note vault-wide
