@@ -3,7 +3,7 @@
 //! turns every other section into a bubble on the note's date, so nothing
 //! of it is lost and it takes its place in the timeline.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::folders::dated;
 use super::notes::{is_section_heading, prose_lines};
@@ -11,58 +11,223 @@ use super::{Finding, Snapshot, finding};
 use crate::activity::{Bubble, Provenance, Speaker, render_bubble_with, render_day_header};
 use crate::date::{Date, DateTime, Time};
 use crate::frontmatter;
+use crate::links::{LinkIndex, rewrite_links};
+use crate::markdown_links::{self, PathIndex, rewrite_destinations};
 use crate::profile::Profile;
 use crate::writeset::{Change, WriteSet};
 
 pub const RULE: &str = "event-sections";
 
-/// The `[[note#Heading]]` links of the snapshot, as (note name, heading),
-/// both lowercase. A fix that removes a linked heading would break them.
-pub(super) fn heading_links(snapshot: &Snapshot) -> BTreeSet<(String, String)> {
-    let mut out = BTreeSet::new();
+/// The `[[note#Heading]]` links of the snapshot: (note name, anchor), both
+/// lowercase, to the notes that hold such a link. A fix that removes a
+/// linked heading must change those links or it breaks them.
+pub(super) type HeadingLinks = BTreeMap<(String, String), BTreeSet<String>>;
+
+pub(super) fn heading_links(snapshot: &Snapshot) -> HeadingLinks {
+    let mut out = HeadingLinks::new();
     for (path, text) in &snapshot.notes {
-        let own = stem(path);
-        let mut add = |target: &str, headings: &str| {
-            let note = if target.trim().is_empty() {
-                own.clone()
-            } else {
-                stem(target.trim())
-            };
-            for heading in headings.split('#') {
-                out.insert((note.clone(), anchor(heading)));
-            }
-        };
-        // Wikilinks and embeds; a table writes the alias pipe as `\|`.
-        let mut rest = text.as_str();
-        while let Some(at) = rest.find("[[") {
-            rest = &rest[at + 2..];
-            let Some(end) = rest.find("]]") else { break };
-            let inner = rest[..end].split('|').next().unwrap_or("");
-            let inner = inner.strip_suffix('\\').unwrap_or(inner);
-            rest = &rest[end + 2..];
-            if let Some((target, headings)) = inner.split_once('#') {
-                add(target, headings);
-            }
-        }
-        // Markdown links: `[text](path.md#Heading)`, percent-encoded.
-        let mut rest = text.as_str();
-        while let Some(at) = rest.find("](") {
-            rest = &rest[at + 2..];
-            let Some(end) = rest.find(')') else { break };
-            let inner = rest[..end]
-                .trim()
-                .trim_start_matches('<')
-                .trim_end_matches('>');
-            rest = &rest[end + 1..];
-            if inner.contains("://") {
-                continue;
-            }
-            if let Some((target, headings)) = inner.split_once('#') {
-                add(&percent_decode(target), &percent_decode(headings));
-            }
+        for key in links_in(path, text) {
+            out.entry(key).or_default().insert(path.clone());
         }
     }
     out
+}
+
+/// What the notes link to, for a fix that moves sections.
+pub(super) struct LinkContext<'a> {
+    pub linked: &'a HeadingLinks,
+    pub notes: &'a BTreeMap<String, String>,
+    pub index: &'a LinkIndex<'a>,
+    pub paths: &'a PathIndex<'a>,
+}
+
+/// The (note name, anchor) pairs one note links to.
+fn links_in(path: &str, text: &str) -> BTreeSet<(String, String)> {
+    let own = stem(path);
+    let mut out = BTreeSet::new();
+    let mut add = |target: &str, fragment: &str| {
+        let Some(headings) = fragment.strip_prefix('#') else {
+            return;
+        };
+        let note = if target.trim().is_empty() {
+            own.clone()
+        } else {
+            stem(target.trim())
+        };
+        for heading in headings.split('#') {
+            out.insert((note.clone(), anchor(heading)));
+        }
+    };
+    // Links outside code only: Obsidian does not follow the rest.
+    for link in crate::links::wikilinks(text) {
+        add(link.target, link.fragment);
+    }
+    for link in markdown_links::markdown_links(text) {
+        if link.dest.starts_with('#') {
+            add("", &percent_decode(link.dest));
+        } else if let Some((target, fragment)) = link.target() {
+            add(&target, &percent_decode(fragment));
+        }
+    }
+    // A raw scan of the text outside code finds the forms the parsers skip
+    // (`[a [b]](x.md#H)`, `[[x#H|[b]]]`, `[a]: x.md#H`): the post-check
+    // then keeps the note rather than break such a link.
+    let text = without_code(text);
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("[[") {
+        rest = &rest[at + 2..];
+        let Some(end) = rest.find("]]") else { break };
+        let inner = rest[..end].split('|').next().unwrap_or("");
+        let inner = inner.strip_suffix('\\').unwrap_or(inner);
+        rest = &rest[end + 2..];
+        if let Some(at) = inner.find('#') {
+            add(&inner[..at], &inner[at..]);
+        }
+    }
+    let mut dests: Vec<&str> = Vec::new();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("](") {
+        rest = &rest[at + 2..];
+        let Some(end) = rest.find(')') else { break };
+        dests.push(&rest[..end]);
+        rest = &rest[end + 1..];
+    }
+    for line in text.lines() {
+        let line = line.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+        if line.starts_with('[')
+            && let Some(at) = line.find("]:")
+        {
+            dests.push(line[at + 2..].split_whitespace().next().unwrap_or(""));
+        }
+    }
+    for dest in dests {
+        let dest = dest.trim().trim_start_matches('<').trim_end_matches('>');
+        if dest.contains("://") {
+            continue;
+        }
+        if let Some(at) = dest.find('#') {
+            add(&percent_decode(&dest[..at]), &percent_decode(&dest[at..]));
+        }
+    }
+    out
+}
+
+/// The text with fenced code and inline code blanked out, lines kept.
+fn without_code(text: &str) -> String {
+    let mut fences = crate::links::Fences::default();
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if fences.is_code(line) {
+            out.push('\n');
+            continue;
+        }
+        let bytes = line.as_bytes();
+        let (mut i, mut from) = (0, 0);
+        while i < bytes.len() {
+            if bytes[i] == b'`' {
+                let end = crate::links::code_span_end(bytes, i);
+                out.push_str(&line[from..i]);
+                out.push(' ');
+                i = end;
+                from = end;
+            } else {
+                i += 1;
+            }
+        }
+        out.push_str(&line[from..]);
+    }
+    out
+}
+
+/// A block id for a section that loses its heading: the name in lowercase
+/// letters, digits and dashes, unlike every id in `taken`.
+fn block_id(name: &str, taken: &BTreeSet<String>) -> String {
+    let mut base = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            base.push(c);
+        } else if !base.is_empty() && !base.ends_with('-') {
+            base.push('-');
+        }
+    }
+    let base = match base.trim_end_matches('-') {
+        "" => "section".to_string(),
+        b => b.to_string(),
+    };
+    let mut id = base.clone();
+    let mut n = 2;
+    while taken.contains(&id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    id
+}
+
+/// The block ids a note already holds, lowercase, without the `^`.
+fn block_ids(text: &str) -> BTreeSet<String> {
+    text.lines()
+        .filter_map(|l| l.split_whitespace().last())
+        .filter_map(|w| w.strip_prefix('^'))
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// `text` (the note at `source`) with each link to a heading of the note at
+/// `own` that `moved` holds (anchor → block id) pointed at the block id.
+fn relink(
+    ctx: &LinkContext,
+    own: &str,
+    source: &str,
+    text: &str,
+    moved: &BTreeMap<String, String>,
+) -> String {
+    let id_for = |fragment: &str| {
+        let heading = fragment.strip_prefix('#')?;
+        if heading.contains('#') {
+            return None;
+        }
+        moved.get(&anchor(heading))
+    };
+    let text = rewrite_links(text, |link| {
+        let target = link.target.trim();
+        let file = if target.is_empty() {
+            Some(source)
+        } else {
+            ctx.index.resolve(target)
+        };
+        if file != Some(own) {
+            return None;
+        }
+        let id = id_for(link.fragment)?;
+        let bang = if link.embed { "!" } else { "" };
+        let alias = match link.alias {
+            Some(a) => format!("{}{a}", if link.escaped_pipe { "\\|" } else { "|" }),
+            None => String::new(),
+        };
+        Some(format!("{bang}[[{}#^{id}{alias}]]", link.target))
+    });
+    rewrite_destinations(&text, |link| {
+        let (path, fragment) = match link.dest.find('#') {
+            Some(at) => link.dest.split_at(at),
+            None => return None,
+        };
+        let file = if path.is_empty() {
+            Some(source)
+        } else {
+            let (decoded, _) = link.target()?;
+            markdown_links::resolve(ctx.paths, ctx.index, source, &decoded).map(|(f, _)| f)
+        };
+        if file != Some(own) {
+            return None;
+        }
+        let id = id_for(&percent_decode(fragment))?;
+        Some(if link.angle {
+            format!("<{path}#^{id}>")
+        } else {
+            format!("{path}#^{id}")
+        })
+    })
 }
 
 /// A link anchor the way Obsidian matches it: block ids as they are,
@@ -140,7 +305,7 @@ pub(super) fn check_note(
     profile: &Profile,
     path: &str,
     text: &str,
-    linked: &BTreeSet<(String, String)>,
+    ctx: &LinkContext,
     out: &mut Vec<Finding>,
 ) {
     let heading = format!("## {}", profile.activity.heading);
@@ -179,11 +344,11 @@ pub(super) fn check_note(
             quoted(&mut allowed.iter().map(String::as_str))
         }
     );
-    // A heading other notes link to stays until those links are changed.
     // The note answers to its name and its aliases.
-    let mut names = vec![stem(path)];
+    let own = stem(path);
+    let mut aliases = Vec::new();
     for key in ["aliases", "alias"] {
-        names.extend(
+        aliases.extend(
             frontmatter::list(text, key)
                 .unwrap_or_default()
                 .iter()
@@ -192,33 +357,30 @@ pub(super) fn check_note(
     }
     let is_linked = |anchor_text: &str| {
         let a = anchor(anchor_text);
-        names
-            .iter()
-            .any(|n| linked.contains(&(n.clone(), a.clone())))
+        std::iter::once(&own)
+            .chain(&aliases)
+            .any(|n| ctx.linked.contains_key(&(n.clone(), a.clone())))
     };
-    let fix = (!extra.iter().any(|(_, name)| is_linked(name)))
-        .then(|| {
-            plan(
-                profile,
-                path,
-                text,
-                &Layout {
-                    lines: &lines,
-                    act,
-                    sections: &sections,
-                    extra: &extra,
-                },
-                &is_linked,
-            )
-        })
-        .flatten()
-        .map(|after| {
-            WriteSet::single(Change::Replace {
-                path: path.to_string(),
-                before: text.to_string(),
-                after,
-            })
-        });
+    let planned = fix_for(
+        profile,
+        path,
+        text,
+        ctx,
+        &Layout {
+            lines: &lines,
+            act,
+            sections: &sections,
+            extra: &extra,
+            ids: &[],
+        },
+        &aliases,
+        &is_linked,
+    );
+    let message = match &planned {
+        Ok(_) => message,
+        Err(why) => format!("{message} No fix: {why}."),
+    };
+    let fix = planned.ok();
     out.extend(finding(
         profile,
         RULE,
@@ -227,6 +389,104 @@ pub(super) fn check_note(
         message,
         fix,
     ));
+}
+
+/// The fix: the note with its extra sections as bubbles and every link to
+/// one of their headings pointed at the block id its bubble gets.
+#[allow(clippy::too_many_arguments)]
+fn fix_for(
+    profile: &Profile,
+    path: &str,
+    text: &str,
+    ctx: &LinkContext,
+    layout: &Layout,
+    aliases: &[String],
+    is_linked: &dyn Fn(&str) -> bool,
+) -> Result<WriteSet, String> {
+    let own = stem(path);
+    let mut taken = block_ids(text);
+    // Anchor of a linked section → the block id of its bubble.
+    let mut moved: BTreeMap<String, String> = BTreeMap::new();
+    let mut ids = Vec::with_capacity(layout.extra.len());
+    for &(_, name) in layout.extra {
+        let a = anchor(name);
+        if aliases
+            .iter()
+            .any(|n| ctx.linked.contains_key(&(n.clone(), a.clone())))
+        {
+            return Err(format!("other notes link to \"{name}\" through an alias"));
+        }
+        if !ctx.linked.contains_key(&(own.clone(), a.clone())) {
+            ids.push(None);
+            continue;
+        }
+        // A heading of the same name that stays would take the links over.
+        let same = layout
+            .lines
+            .iter()
+            .filter(|(_, l)| {
+                let t = l.trim_start_matches(' ');
+                let hashes = t.len() - t.trim_start_matches('#').len();
+                l.len() - t.len() <= 3
+                    && (1..=6).contains(&hashes)
+                    && t[hashes..].starts_with([' ', '\t'])
+                    && anchor(section_name(&t[hashes..])) == a
+            })
+            .count();
+        if same > 1 {
+            return Err(format!("two headings are named \"{name}\""));
+        }
+        let id = block_id(name, &taken);
+        taken.insert(id.clone());
+        moved.insert(a, id.clone());
+        ids.push(Some(id));
+    }
+    let after = plan(
+        profile,
+        path,
+        text,
+        &Layout {
+            ids: &ids,
+            ..*layout
+        },
+        is_linked,
+    )?;
+    let after = relink(ctx, path, path, &after, &moved);
+    let mut changes = vec![(path.to_string(), text.to_string(), after)];
+    let sources: BTreeSet<&String> = moved
+        .keys()
+        .filter_map(|a| ctx.linked.get(&(own.clone(), a.clone())))
+        .flatten()
+        .filter(|s| s.as_str() != path)
+        .collect();
+    for source in sources {
+        let Some(before) = ctx.notes.get(source) else {
+            continue;
+        };
+        let after = relink(ctx, path, source, before, &moved);
+        changes.push((source.clone(), before.clone(), after));
+    }
+    // A link the rewrite could not resolve would break: leave the note.
+    for (source, _, after) in &changes {
+        let left = links_in(source, after);
+        if let Some(a) = moved
+            .keys()
+            .find(|a| left.contains(&(own.clone(), (*a).clone())))
+        {
+            return Err(format!("a link to \"{a}\" in {source} cannot be updated"));
+        }
+    }
+    Ok(WriteSet {
+        changes: changes
+            .into_iter()
+            .filter(|(_, before, after)| before != after)
+            .map(|(path, before, after)| Change::Replace {
+                path,
+                before,
+                after,
+            })
+            .collect(),
+    })
 }
 
 /// The date the bubbles get: `event_date`, else `created`, else the date in
@@ -260,6 +520,8 @@ struct Layout<'a> {
     sections: &'a [(usize, &'a str)],
     /// The sections the profile does not allow.
     extra: &'a [(usize, &'a str)],
+    /// Per extra section, the block id its bubble gets when it is linked.
+    ids: &'a [Option<String>],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -286,17 +548,18 @@ fn plan(
     text: &str,
     layout: &Layout,
     is_linked: &dyn Fn(&str) -> bool,
-) -> Option<String> {
+) -> Result<String, String> {
     let Layout {
         lines,
         act,
         sections,
         extra,
+        ids,
     } = *layout;
     if lines[act + 1..].iter().any(|(_, l)| is_section_heading(l)) {
-        return None;
+        return Err(format!("a section follows {}", profile.activity.heading));
     }
-    let date = note_date(path, text)?;
+    let date = note_date(path, text).ok_or("the note has no date")?;
     let chunks: Vec<&str> = text.split_inclusive('\n').collect();
     let bare = |i: usize| chunks[i].trim_end_matches(['\n', '\r']);
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -314,7 +577,7 @@ fn plan(
     // A comment over more than one line may span a section or hide the
     // day the bubbles go to; one closed on its own line is harmless.
     if text.lines().any(open_comment) {
-        return None;
+        return Err("a comment spans lines".into());
     }
     let at = DateTime {
         date,
@@ -326,7 +589,7 @@ fn plan(
     };
     let mut removed = vec![false; chunks.len()];
     let mut bubbles = Vec::new();
-    for &(i, name) in extra {
+    for (k, &(i, name)) in extra.iter().enumerate() {
         let start = lines[i].0 - 1;
         // A section ends at the next `##` heading above Activity.
         let end = sections
@@ -336,7 +599,8 @@ fn plan(
         let body: Vec<&str> = (start + 1..end).map(bare).collect();
         // A bare `[!` line would open a callout inside the bubble; a `#`
         // or setext title would leave the note's structure; a linked
-        // sub-heading or block id would lose its link.
+        // sub-heading would lose its link. A block id moves along: inside
+        // the bubble it still names that text.
         let prose: Vec<&str> = lines[i + 1..]
             .iter()
             .take_while(|(n, _)| *n - 1 < end)
@@ -346,7 +610,7 @@ fn plan(
             .iter()
             .any(|l| callout_head(l) || l.trim_start().starts_with("[!"))
         {
-            return None;
+            return Err(format!("\"{name}\" holds a callout"));
         }
         let mut previous = "";
         for &line in &prose {
@@ -359,29 +623,39 @@ fn plan(
                     && (after.is_empty() || after.starts_with([' ', '\t']))
                     && (hashes <= 2 || is_linked(section_name(after)))
                 {
-                    return None;
+                    return Err(if hashes <= 2 {
+                        format!("\"{name}\" holds a top-level heading")
+                    } else {
+                        format!("other notes link to \"{}\"", section_name(after))
+                    });
                 }
                 let underline = t.trim_end();
                 if !previous.trim().is_empty()
                     && !underline.is_empty()
                     && (underline.chars().all(|c| c == '=') || underline.chars().all(|c| c == '-'))
                 {
-                    return None;
+                    return Err(format!("\"{name}\" holds an underlined heading"));
                 }
-            }
-            if let Some(id) = line
-                .split_whitespace()
-                .last()
-                .filter(|w| w.starts_with('^') && w.len() > 1)
-                && is_linked(id)
-            {
-                return None;
             }
             previous = line;
         }
-        if let Some(from) = body.iter().position(|l| !l.trim().is_empty()) {
-            let to = body.iter().rposition(|l| !l.trim().is_empty())?;
-            let text = format!("**{name}**\n\n{}", body[from..=to].join("\n"));
+        let title = match ids.get(k).and_then(Option::as_ref) {
+            Some(id) => format!("**{name}** ^{id}"),
+            None => format!("**{name}**"),
+        };
+        let from = body.iter().position(|l| !l.trim().is_empty());
+        // A linked section keeps a bubble, even an empty one, for its id.
+        if from.is_some() || title.contains(" ^") {
+            let text = match from {
+                Some(from) => {
+                    let to = body
+                        .iter()
+                        .rposition(|l| !l.trim().is_empty())
+                        .unwrap_or(from);
+                    format!("{title}\n\n{}", body[from..=to].join("\n"))
+                }
+                None => title,
+            };
             let bubble = Bubble {
                 at,
                 speaker: Speaker::Human,
@@ -389,7 +663,10 @@ fn plan(
                 source: "Note to Bubbles",
                 text: &text,
             };
-            bubbles.push(render_bubble_with(profile, &bubble, &provenance).ok()?);
+            bubbles.push(
+                render_bubble_with(profile, &bubble, &provenance)
+                    .map_err(|_| format!("\"{name}\" cannot be written as a bubble"))?,
+            );
         }
         removed[start..end].iter_mut().for_each(|r| *r = true);
     }
@@ -398,8 +675,9 @@ fn plan(
     let mut days = Vec::new();
     for &(n, line) in &lines[act + 1..] {
         if let Some(rest) = line.trim_end_matches('\r').strip_prefix(&day_prefix) {
-            let (value, _) = rest.split_once(']')?;
-            days.push((n - 1, Date::parse(value).ok()?));
+            let bad = || format!("a day header on line {n} has no readable date");
+            let (value, _) = rest.split_once(']').ok_or_else(bad)?;
+            days.push((n - 1, Date::parse(value).map_err(|_| bad())?));
         }
     }
     let place = if bubbles.is_empty() {
@@ -457,7 +735,7 @@ fn plan(
             "{newline}{newline}{header}{newline}{newline}{block}{newline}"
         ));
     }
-    Some(out)
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -656,8 +934,10 @@ mod tests {
                 "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Context\n\n[[#Result]] x\n\n## Result\n\n{extra}\n\n## Activity\n{activity}"
             )
         };
-        // A heading the note itself links to.
-        assert!(run(&base("Paid.", ""))[0].fix.is_none());
+        // A heading the note itself links to: the link follows a block id.
+        let after = apply(&run(&base("Paid.", ""))[0]);
+        assert!(after.contains("[[#^result]] x"), "{after}");
+        assert!(after.contains("> **Result** ^result\n"), "{after}");
         let unlinked =
             |extra: &str, activity: &str| base(extra, activity).replace("[[#Result]] ", "");
         assert!(run(&unlinked("Paid.", ""))[0].fix.is_some());
@@ -689,9 +969,9 @@ mod tests {
             peers: Default::default(),
         };
         let links = heading_links(&snapshot);
-        assert!(links.contains(&("20261112-x".into(), "result".into())));
-        assert!(links.contains(&("y".into(), "one".into())));
-        assert!(links.contains(&("y".into(), "two".into())));
+        assert!(links.contains_key(&("20261112-x".into(), "result".into())));
+        assert!(links.contains_key(&("y".into(), "one".into())));
+        assert!(links.contains_key(&("y".into(), "two".into())));
     }
 
     #[test]
@@ -706,22 +986,112 @@ mod tests {
         assert!(after.find(OLD_DAY).unwrap() > fence, "{after}");
     }
 
+    fn changed(f: &Finding, path: &str) -> String {
+        let fix = f.fix.as_ref().expect("a fix");
+        for change in &fix.changes {
+            if let Change::Replace { path: p, after, .. } = change
+                && p == path
+            {
+                return after.clone();
+            }
+        }
+        panic!("no change to {path}: {fix:?}")
+    }
+
     #[test]
-    fn every_link_form_to_a_removed_heading_keeps_the_section() {
-        let note = "---\naliases: [Payday]\nevent_date: 2026-11-12\n---\n\n# X\n\n## Q: result\n\n### Sub\n\nPaid. ^abc\n\n## Activity\n";
+    fn links_to_a_removed_heading_follow_a_block_id() {
+        let note = "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Q: result\n\nPaid. ^abc\n\n## Activity\n";
         let p = Profile::default();
-        assert!(run_notes(&p, note, &[])[0].fix.is_some());
-        for link in [
-            "| [[20261112-x#Q result\\|r]] |",
-            "[r](20261112-x.md#Q%20result)",
-            "[r](e/20261112-x/20261112-x.md#Q%20result)",
-            "[[Payday#Q result]]",
-            "[[20261112-x#Sub]]",
-            "[[20261112-x#^abc]]",
+        for (link, want) in [
+            (
+                "| [[20261112-x#Q result\\|r]] |",
+                "| [[20261112-x#^q-result\\|r]] |",
+            ),
+            ("![[20261112-x#Q result]]", "![[20261112-x#^q-result]]"),
+            (
+                "[[e/20261112-x/20261112-x#Q result|r]]",
+                "[[e/20261112-x/20261112-x#^q-result|r]]",
+            ),
+            (
+                "[r](20261112-x.md#Q%20result)",
+                "[r](20261112-x.md#^q-result)",
+            ),
+            (
+                "[r](<../e/20261112-x/20261112-x.md#Q result>)",
+                "[r](<../e/20261112-x/20261112-x.md#^q-result>)",
+            ),
+            ("[[20261112-x#^abc]]", "[[20261112-x#^abc]]"),
+        ] {
+            let found = run_notes(&p, note, &[("o/Other.md", link)]);
+            let fix = found[0].fix.as_ref().expect(link);
+            let own = changed(&found[0], PATH);
+            assert!(own.contains("Paid. ^abc"), "{own}");
+            if link == want {
+                assert_eq!(fix.changes.len(), 1, "{link}");
+            } else {
+                assert!(own.contains("> **Q: result** ^q-result\n"), "{own}");
+                assert_eq!(changed(&found[0], "o/Other.md"), want);
+            }
+        }
+        // Links in code are no links: they stay as they are.
+        let code = "`[[20261112-x#Q result]]`\n```\n[[20261112-x#Q result]]\n```\n";
+        let found = run_notes(&p, note, &[("o/Other.md", code)]);
+        assert_eq!(found[0].fix.as_ref().expect("a fix").changes.len(), 1);
+    }
+
+    #[test]
+    fn block_ids_stay_unique() {
+        let taken: BTreeSet<String> = ["result".to_string(), "result-2".to_string()].into();
+        assert_eq!(block_id("Result", &taken), "result-3");
+        assert_eq!(block_id("Één — ✓", &BTreeSet::new()), "n");
+        assert_eq!(block_id("—", &BTreeSet::new()), "section");
+        let note = "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Context\n\nSee x ^result\n\n## Result\n\n## Activity\n";
+        let found = run_notes(
+            &Profile::default(),
+            note,
+            &[("o/O.md", "[[20261112-x#Result]]")],
+        );
+        let own = changed(&found[0], PATH);
+        assert!(own.contains("> **Result** ^result-2\n"), "{own}");
+        assert_eq!(changed(&found[0], "o/O.md"), "[[20261112-x#^result-2]]");
+    }
+
+    #[test]
+    fn unsafe_links_keep_the_note_with_a_reason() {
+        let note = "---\naliases: [Payday]\nevent_date: 2026-11-12\n---\n\n# X\n\n## Result\n\n### Sub\n\nPaid.\n\n## Activity\n";
+        let p = Profile::default();
+        for (link, why) in [
+            ("[[Payday#Result]]", "through an alias"),
+            ("[[20261112-x#Sub]]", "other notes link to \"Sub\""),
         ] {
             let found = run_notes(&p, note, &[("o/Other.md", link)]);
             assert!(found[0].fix.is_none(), "{link}");
+            assert!(found[0].message.contains(why), "{}", found[0].message);
         }
+        // Forms the link parsers skip are refused, not broken.
+        let note =
+            "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Q: result\n\nPaid.\n\n## Activity\n";
+        for link in [
+            "[see [x]](20261112-x.md#Q%20result)",
+            "[[20261112-x#Q result|[r]]]",
+            "[r][a]\n\n[a]: 20261112-x.md#Q%20result",
+        ] {
+            let found = run_notes(&p, note, &[("o/Other.md", link)]);
+            assert!(found[0].fix.is_none(), "{link}");
+            assert!(
+                found[0].message.contains("cannot be updated"),
+                "{}",
+                found[0].message
+            );
+        }
+        let twice = "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Result\n\nA\n\n## Result\n\nB\n\n## Activity\n";
+        let found = run_notes(&p, twice, &[("o/Other.md", "[[20261112-x#Result]]")]);
+        assert!(
+            found[0].message.contains("two headings"),
+            "{}",
+            found[0].message
+        );
+        assert!(found[0].fix.is_none());
     }
 
     #[test]

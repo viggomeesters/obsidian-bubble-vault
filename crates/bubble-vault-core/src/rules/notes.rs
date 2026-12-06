@@ -59,7 +59,13 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         activity(profile, path, text, at, event, &mut out);
         if event {
             event_loose(profile, path, text, at, &mut out);
-            super::event_sections::check_note(profile, path, text, &linked, &mut out);
+            let ctx = super::event_sections::LinkContext {
+                linked: &linked,
+                notes: &snapshot.notes,
+                index: &index,
+                paths: &paths,
+            };
+            super::event_sections::check_note(profile, path, text, &ctx, &mut out);
         }
         links(profile, path, text, &index, &mut out);
         broken_markdown_links(profile, path, text, &paths, &index, &mut out);
