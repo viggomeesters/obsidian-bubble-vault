@@ -8,15 +8,19 @@
 //! - `schema-unique`: two notes a rule matches share the value of a field in
 //!   its `unique` list; the later note by path is reported.
 //!
-//! None of them has a fix: the right value is not in the note. The rules
-//! are silent while `[schema]` is empty.
+//! `schema-required` has a fix when a matching rule names a `defaults`
+//! value for the field: it writes that value (and a frontmatter block when
+//! the note has none). A field several rules require is reported once.
+//! The other rules have no fix: the right value is not in the note. The
+//! rules are silent while `[schema]` is empty.
 
 use std::collections::BTreeMap;
 
 use super::{Finding, Snapshot, finding};
 use crate::date::Date;
-use crate::frontmatter;
+use crate::frontmatter::{self, yaml_string};
 use crate::profile::{FieldFormat, Profile, SchemaRule};
+use crate::writeset::{Change, WriteSet};
 
 pub const REQUIRED: &str = "schema-required";
 pub const VALUE: &str = "schema-value";
@@ -51,23 +55,27 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                 ));
             }
         }
+        // Missing required fields, once each: the scope of the first rule
+        // that requires it and every rule's default, in rule order.
+        let mut missing: Vec<(&str, String, Vec<&str>)> = Vec::new();
+        // The allowed lists of every matching rule, per field.
+        let mut allowed_by: BTreeMap<&str, Vec<&Vec<String>>> = BTreeMap::new();
         for (index, rule) in schema.rules.iter().enumerate() {
             if !matches(rule, path, text) {
                 continue;
             }
             for field in &rule.required {
-                if !filled(text, field) {
-                    out.extend(finding(
-                        profile,
-                        REQUIRED,
-                        path,
-                        None,
-                        format!("Missing `{field}`{}.", scope(rule)),
-                        None,
-                    ));
+                if filled(text, field) {
+                    continue;
+                }
+                let default = rule.defaults.get(field).map(String::as_str);
+                match missing.iter_mut().find(|(f, _, _)| f == field) {
+                    Some(entry) => entry.2.extend(default),
+                    None => missing.push((field, scope(rule), default.into_iter().collect())),
                 }
             }
             for (field, allowed) in &rule.values {
+                allowed_by.entry(field.as_str()).or_default().push(allowed);
                 for value in items(text, field) {
                     if !allowed.contains(&value) {
                         out.extend(finding(
@@ -109,8 +117,59 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                 }
             }
         }
+        for (field, scope, defaults) in missing {
+            // The first default every matching rule allows; a key present
+            // with an empty value or null is left to a person.
+            let allowed = allowed_by.get(field).map(Vec::as_slice).unwrap_or_default();
+            let bool_field = schema.formats.get(field) == Some(&FieldFormat::Bool);
+            let fix = defaults
+                .into_iter()
+                .find(|value| allowed.iter().all(|list| list.iter().any(|v| v == value)))
+                .filter(|_| !frontmatter::has(text, field))
+                .and_then(|value| {
+                    let rendered = if bool_field {
+                        value.to_string()
+                    } else {
+                        scalar_text(value)
+                    };
+                    frontmatter::set(text, field, Some(&rendered)).ok()
+                })
+                .map(|after| {
+                    WriteSet::single(Change::Replace {
+                        path: path.clone(),
+                        before: text.clone(),
+                        after,
+                    })
+                });
+            out.extend(finding(
+                profile,
+                REQUIRED,
+                path,
+                None,
+                format!("Missing `{field}`{scope}."),
+                fix,
+            ));
+        }
     }
     out
+}
+
+/// A default as YAML: a plain word as is, anything else quoted, so a
+/// value such as `true`, `12` or `a: b` stays the text it says.
+fn scalar_text(value: &str) -> String {
+    let word = value.chars().next().is_some_and(|c| c.is_alphabetic())
+        && value
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '-' || c == '_');
+    let keyword = matches!(
+        value.to_ascii_lowercase().as_str(),
+        "true" | "false" | "null" | "yes" | "no" | "on" | "off" | "y" | "n"
+    );
+    if word && !keyword {
+        value.to_string()
+    } else {
+        yaml_string(value)
+    }
 }
 
 /// True when the note sits in the rule's folder, is not excluded and has
@@ -206,19 +265,22 @@ pub(crate) fn scalar(text: &str, field: &str) -> Option<String> {
 
 /// How a rule's scope reads in a message: ` for type: task`.
 fn scope(rule: &SchemaRule) -> String {
-    let mut parts: Vec<String> = Vec::new();
+    let mut out = String::new();
     if !rule.folder.trim_matches('/').is_empty() {
-        parts.push(format!("in {}", rule.folder.trim_matches('/')));
+        out.push_str(&format!(" in {}", rule.folder.trim_matches('/')));
     }
-    parts.extend(rule.matches.iter().map(|(k, v)| format!("{k}: {v}")));
-    if parts.is_empty() {
-        String::new()
-    } else {
-        format!(" for {}", parts.join(", "))
+    if !rule.matches.is_empty() {
+        let parts: Vec<String> = rule
+            .matches
+            .iter()
+            .map(|(k, v)| format!("{k}: {v}"))
+            .collect();
+        out.push_str(&format!(" for {}", parts.join(", ")));
     }
+    out
 }
 
-fn fits(format: FieldFormat, value: &str) -> bool {
+pub(crate) fn fits(format: FieldFormat, value: &str) -> bool {
     match format {
         FieldFormat::Date => Date::parse(value).is_ok(),
         FieldFormat::Month => value.split_once('-').is_some_and(|(y, m)| {
@@ -235,7 +297,7 @@ fn fits(format: FieldFormat, value: &str) -> bool {
     }
 }
 
-fn describe(format: FieldFormat) -> &'static str {
+pub(crate) fn describe(format: FieldFormat) -> &'static str {
     match format {
         FieldFormat::Date => "a date (YYYY-MM-DD)",
         FieldFormat::Month => "a month (YYYY-MM)",
@@ -631,6 +693,198 @@ required = ["type"]
         ] {
             let error = Profile::from_toml(text).unwrap_err().to_string();
             assert!(error.contains(wanted), "{text}: {error}");
+        }
+    }
+
+    #[test]
+    fn defaults_fill_a_missing_required_field_once() {
+        let p = profile(
+            r#"
+[[schema.rules]]
+folder = "daily"
+required = ["type", "category"]
+defaults = { type = "entry", category = "daily" }
+
+[[schema.rules]]
+folder = "system"
+required = ["type", "category"]
+
+[[schema.rules]]
+match = { type = "generated-briefing" }
+required = ["category"]
+defaults = { category = "briefing" }
+
+[[schema.rules]]
+folder = "odd"
+required = ["flag", "label"]
+defaults = { flag = "true", label = "a: b" }
+"#,
+        );
+        let found = findings_for(
+            &p,
+            &[
+                ("daily/2026-01-01.md", "Plain text.\n"),
+                (
+                    "daily/2026-01-02.md",
+                    "---\ntype: entry\ncategory:\n---\nx\n",
+                ),
+                ("system/b.md", "---\ntype: generated-briefing\n---\n"),
+                ("system/c.md", "---\ntype: note\n---\n"),
+                ("odd/o.md", "---\nx: 1\n---\n"),
+            ],
+            None,
+        );
+        let fixed = |path: &str| -> Vec<Option<String>> {
+            found
+                .iter()
+                .filter(|f| f.rule == REQUIRED && f.path == path)
+                .map(|f| {
+                    f.fix.as_ref().map(|w| match &w.changes[0] {
+                        Change::Replace { after, .. } => after.clone(),
+                        other => panic!("{other:?}"),
+                    })
+                })
+                .collect()
+        };
+        // No frontmatter: a block with the field; each field its own fix.
+        assert_eq!(
+            fixed("daily/2026-01-01.md"),
+            vec![
+                Some("---\ntype: entry\n---\nPlain text.\n".to_string()),
+                Some("---\ncategory: daily\n---\nPlain text.\n".to_string()),
+            ]
+        );
+        // An empty value present is left to a person.
+        assert_eq!(fixed("daily/2026-01-02.md"), vec![None]);
+        // Reported once, by the folder rule, with the default of the other.
+        assert_eq!(
+            fixed("system/b.md"),
+            vec![Some(
+                "---\ntype: generated-briefing\ncategory: briefing\n---\n".to_string()
+            )]
+        );
+        let message = &found
+            .iter()
+            .find(|f| f.path == "system/b.md")
+            .unwrap()
+            .message;
+        assert_eq!(message, "Missing `category` in system.");
+        assert_eq!(fixed("system/c.md"), vec![None]);
+        // Values that YAML would read as something else are quoted.
+        assert_eq!(
+            fixed("odd/o.md"),
+            vec![
+                Some("---\nx: 1\nflag: \"true\"\n---\n".to_string()),
+                Some("---\nx: 1\nlabel: \"a: b\"\n---\n".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn defaults_respect_formats_and_every_matching_rule() {
+        let p = profile(
+            r#"
+[schema.formats]
+done = "bool"
+
+[[schema.rules]]
+folder = "t"
+required = ["done", "kind"]
+defaults = { done = "false", kind = "loose" }
+
+[[schema.rules]]
+folder = "t"
+match = { strict = "yes" }
+required = ["kind"]
+values = { kind = ["firm"] }
+
+[[schema.rules]]
+folder = "t"
+required = ["kind"]
+defaults = { kind = "firm" }
+"#,
+        );
+        let found = findings_for(
+            &p,
+            &[
+                (
+                    "t/a.md",
+                    "---
+x: 1
+---
+",
+                ),
+                (
+                    "t/b.md",
+                    "---
+strict: yes
+---
+",
+                ),
+            ],
+            None,
+        );
+        let fixes = |path: &str| -> Vec<Option<String>> {
+            found
+                .iter()
+                .filter(|f| f.rule == REQUIRED && f.path == path)
+                .map(|f| {
+                    f.fix.as_ref().map(|w| match &w.changes[0] {
+                        Change::Replace { after, .. } => after.clone(),
+                        other => panic!("{other:?}"),
+                    })
+                })
+                .collect()
+        };
+        // A bool default is written as a YAML bool, not as text.
+        assert_eq!(
+            fixes("t/a.md"),
+            vec![
+                Some("---\nx: 1\ndone: false\n---\n".to_string()),
+                Some("---\nx: 1\nkind: loose\n---\n".to_string()),
+            ]
+        );
+        // A default another matching rule does not allow gives way to the
+        // next rule's default.
+        assert_eq!(
+            fixes("t/b.md")[1],
+            Some("---\nstrict: yes\nkind: firm\n---\n".to_string())
+        );
+    }
+
+    #[test]
+    fn defaults_must_belong_to_required_and_values() {
+        for (toml, want) in [
+            (
+                "required = [\"a\"]\ndefaults = { b = \"x\" }",
+                "list \"b\" in required",
+            ),
+            (
+                "required = [\"a\"]\ndefaults = { a = \" x\" }",
+                "non-empty value",
+            ),
+            (
+                "required = [\"a\"]\ndefaults = { a = \"\" }",
+                "non-empty value",
+            ),
+            (
+                "required = [\"a\"]\nvalues = { a = [\"y\"] }\ndefaults = { a = \"x\" }",
+                "is not in",
+            ),
+            (
+                "required = [\"due\"]\ndefaults = { due = \"soon\" }",
+                "is not a date",
+            ),
+            (
+                "required = [\"done\"]\ndefaults = { done = \"yes\" }",
+                "is not true or false",
+            ),
+        ] {
+            let err = Profile::from_toml(&format!(
+                "[schema.formats]\ndue = \"date\"\ndone = \"bool\"\n\n[[schema.rules]]\n{toml}\n"
+            ))
+            .unwrap_err();
+            assert!(err.to_string().contains(want), "{toml}: {err}");
         }
     }
 }

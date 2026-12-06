@@ -173,7 +173,11 @@ pub fn set(note: &str, key: &str, value: Option<&str>) -> Result<String, Frontma
     let new_line = value.map(|v| format!("{key}: {v}{eol}"));
     let Some(close) = closing(&lines)? else {
         return Ok(match new_line {
-            Some(line) => format!("---{eol}{line}---{eol}{note}"),
+            // A byte-order mark stays the first character of the file.
+            Some(line) => match note.strip_prefix('\u{feff}') {
+                Some(rest) => format!("\u{feff}---{eol}{line}---{eol}{rest}"),
+                None => format!("---{eol}{line}---{eol}{note}"),
+            },
             None => note.to_string(),
         });
     };
@@ -293,6 +297,11 @@ mod tests {
         assert_eq!(
             set("# T\n", "status", Some("x")).unwrap(),
             "---\nstatus: x\n---\n# T\n"
+        );
+        // A byte-order mark stays in front of the new block.
+        assert_eq!(
+            set("\u{feff}# T\n", "status", Some("x")).unwrap(),
+            "\u{feff}---\nstatus: x\n---\n# T\n"
         );
         assert_eq!(set("# T\n", "status", None).unwrap(), "# T\n");
     }

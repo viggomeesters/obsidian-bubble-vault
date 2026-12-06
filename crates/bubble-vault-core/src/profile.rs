@@ -218,6 +218,9 @@ pub struct SchemaRule {
     /// Vault-relative path globs the rule leaves alone: `*` and `?` within
     /// one name, a `**` segment across folders (`**/extracted.md`).
     pub exclude: Vec<String>,
+    /// Values the `schema-required` fix writes for a missing required field
+    /// (`defaults = { type = "entry" }`); a field without one stays a report.
+    pub defaults: BTreeMap<String, String>,
 }
 
 /// How wikilinks are written.
@@ -866,6 +869,36 @@ impl Profile {
                 }
                 if allowed.iter().any(|v| v.trim().is_empty()) {
                     return Err(format!("{at}.values.{field}: an empty value is never held"));
+                }
+            }
+            for (field, value) in &rule.defaults {
+                if !rule.required.contains(field) {
+                    return Err(format!(
+                        "{at}.defaults.{field}: list {field:?} in required, or drop the default"
+                    ));
+                }
+                if value.trim().is_empty() || value.trim() != value || value.contains(['\n', '\r'])
+                {
+                    return Err(format!(
+                        "{at}.defaults.{field}: use a non-empty value on one line, without outer spaces"
+                    ));
+                }
+                if rule
+                    .values
+                    .get(field)
+                    .is_some_and(|allowed| !allowed.contains(value))
+                {
+                    return Err(format!(
+                        "{at}.defaults.{field} = {value:?} is not in {at}.values.{field}"
+                    ));
+                }
+                if let Some(format) = self.schema.formats.get(field)
+                    && !crate::rules::schema::fits(*format, value)
+                {
+                    return Err(format!(
+                        "{at}.defaults.{field} = {value:?} is not {}, as schema.formats.{field} asks",
+                        crate::rules::schema::describe(*format)
+                    ));
                 }
             }
             if rule.required.is_empty() && rule.values.is_empty() && rule.unique.is_empty() {
