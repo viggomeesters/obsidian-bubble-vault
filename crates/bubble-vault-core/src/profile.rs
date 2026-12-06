@@ -86,6 +86,9 @@ pub struct Activity {
     /// Zone of day headers and footer times: `""` (the writer's local
     /// time), `UTC`, `±HH:MM` or a POSIX TZ rule. See [`crate::zone`].
     pub timezone: String,
+    /// The `##` sections an event may hold above Activity. Any other
+    /// section there becomes a bubble (`event-sections`).
+    pub event_sections: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -672,6 +675,17 @@ impl Profile {
     /// Check the keys that have rules beyond their type.
     fn validate(&self) -> Result<(), String> {
         crate::zone::Zone::parse(&self.activity.timezone).map_err(|e| e.to_string())?;
+        for name in &self.activity.event_sections {
+            if name.trim().is_empty()
+                || name.trim() != name
+                || name.chars().any(char::is_control)
+                || name == &self.activity.heading
+            {
+                return Err(format!(
+                    "activity.event_sections holds {name:?}: use a one-line section name without outer spaces, other than activity.heading"
+                ));
+            }
+        }
         let templates = self.folders.templates.trim_matches('/');
         if !templates.is_empty() {
             if templates
@@ -1005,6 +1019,7 @@ impl Default for Activity {
             day_callout: "activity-day".into(),
             message_callout: "activity-message".into(),
             timezone: String::new(),
+            event_sections: vec!["Context".into()],
         }
     }
 }

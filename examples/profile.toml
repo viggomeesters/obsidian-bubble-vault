@@ -25,6 +25,7 @@ keep = []                         # globs name-case leaves alone, e.g. "HOME.md"
 heading = "Activity"
 day_callout = "activity-day"
 message_callout = "activity-message"
+event_sections = ["Context"]      # the ## sections an event may hold above Activity
 timezone = ""                     # day headers and footer times: "" = local time of the writer, "UTC", "+01:00" or a POSIX rule such as "CET-1CEST,M3.5.0,M10.5.0/3"
 
 [tasks]
@@ -221,6 +222,7 @@ wiki-base-views = "report"
 wiki-project-meta-missing = "report"
 internal-link-in-locations = "report"
 loose-activity-text = "report"
+event-sections = "report"
 project-meta-format = "report"
 index-missing-child = "off"
 index-dead-link = "off"

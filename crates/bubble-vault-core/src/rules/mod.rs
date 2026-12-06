@@ -2,6 +2,7 @@
 //! may carry a planned fix.
 
 pub mod empty_folder;
+pub mod event_sections;
 pub mod events;
 pub mod folders;
 pub mod layers;
