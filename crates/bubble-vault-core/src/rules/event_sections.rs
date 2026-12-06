@@ -80,6 +80,21 @@ fn anchor(text: &str) -> String {
         .to_lowercase()
 }
 
+/// Whether a line leaves a comment open: what remains after removing
+/// the `<!-- -->` and `%% %%` pairs closed on it still holds a marker.
+fn open_comment(line: &str) -> bool {
+    let mut rest = line.to_string();
+    for (open, close) in [("<!--", "-->"), ("%%", "%%")] {
+        while let Some(a) = rest.find(open) {
+            let Some(b) = rest[a + open.len()..].find(close) else {
+                break;
+            };
+            rest.replace_range(a..a + open.len() + b + close.len(), "");
+        }
+    }
+    rest.contains("<!--") || rest.contains("-->") || rest.contains("%%")
+}
+
 /// `Two%20Words` → `Two Words`; anything malformed stays as it is.
 fn percent_decode(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -296,8 +311,9 @@ fn plan(
     };
     // Zero-based raw line of the Activity heading.
     let act_raw = lines[act].0 - 1;
-    // A comment may span a section or hide the day the bubbles go to.
-    if text.contains("<!--") || text.contains("-->") || text.contains("%%") {
+    // A comment over more than one line may span a section or hide the
+    // day the bubbles go to; one closed on its own line is harmless.
+    if text.lines().any(open_comment) {
         return None;
     }
     let at = DateTime {
@@ -649,7 +665,7 @@ mod tests {
         for body in [
             "[!note] Hi",
             "<!-- open\n\nshut -->",
-            "%% hidden %%",
+            "%%\nhidden\n%%",
             "# Title",
         ] {
             assert!(run(&unlinked(body, ""))[0].fix.is_none(), "{body}");
@@ -722,6 +738,12 @@ mod tests {
             run(&base("x", &format!("\n%%\n{OLD_DAY}\n%%\n")))[0]
                 .fix
                 .is_none()
+        );
+        // A comment closed on its own line is fine.
+        assert!(
+            run(&base("x <!-- meta --> y %% note %%", ""))[0]
+                .fix
+                .is_some()
         );
         // An unlinked sub-heading moves along.
         assert!(run(&base("### Sub\n\nx", ""))[0].fix.is_some());
