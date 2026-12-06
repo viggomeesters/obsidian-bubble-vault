@@ -60,6 +60,11 @@ pub(crate) struct Fences {
 }
 
 impl Fences {
+    /// True while a fence is open.
+    pub(crate) fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
     /// True when `line` is a fence marker or sits inside a fence.
     pub(crate) fn is_code(&mut self, line: &str) -> bool {
         let body = strip_quotes(line);
