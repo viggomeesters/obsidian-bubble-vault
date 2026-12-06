@@ -50,6 +50,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `event-unassigned` no longer reports an event below a plain folder note inside a dossier (a sources index, say): an event counts as assigned once any folder above it has a dossier or contact wiki (#193).
 - The `schema-required` message reads `in daily` instead of `for in daily` (#181).
 - Adding frontmatter to a note that starts with a byte-order mark keeps the mark first in the file (#181).
 - A backtick line with a backtick in its info string (inline code such as ```` ```` x ```` ````) no longer opens a code block, as in CommonMark; bubbles and footers after such a line were read as code (#179).
