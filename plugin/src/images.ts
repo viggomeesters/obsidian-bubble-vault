@@ -101,7 +101,8 @@ export function inActivity(
 	let last = "";
 	for (const raw of lines) {
 		const text = raw.trimEnd();
-		const marker = /^\s*(`{3,}|~{3,})/.exec(text)?.[1];
+		// A backtick fence's info string holds no backtick (CommonMark).
+		const marker = /^\s*(`{3,}(?!.*`)|~{3,})/.exec(text)?.[1];
 		if (marker) {
 			if (fence === null) fence = marker;
 			else if (marker[0] === fence[0] && marker.length >= fence.length) fence = null;

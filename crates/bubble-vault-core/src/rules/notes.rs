@@ -309,7 +309,9 @@ fn activity(
                     .push("Bubble has no footer line (> *time · author · source*).".into());
                 if let Some(lines) = unquoted_to_footer(&raw, stop) {
                     repairs.insert(*number, lines);
-                } else if let Some(after) = legacy_footer(text, number - 1, stop) {
+                } else if let Some(after) = legacy_footer(text, number - 1, stop)
+                    .or_else(|| short_footer(text, number - 1, stop, last))
+                {
                     legacy.insert(*number, after);
                 }
             }
@@ -395,6 +397,64 @@ fn activity(
 /// the header label as author, or as a `` > `time · author · source` `` line
 /// right under the header. `None` for any other form, a missing part, or a
 /// bubble that would be left without a body.
+/// `text` with a two-part footer completed: `*time · source*` gets the
+/// header label as author, `*author · source*` (author equal to the label)
+/// gets `—` for the unknown time. `last` is the bubble's last prose line;
+/// `None` when the footer is any other form or sits in code.
+fn short_footer(text: &str, header: usize, stop: usize, last: &str) -> Option<String> {
+    let chunks: Vec<&str> = text.split_inclusive('\n').collect();
+    let bare = |i: usize| chunks[i].trim_end_matches(['\n', '\r']);
+    let label = bare(header).split_once("] ")?.1.trim();
+    if label.is_empty() || label.contains(['<', '*', '`']) {
+        return None;
+    }
+    let at = (header + 1..stop).rev().find(|&i| bare(i).trim() != ">")?;
+    if last.is_empty() || bare(at).trim_end() != last.trim_end() {
+        return None;
+    }
+    let inner = last.trim_end().strip_prefix("> *")?.strip_suffix('*')?;
+    let parts: Vec<&str> = inner.split(" · ").map(str::trim).collect();
+    let [first, source] = parts[..] else {
+        return None;
+    };
+    let usable = |p: &str| !p.is_empty() && !p.contains(['*', '`', '<', '>']) && !p.contains("{{");
+    if !usable(first) || !usable(source) {
+        return None;
+    }
+    let clock = |p: &str| {
+        p == "—"
+            || (p.len() == 5
+                && p.as_bytes()[2] == b':'
+                && p.bytes()
+                    .enumerate()
+                    .all(|(i, b)| i == 2 || b.is_ascii_digit()))
+    };
+    let footer = if clock(first) {
+        format!("> *{first} · {label} · {source}*")
+    } else if first == label {
+        format!("> *— · {label} · {source}*")
+    } else {
+        return None;
+    };
+    let newline = if chunks[at].ends_with("\r\n") {
+        "\r\n"
+    } else if chunks[at].ends_with('\n') {
+        "\n"
+    } else {
+        ""
+    };
+    let mut after = String::with_capacity(text.len() + label.len() + 4);
+    for (i, chunk) in chunks.iter().enumerate() {
+        if i == at {
+            after.push_str(&footer);
+            after.push_str(newline);
+        } else {
+            after.push_str(chunk);
+        }
+    }
+    Some(after)
+}
+
 fn legacy_footer(text: &str, header: usize, stop: usize) -> Option<String> {
     let chunks: Vec<&str> = text.split_inclusive('\n').collect();
     let bare = |i: usize| chunks[i].trim_end_matches(['\n', '\r']);
@@ -441,7 +501,7 @@ fn legacy_footer(text: &str, header: usize, stop: usize) -> Option<String> {
             continue;
         };
         let run = inner.chars().take_while(|&c| c == mark).count();
-        if run < 3 {
+        if run < 3 || (mark == '`' && inner[run..].contains('`')) {
             continue;
         }
         match open {
@@ -1097,6 +1157,49 @@ mod tests {
             panic!()
         };
         Some(after.clone())
+    }
+
+    #[test]
+    fn two_part_footer_gets_the_missing_part() {
+        let note = |footer: &str| {
+            format!(
+                "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> Hi.\n>\n> *{footer}*\n"
+            )
+        };
+        assert_eq!(
+            fixed(&note("07:27 · Obsidian")),
+            Some(note("07:27 · Viggo · Obsidian"))
+        );
+        assert_eq!(
+            fixed(&note("Viggo · Claude Code")),
+            Some(note("— · Viggo · Claude Code"))
+        );
+        assert!(run(&[("n.md", &note("— · Viggo · Claude Code"))], &[]).is_empty());
+        let crlf = note("07:27 · Obsidian").replace('\n', "\r\n");
+        assert_eq!(
+            fixed(&crlf),
+            Some(note("07:27 · Viggo · Obsidian").replace('\n', "\r\n"))
+        );
+        // Another author, an unknown first part, or a footer in code stays a report.
+        for footer in [
+            "Alex · Claude Code",
+            "gisteren · Obsidian",
+            "07:27 · <b>x</b>",
+        ] {
+            assert_eq!(fixed(&note(footer)), None, "{footer}");
+        }
+        let code = format!(
+            "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> ```\n> *07:27 · Obsidian*\n"
+        );
+        assert_eq!(fixed(&code), None);
+    }
+
+    #[test]
+    fn inline_code_with_four_backticks_is_no_fence() {
+        let note = format!(
+            "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> ```` > <!-- x --> ````\n> Hi.\n>\n> *07:27 · Viggo · Obsidian*\n"
+        );
+        assert!(run(&[("n.md", &note)], &[]).is_empty());
     }
 
     #[test]

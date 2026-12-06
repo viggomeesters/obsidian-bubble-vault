@@ -161,7 +161,10 @@ fn fence_marker(line: &str) -> Option<(u8, usize)> {
         return None;
     }
     let len = line.bytes().take_while(|b| *b == ch).count();
-    (len >= 3).then_some((ch, len))
+    // CommonMark: the info string of a backtick fence holds no backtick, so
+    // ```` ```` code ```` ```` is inline code, not a fence.
+    let info_ok = ch != b'`' || !line[len..].contains('`');
+    (len >= 3 && info_ok).then_some((ch, len))
 }
 
 /// Replace links in `text`; `rewrite` returns the new link text, or `None`
@@ -616,6 +619,13 @@ mod tests {
     #[test]
     fn fences_inside_quotes_hide_links() {
         let text = "> ```\n> [[code]]\n> ```\n> [[real]]\n";
+        let targets: Vec<_> = wikilinks(text).iter().map(|l| l.target).collect();
+        assert_eq!(targets, ["real"]);
+    }
+
+    #[test]
+    fn backticks_in_the_info_string_make_no_fence() {
+        let text = "> ```` > <!-- x --> ````\n> [[real]]\n> ```js\n> [[code]]\n> ```\n";
         let targets: Vec<_> = wikilinks(text).iter().map(|l| l.target).collect();
         assert_eq!(targets, ["real"]);
     }
