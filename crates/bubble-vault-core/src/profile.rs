@@ -892,6 +892,14 @@ impl Profile {
                         "{at}.defaults.{field} = {value:?} is not in {at}.values.{field}"
                     ));
                 }
+                if let Some(format) = self.schema.formats.get(field)
+                    && !crate::rules::schema::fits(*format, value)
+                {
+                    return Err(format!(
+                        "{at}.defaults.{field} = {value:?} is not {}, as schema.formats.{field} asks",
+                        crate::rules::schema::describe(*format)
+                    ));
+                }
             }
             if rule.required.is_empty() && rule.values.is_empty() && rule.unique.is_empty() {
                 return Err(format!(
