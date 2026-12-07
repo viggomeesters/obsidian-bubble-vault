@@ -1,10 +1,17 @@
 // Two Bases view types for the tasks a base filters: Review (the tasks to
 // check today, with one-click actions) and Agenda (tasks per plan date in a
 // month grid). The base keeps the filters; the core keeps the rules.
-import { BasesView, setIcon, setTooltip, TFile, type QueryController } from "obsidian";
+import {
+	BasesView,
+	setIcon,
+	setTooltip,
+	TFile,
+	type CachedMetadata,
+	type QueryController,
+} from "obsidian";
 import { core, type ReviewGroup, type Shift } from "./core.ts";
 import { stamp } from "./diff.ts";
-import { dayOf, monthGrid } from "./taskdates.ts";
+import { dayOf, monthGrid, plainTitle } from "./taskdates.ts";
 import type BubbleVaultPlugin from "./main.ts";
 
 export const REVIEW_VIEW = "bubble-vault-review";
@@ -101,11 +108,13 @@ function shortDate(day: string, locale: string): string {
 	});
 }
 
-/** The folder name of an owner path: "dossiers/x/x.md" → "x". */
-function ownerName(owner: string | null): string {
-	if (!owner) return "";
-	const parts = owner.replace(/\.md$/, "").split("/");
-	return parts[parts.length - 1] ?? "";
+/** A note's title: frontmatter `title`, else its first H1, else the fallback. */
+function noteTitle(cache: CachedMetadata | null, fallback: string): string {
+	const named: unknown = cache?.frontmatter?.title;
+	const plain = typeof named === "string" ? plainTitle(named) : "";
+	if (plain) return plain;
+	const heading = cache?.headings?.find((h) => h.level === 1)?.heading;
+	return (heading && plainTitle(heading)) || fallback;
 }
 
 /** Today in local time, YYYY-MM-DD. */
@@ -164,19 +173,14 @@ abstract class TaskView extends Base {
 			const status = typeof raw === "string" ? raw.trim() : "";
 			if (closed.has(status)) continue;
 			const owner = core.captureOwner(profile.toml, file.path);
-			const heading = cache?.headings?.find((h) => h.level === 1)?.heading;
-			const named: unknown = fm.title;
 			tasks.push({
 				file,
-				title:
-					typeof named === "string" && named.trim()
-						? named.trim()
-						: heading?.trim() || file.basename,
+				title: noteTitle(cache, file.basename),
 				status,
 				plan: dayOf(fm[info.planField]),
 				deadline: dayOf(fm[info.deadlineField]),
 				assigned: owner !== null,
-				dossier: ownerName(owner),
+				dossier: this.ownerTitle(owner),
 			});
 		}
 		tasks.sort(
@@ -188,6 +192,15 @@ abstract class TaskView extends Base {
 		const wait = info.waitingState;
 		this.canWait = info.taskStates.some((s) => s.id === wait || s.label === wait);
 		this.draw(tasks, TEXT[info.locale], profile.toml);
+	}
+
+	/** The title of an owner note ("dossiers/x/x.md"), or "" in the inbox. */
+	private ownerTitle(owner: string | null): string {
+		if (!owner) return "";
+		const slug = owner.replace(/\.md$/, "").split("/").pop() ?? "";
+		const file = this.app.vault.getFileByPath(owner);
+		if (!file) return slug;
+		return noteTitle(this.app.metadataCache.getFileCache(file), slug);
 	}
 
 	/** The tasks as a table with their values and action buttons. */
@@ -246,6 +259,7 @@ abstract class TaskView extends Base {
 			"bv-task-late",
 			Boolean(task.deadline) && task.deadline < today,
 		);
+		deadline.toggleClass("bv-task-due-today", task.deadline === today);
 
 		const actions = row
 			.createEl("td", { cls: "bv-task-actions-cell" })

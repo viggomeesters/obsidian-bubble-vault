@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dayOf, monthGrid } from "../src/taskdates.ts";
+import { dayOf, monthGrid, plainTitle } from "../src/taskdates.ts";
 
 test("dayOf reads a date from a frontmatter value", () => {
 	assert.equal(dayOf("2026-12-07"), "2026-12-07");
@@ -24,4 +24,20 @@ test("monthGrid starts on Monday and covers whole weeks", () => {
 	// February 2027 starts on a Monday: four whole weeks.
 	assert.equal(monthGrid(2027, 1).length, 28);
 	assert.equal(monthGrid(2027, 1)[0]?.day, "2027-02-01");
+});
+
+test("plainTitle drops Markdown from a title", () => {
+	assert.equal(plainTitle("Call [[people/ann|Ann]] about **budget**"), "Call Ann about budget");
+	assert.equal(plainTitle("Check [[dossiers/x/x#Part]]"), "Check x");
+	assert.equal(plainTitle("Read [the spec](https://example.com) `v2`"), "Read the spec v2");
+	assert.equal(plainTitle("an *important* task_name"), "an important task_name");
+	assert.equal(plainTitle("plain"), "plain");
+	assert.equal(plainTitle("a == b"), "a == b");
+	assert.equal(plainTitle("snake__case_name"), "snake__case_name");
+	assert.equal(plainTitle("2 * 3 * 4"), "2 * 3 * 4");
+	assert.equal(plainTitle("café_x_ y"), "café_x_ y");
+	assert.equal(plainTitle("![[img.png]] caption"), "img.png caption");
+	assert.equal(plainTitle("See [[#Heading]]"), "See Heading");
+	assert.equal(plainTitle("__bold__ ==hi== ~~old~~ ***both***"), "bold hi old both");
+	assert.equal(plainTitle("[x](https://e.org/A_(b)) 🚀"), "x 🚀");
 });
