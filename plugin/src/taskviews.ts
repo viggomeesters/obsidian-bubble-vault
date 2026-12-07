@@ -1,7 +1,7 @@
 // Two Bases view types for the tasks a base filters: Review (the tasks to
 // check today, with one-click actions) and Agenda (tasks per plan date in a
 // month grid). The base keeps the filters; the core keeps the rules.
-import { BasesView, setIcon, TFile, type QueryController } from "obsidian";
+import { BasesView, setIcon, setTooltip, TFile, type QueryController } from "obsidian";
 import { core, type ReviewGroup, type Shift } from "./core.ts";
 import { stamp } from "./diff.ts";
 import { dayOf, monthGrid } from "./taskdates.ts";
@@ -23,13 +23,19 @@ const TEXT = {
 		empty: "Nothing to review. Every open task is planned later.",
 		none: "No open tasks on this day.",
 		noProfile: "Bubble Vault: no profile.",
-		actToday: "Today",
-		actWait: "Wait",
-		actNext: "Next workday",
-		actMonday: "Monday",
-		actDate: "Pick a day…",
-		actStatus: "Status…",
-		actAssign: "Assign to dossier…",
+		colTask: "Task",
+		colDossier: "Dossier",
+		colStatus: "Status",
+		colPlan: "Plan date",
+		colDeadline: "Deadline",
+		colActions: "Actions",
+		actToday: "Plan for today",
+		actWait: "Wait: set to waiting and plan later",
+		actNext: "Plan for the next workday",
+		actMonday: "Plan for next Monday",
+		actDate: "Pick a plan date…",
+		actStatus: "Change status…",
+		actAssign: "Assign to a dossier…",
 		previous: "Previous month",
 		next: "Next month",
 		thisMonth: "Today",
@@ -48,13 +54,19 @@ const TEXT = {
 		empty: "Niets te controleren. Elke open taak staat later gepland.",
 		none: "Geen open taken op deze dag.",
 		noProfile: "Bubble Vault: geen profiel.",
-		actToday: "Vandaag",
-		actWait: "Wachten",
-		actNext: "Volgende werkdag",
-		actMonday: "Maandag",
-		actDate: "Kies dag…",
-		actStatus: "Status…",
-		actAssign: "Aan dossier…",
+		colTask: "Taak",
+		colDossier: "Dossier",
+		colStatus: "Status",
+		colPlan: "Actiedatum",
+		colDeadline: "Deadline",
+		colActions: "Acties",
+		actToday: "Plan op vandaag",
+		actWait: "Wachten: status waiting en later plannen",
+		actNext: "Plan op de volgende werkdag",
+		actMonday: "Plan op volgende maandag",
+		actDate: "Kies een actiedatum…",
+		actStatus: "Status wijzigen…",
+		actAssign: "Aan een dossier toewijzen…",
 		previous: "Vorige maand",
 		next: "Volgende maand",
 		thisMonth: "Vandaag",
@@ -74,6 +86,26 @@ interface Task {
 	plan: string;
 	deadline: string;
 	assigned: boolean;
+	/** Name of the owning dossier or wiki, or "" in the inbox. */
+	dossier: string;
+}
+
+/** A short local date such as "ma 7 dec", or "—". */
+function shortDate(day: string, locale: string): string {
+	if (!day) return "—";
+	return new Date(`${day}T00:00:00Z`).toLocaleDateString(locale, {
+		weekday: "short",
+		day: "numeric",
+		month: "short",
+		timeZone: "UTC",
+	});
+}
+
+/** The folder name of an owner path: "dossiers/x/x.md" → "x". */
+function ownerName(owner: string | null): string {
+	if (!owner) return "";
+	const parts = owner.replace(/\.md$/, "").split("/");
+	return parts[parts.length - 1] ?? "";
 }
 
 /** Today in local time, YYYY-MM-DD. */
@@ -126,17 +158,25 @@ abstract class TaskView extends Base {
 		for (const entry of this.data.data) {
 			const file = entry.file;
 			if (file.extension !== "md") continue;
-			const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+			const cache = this.app.metadataCache.getFileCache(file);
+			const fm = cache?.frontmatter ?? {};
 			const raw: unknown = fm[info.taskField];
 			const status = typeof raw === "string" ? raw.trim() : "";
 			if (closed.has(status)) continue;
+			const owner = core.captureOwner(profile.toml, file.path);
+			const heading = cache?.headings?.find((h) => h.level === 1)?.heading;
+			const named: unknown = fm.title;
 			tasks.push({
 				file,
-				title: file.basename,
+				title:
+					typeof named === "string" && named.trim()
+						? named.trim()
+						: heading?.trim() || file.basename,
 				status,
 				plan: dayOf(fm[info.planField]),
 				deadline: dayOf(fm[info.deadlineField]),
-				assigned: core.captureOwner(profile.toml, file.path) !== null,
+				assigned: owner !== null,
+				dossier: ownerName(owner),
 			});
 		}
 		tasks.sort(
@@ -150,43 +190,75 @@ abstract class TaskView extends Base {
 		this.draw(tasks, TEXT[info.locale], profile.toml);
 	}
 
-	/** One task with its values and action buttons. */
-	protected row(
-		list: HTMLElement,
-		task: Task,
+	/** The tasks as a table with their values and action buttons. */
+	protected table(
+		parent: HTMLElement,
+		tasks: Task[],
 		text: (typeof TEXT)[Locale],
 	): void {
-		const row = list.createDiv({ cls: "bv-task-row" });
-		const main = row.createDiv({ cls: "bv-task-main" });
-		const link = main.createEl("a", {
-			cls: "bv-task-title",
-			text: task.title,
-			href: "#",
-		});
+		const today = todayText();
+		const table = parent
+			.createDiv({ cls: "bv-task-table-wrap" })
+			.createEl("table", { cls: "bv-task-table" });
+		const head = table.createEl("thead").createEl("tr");
+		for (const label of [
+			text.colTask,
+			text.colDossier,
+			text.colStatus,
+			text.colPlan,
+			text.colDeadline,
+			text.colActions,
+		])
+			head.createEl("th", { text: label });
+		const body = table.createEl("tbody");
+		for (const task of tasks) this.row(body, task, text, today);
+	}
+
+	/** One task row. */
+	private row(
+		body: HTMLElement,
+		task: Task,
+		text: (typeof TEXT)[Locale],
+		today: string,
+	): void {
+		const row = body.createEl("tr");
+		const link = row
+			.createEl("td", { cls: "bv-task-title" })
+			.createEl("a", { cls: "bv-task-link", text: task.title, href: "#" });
 		link.addEventListener("click", (event) => {
 			event.preventDefault();
 			void this.app.workspace
 				.getLeaf(event.metaKey || event.ctrlKey)
 				.openFile(task.file);
 		});
-		const meta = main.createDiv({ cls: "bv-task-meta" });
-		if (task.status) meta.createSpan({ cls: "bv-chip", text: task.status });
-		meta.createSpan({ cls: "bv-task-date", text: `📅 ${task.plan || "—"}` });
-		if (task.deadline)
-			meta.createSpan({ cls: "bv-task-date", text: `🚩 ${task.deadline}` });
+		row.createEl("td", { cls: "bv-task-dossier", text: task.dossier || "—" });
+		row.createEl("td", { cls: "bv-task-status", text: task.status || "—" });
+		const plan = row.createEl("td", {
+			cls: "bv-task-date",
+			text: shortDate(task.plan, text.locale),
+		});
+		plan.toggleClass("bv-task-late", Boolean(task.plan) && task.plan < today);
+		const deadline = row.createEl("td", {
+			cls: "bv-task-date",
+			text: shortDate(task.deadline, text.locale),
+		});
+		deadline.toggleClass(
+			"bv-task-late",
+			Boolean(task.deadline) && task.deadline < today,
+		);
 
-		const actions = row.createDiv({ cls: "bv-task-actions" });
+		const actions = row
+			.createEl("td", { cls: "bv-task-actions-cell" })
+			.createDiv({ cls: "bv-task-actions" });
 		const path = task.file.path;
 		const act = (
 			icon: string,
 			label: string,
 			run: () => Promise<void>,
 		): void => {
-			const b = actions.createEl("button", {
-				cls: "bv-task-button",
-				attr: { "aria-label": label },
-			});
+			const b = actions.createEl("button", { cls: "bv-task-button" });
 			setIcon(b, icon);
+			setTooltip(b, label);
 			b.addEventListener("click", () => {
 				b.disabled = true;
 				void run().finally(() => (b.disabled = false));
@@ -248,8 +320,7 @@ export class ReviewView extends TaskView {
 			head.createSpan({ cls: "bv-task-group-title", text: title });
 			head.createSpan({ cls: "bv-task-count", text: String(items.length) });
 			if (hint) head.createSpan({ cls: "bv-task-hint", text: hint });
-			const list = section.createDiv({ cls: "bv-task-list" });
-			for (const task of items) this.row(list, task, text);
+			this.table(section, items, text);
 		}
 	}
 }
@@ -281,11 +352,9 @@ export class AgendaView extends TaskView {
 
 		const head = this.root.createDiv({ cls: "bv-agenda-head" });
 		const nav = (icon: string, label: string, delta: number | null): void => {
-			const b = head.createEl("button", {
-				cls: "bv-task-button",
-				attr: { "aria-label": label },
-			});
+			const b = head.createEl("button", { cls: "bv-task-button" });
 			setIcon(b, icon);
+			setTooltip(b, label);
 			b.addEventListener("click", () => {
 				if (delta === null) {
 					this.month = null;
@@ -361,10 +430,8 @@ export class AgendaView extends TaskView {
 			const top = section.createDiv({ cls: "bv-task-group-head" });
 			top.createSpan({ cls: "bv-task-group-title", text: label });
 			top.createSpan({ cls: "bv-task-count", text: String(items.length) });
-			const list = section.createDiv({ cls: "bv-task-list" });
-			if (!items.length)
-				list.createDiv({ cls: "bv-tasks-empty", text: text.none });
-			for (const task of items) this.row(list, task, text);
+			if (items.length) this.table(section, items, text);
+			else section.createDiv({ cls: "bv-tasks-empty", text: text.none });
 		}
 	}
 }
