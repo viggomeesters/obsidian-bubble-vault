@@ -595,3 +595,64 @@ fn move_note_on_another_note_keeps_the_folder_move() {
     assert_eq!(read(&v, "dossiers/garden/notes.md"), "# Notes\n");
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn wait_sets_waiting_and_a_plan_three_workdays_ahead() {
+    let v = vault("wait", &[(TASK_PATH, TASK)]);
+    ok(&bvault(
+        &v,
+        &[
+            "task",
+            "wait",
+            "--note",
+            TASK_PATH,
+            "--today",
+            "2026-12-04",
+            "--reason",
+            "Asked the roofer",
+            "--at",
+            "2026-12-04T10:00",
+        ],
+    ));
+    let note = read(&v, TASK_PATH);
+    assert!(note.contains("status: \"🔵 waiting\"\n"), "{note}");
+    assert!(note.contains("work_date: 2026-12-09\n"), "{note}");
+    assert!(note.contains("> Asked the roofer\n"), "{note}");
+}
+
+#[test]
+fn plan_takes_a_relative_date_keyword() {
+    let v = vault("plan-keyword", &[(TASK_PATH, TASK)]);
+    ok(&bvault(
+        &v,
+        &[
+            "task",
+            "plan",
+            "--note",
+            TASK_PATH,
+            "--date",
+            "next-monday",
+            "--today",
+            "2026-12-04",
+            "--at",
+            "2026-12-04T10:00",
+        ],
+    ));
+    assert!(read(&v, TASK_PATH).contains("work_date: 2026-12-07\n"));
+    ok(&bvault(
+        &v,
+        &[
+            "task",
+            "plan",
+            "--note",
+            TASK_PATH,
+            "--date",
+            "next-workday",
+            "--today",
+            "2026-12-07",
+            "--at",
+            "2026-12-07T10:00",
+        ],
+    ));
+    assert!(read(&v, TASK_PATH).contains("work_date: 2026-12-08\n"));
+}

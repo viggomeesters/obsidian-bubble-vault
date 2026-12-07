@@ -31,11 +31,21 @@ export interface ProfileInfo {
   bookmarkSource: string;
   planField: string;
   deadlineField: string;
+  /** The state Wait sets. */
+  waitingState: string;
+  /** Wait plans the task this many workdays (Mon–Fri) ahead. */
+  waitingWorkdays: number;
   /** The one Lucide icon of every navigation tile. */
   navigationTileIcon: string;
   /** The notes and Bases of the wiki templates' reference wikis (`bases_from`). */
   referenceFiles: string[];
 }
+
+/** A relative plan date. */
+export type Shift = "today" | "next-workday" | "next-monday" | "wait";
+
+/** Review groups: no dossier or plan date, plan date past, plan date today. */
+export type ReviewGroup = "incomplete" | "overdue" | "today";
 
 /** Task values of one note; missing values are null. */
 export interface TaskInfo {
@@ -234,6 +244,18 @@ export const core = {
     at: string,
   ): string {
     return init().taskDate(toml, note, which, date, reason, at);
+  },
+  /** Waiting, planned `waitingWorkdays` workdays after `today` (YYYY-MM-DD). */
+  taskWait(toml: string, note: string, today: string, reason: string, at: string): string {
+    return init().taskWait(toml, note, today, reason, at);
+  },
+  /** The plan date (YYYY-MM-DD) a shift from `today` lands on. */
+  taskShift(toml: string, shift: Shift, today: string): string {
+    return init().taskShift(toml, shift, today);
+  },
+  /** The Review group of an open task; null when it is planned later. */
+  taskReview(plan: string, assigned: boolean, today: string): ReviewGroup | null {
+    return (init().taskReview(plan, assigned, today) || null) as ReviewGroup | null;
   },
   taskFromNote(
     toml: string,

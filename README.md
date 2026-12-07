@@ -85,11 +85,26 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 | Convert | `task.convert-to-task`, `task.convert-to-note` | Turns an event into a task (category, status) or a task back into a note (status, plan and deadline go, with their values in the log bubble) |
 | Task status | `task.status <state>` | Sets the status and logs the change as a bubble |
 | Plan / Today / Deadline | `task.plan`, `task.today`, `task.deadline` | Sets date fields |
+| Wait | `task.wait` | Sets the waiting state and plans the task 3 workdays ahead (`tasks.waiting_workdays`) |
 | Move note | `note.move` | Moves a package and updates links |
 | Assign to dossier | `note.assign` | Moves an event or task into a dossier or contact wiki |
 | AI prompt | `note.ai-prompt` | Copies a prompt to process the unprocessed events of a wiki, or one event, into the wiki |
 | Check | `check.note`, `check.folder`, `check.vault` | Runs the rules in the checker panel |
 | Check report | `report.folder`, `report.vault` | Runs the rules on a folder (and below it) or the whole vault and keeps the findings as a note in the inbox |
+
+### Task views in Bases
+
+Bubble Vault adds two view types to Bases. Add them to a base that filters your tasks (for example `type == "task"`):
+
+```yaml
+views:
+  - type: bubble-vault-review
+    name: Review
+  - type: bubble-vault-agenda
+    name: Agenda
+```
+
+**Review** lists the open tasks to check today: Incomplete (no dossier or no plan date), Overdue and Today. **Agenda** shows a month with the number of tasks per plan date; click a day to see its tasks. Every task has buttons for Today, Wait, Next workday, Monday, Pick a day, Status and, when it has no dossier, Assign to dossier.
 
 ## Code blocks
 
@@ -274,6 +289,8 @@ bvault open note.to-bubbles --vault ~/Notes --note dossiers/new-office/new-offic
 bvault open capture.task --vault ~/Notes --print   # only print the obsidian:// link
 bvault task status done --vault ~/Notes --reason "Sent"   # the open note
 bvault task deadline --vault ~/Notes --note inbox/20261202-roof/20261202-roof.md --date 2026-12-09
+bvault task wait --vault ~/Notes --note inbox/20261202-roof/20261202-roof.md --reason "Asked the roofer"
+bvault task plan --vault ~/Notes --note inbox/20261202-roof/20261202-roof.md --date next-monday
 bvault task from-note --vault ~/Notes --note dossiers/house/house.md --lines 12-14 --title "Book the roofer"
 bvault move --vault ~/Notes --note inbox/20261202-roof/20261202-roof.md --to dossiers/house
 bvault task stage inbox/offer.pdf --vault ~/Notes --project dossiers/house --json

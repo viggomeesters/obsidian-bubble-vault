@@ -138,7 +138,13 @@ pub(crate) fn date(flags: &Flags, which: &str) -> Result<(), String> {
         (_, Some(_), true) | (_, None, false) => {
             return Err(format!("task {which} needs --date <YYYY-MM-DD> or --clear"));
         }
-        (_, Some(text), false) => Some(Date::parse(text).map_err(|e| e.to_string())?),
+        (_, Some(text), false) => match task::Shift::parse(text) {
+            Some(shift) => {
+                let (_, profile, _) = load(flags)?;
+                Some(task::shift_date(&profile, shift, today(flags)?))
+            }
+            None => Some(Date::parse(text).map_err(|e| e.to_string())?),
+        },
         (_, None, true) => None,
     };
     let Some(rel) = flags.get("note") else {
@@ -168,6 +174,26 @@ pub(crate) fn date(flags: &Flags, which: &str) -> Result<(), String> {
         } else {
             "cleared date in"
         },
+    )
+}
+
+/// `task wait`: status `tasks.waiting_state` and a plan date
+/// `tasks.waiting_workdays` workdays after today (`--today` overrides it).
+pub(crate) fn wait(flags: &Flags) -> Result<(), String> {
+    let reason = flags.get("reason").unwrap_or("");
+    let Some(rel) = flags.get("note") else {
+        return handoff(flags, "task.wait", &[("reason", reason)]);
+    };
+    let (_, profile, _) = load(flags)?;
+    let at = at(flags, &profile)?;
+    let today = today(flags)?;
+    let author = flags.get("author").unwrap_or(&profile.author).to_string();
+    let reason = flags.get("reason");
+    edit(
+        flags,
+        rel,
+        |note| task::wait(&profile, note, today, reason, at, &author).map_err(|e| e.to_string()),
+        "waiting:",
     )
 }
 

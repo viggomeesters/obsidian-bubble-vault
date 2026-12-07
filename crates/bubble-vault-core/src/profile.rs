@@ -100,6 +100,11 @@ pub struct Tasks {
     pub plan_field: String,
     /// Date field written by Deadline.
     pub deadline_field: String,
+    /// State id that Wait sets. Not checked on load, so a profile with its
+    /// own states still loads; Wait refuses an unknown id.
+    pub waiting_state: String,
+    /// Workdays (Monday to Friday) from today to the plan date Wait sets.
+    pub waiting_workdays: u32,
     /// Id of a task staged with `bvault task stage`: `{code}` and one
     /// counter such as `{nn}` (at least two digits).
     pub id_pattern: String,
@@ -1043,6 +1048,8 @@ impl Default for Tasks {
             ],
             plan_field: "work_date".into(),
             deadline_field: "due".into(),
+            waiting_state: "waiting".into(),
+            waiting_workdays: 3,
             id_pattern: "{code}-T{nn}".into(),
             code_field: "code".into(),
         }

@@ -421,6 +421,110 @@ pub fn set_or_confirm_date(
     log(profile, &after, text, reason, at, author)
 }
 
+/// A plan date picked relative to today, as the Review and Agenda views
+/// and `bvault task wait` offer it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shift {
+    Today,
+    /// The next workday (Monday to Friday) after today.
+    NextWorkday,
+    /// The first Monday after today.
+    NextMonday,
+    /// `tasks.waiting_workdays` workdays after today.
+    Wait,
+}
+
+impl Shift {
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "today" => Self::Today,
+            "next-workday" => Self::NextWorkday,
+            "next-monday" => Self::NextMonday,
+            "wait" => Self::Wait,
+            _ => return None,
+        })
+    }
+}
+
+/// The plan date a [`Shift`] gives from `today`.
+pub fn shift_date(profile: &Profile, shift: Shift, today: Date) -> Date {
+    match shift {
+        Shift::Today => today,
+        Shift::NextWorkday => today.add_workdays(1),
+        Shift::NextMonday => today.next_monday(),
+        Shift::Wait => today.add_workdays(profile.tasks.waiting_workdays),
+    }
+}
+
+/// Wait on someone: the status becomes `tasks.waiting_state` and the plan
+/// date `tasks.waiting_workdays` workdays after today, so the task comes
+/// back for review then. Each change is logged as Status and Plan log
+/// them; the reason goes with the status bubble.
+pub fn wait(
+    profile: &Profile,
+    note: &str,
+    today: Date,
+    reason: Option<&str>,
+    at: DateTime,
+    author: &str,
+) -> Result<String, TaskError> {
+    if !is_task(note) {
+        return Err(TaskError::NotATask);
+    }
+    let after = set_status(
+        profile,
+        note,
+        &profile.tasks.waiting_state,
+        reason,
+        at,
+        author,
+    )?;
+    let date = shift_date(profile, Shift::Wait, today);
+    set_or_confirm_date(
+        profile,
+        &after,
+        DateField::Plan,
+        Some(date),
+        None,
+        at,
+        author,
+    )
+}
+
+/// Why an open task is on the Review list today.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Review {
+    /// No owning dossier, or no plan date: fill it in first.
+    Incomplete,
+    /// The plan date is before today.
+    Overdue,
+    /// The plan date is today.
+    Today,
+}
+
+impl Review {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Incomplete => "incomplete",
+            Self::Overdue => "overdue",
+            Self::Today => "today",
+        }
+    }
+}
+
+/// The Review group of an open task, or `None` when its plan date is
+/// later than today and it has an owner. A plan date that does not parse
+/// counts as absent.
+pub fn review(plan: Option<Date>, assigned: bool, today: Date) -> Option<Review> {
+    match plan {
+        _ if !assigned => Some(Review::Incomplete),
+        None => Some(Review::Incomplete),
+        Some(p) if p < today => Some(Review::Overdue),
+        Some(p) if p == today => Some(Review::Today),
+        Some(_) => None,
+    }
+}
+
 /// The selected lines (zero-based, inclusive) as task text: quote marks of
 /// a fully quoted selection and callout headers dropped, list and checkbox
 /// marks taken off the first line.
@@ -1446,5 +1550,71 @@ mod tests {
             ]
         );
         assert_eq!(out[4].deadline.as_deref(), Some("2026-12-01T09:00"));
+    }
+
+    #[test]
+    fn wait_sets_waiting_and_plans_three_workdays_ahead() {
+        let p = profile();
+        let friday = Date::parse("2026-12-04").unwrap();
+        let out = wait(&p, TASK, friday, Some("Mail sent"), at(), "Alex").unwrap();
+        assert_eq!(
+            frontmatter::get(&out, "status").as_deref(),
+            Some("🔵 waiting")
+        );
+        assert_eq!(
+            frontmatter::get(&out, "work_date").as_deref(),
+            Some("2026-12-09")
+        );
+        assert!(
+            out.contains("Status: 🔴 to-do → 🔵 waiting\n>\n> Mail sent\n"),
+            "{out}"
+        );
+        assert!(out.contains("Plan: 2026-12-09"), "{out}");
+        assert!(matches!(
+            wait(&p, "---\ntype: note\n---\n", friday, None, at(), "Alex"),
+            Err(TaskError::NotATask)
+        ));
+    }
+
+    #[test]
+    fn wait_uses_the_profile_workdays_and_refuses_an_unknown_state() {
+        let mut p = profile();
+        p.tasks.waiting_workdays = 2;
+        let monday = Date::parse("2026-12-07").unwrap();
+        let out = wait(&p, TASK, monday, None, at(), "Alex").unwrap();
+        assert_eq!(
+            frontmatter::get(&out, "work_date").as_deref(),
+            Some("2026-12-09")
+        );
+        p.tasks.waiting_state = "parked".into();
+        assert!(matches!(
+            wait(&p, TASK, monday, None, at(), "Alex"),
+            Err(TaskError::UnknownState(_))
+        ));
+    }
+
+    #[test]
+    fn shifts_and_review_groups() {
+        let p = profile();
+        let d = |t: &str| Date::parse(t).unwrap();
+        let friday = d("2026-12-04");
+        assert_eq!(shift_date(&p, Shift::Today, friday), friday);
+        assert_eq!(shift_date(&p, Shift::NextWorkday, friday), d("2026-12-07"));
+        assert_eq!(shift_date(&p, Shift::NextMonday, friday), d("2026-12-07"));
+        assert_eq!(shift_date(&p, Shift::Wait, friday), d("2026-12-09"));
+        assert_eq!(Shift::parse("next-monday"), Some(Shift::NextMonday));
+        assert_eq!(Shift::parse("monday"), None);
+        let today = d("2026-12-07");
+        assert_eq!(review(None, true, today), Some(Review::Incomplete));
+        assert_eq!(
+            review(Some(d("2026-12-09")), false, today),
+            Some(Review::Incomplete)
+        );
+        assert_eq!(
+            review(Some(d("2026-12-01")), true, today),
+            Some(Review::Overdue)
+        );
+        assert_eq!(review(Some(today), true, today), Some(Review::Today));
+        assert_eq!(review(Some(d("2026-12-08")), true, today), None);
     }
 }
