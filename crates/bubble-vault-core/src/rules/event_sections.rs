@@ -287,6 +287,16 @@ fn stem(path: &str) -> String {
     name.strip_suffix(".md").unwrap_or(name).to_lowercase()
 }
 
+/// The name of a `###` to `######` heading, `None` for any other line.
+fn sub_heading(line: &str) -> Option<&str> {
+    let t = line.trim_start_matches(' ');
+    let hashes = t.len() - t.trim_start_matches('#').len();
+    let after = &t[hashes..];
+    (line.len() - t.len() <= 3 && (3..=6).contains(&hashes) && after.starts_with([' ', '\t']))
+        .then(|| section_name(after))
+        .filter(|name| !name.is_empty())
+}
+
 /// A heading's name without closing hashes: `## Notes ##` → `Notes`.
 fn section_name(rest: &str) -> &str {
     let name = rest.trim();
@@ -372,6 +382,7 @@ pub(super) fn check_note(
             sections: &sections,
             extra: &extra,
             ids: &[],
+            subs: &BTreeMap::new(),
         },
         &aliases,
         &is_linked,
@@ -408,6 +419,21 @@ fn fix_for(
     // Anchor of a linked section → the block id of its bubble.
     let mut moved: BTreeMap<String, String> = BTreeMap::new();
     let mut ids = Vec::with_capacity(layout.extra.len());
+    // A heading of the same name that stays would take the links over.
+    let same = |a: &str| {
+        layout
+            .lines
+            .iter()
+            .filter(|(_, l)| {
+                let t = l.trim_start_matches(' ');
+                let hashes = t.len() - t.trim_start_matches('#').len();
+                l.len() - t.len() <= 3
+                    && (1..=6).contains(&hashes)
+                    && t[hashes..].starts_with([' ', '\t'])
+                    && anchor(section_name(&t[hashes..])) == a
+            })
+            .count()
+    };
     for &(_, name) in layout.extra {
         let a = anchor(name);
         if aliases
@@ -420,20 +446,7 @@ fn fix_for(
             ids.push(None);
             continue;
         }
-        // A heading of the same name that stays would take the links over.
-        let same = layout
-            .lines
-            .iter()
-            .filter(|(_, l)| {
-                let t = l.trim_start_matches(' ');
-                let hashes = t.len() - t.trim_start_matches('#').len();
-                l.len() - t.len() <= 3
-                    && (1..=6).contains(&hashes)
-                    && t[hashes..].starts_with([' ', '\t'])
-                    && anchor(section_name(&t[hashes..])) == a
-            })
-            .count();
-        if same > 1 {
+        if same(&a) > 1 {
             return Err(format!("two headings are named \"{name}\""));
         }
         let id = block_id(name, &taken);
@@ -441,12 +454,49 @@ fn fix_for(
         moved.insert(a, id.clone());
         ids.push(Some(id));
     }
+    // A linked sub-heading inside an extra section becomes a bold line with
+    // a block id in the bubble, by its line number.
+    let mut subs = BTreeMap::new();
+    for &(i, _) in layout.extra {
+        let end = layout
+            .sections
+            .iter()
+            .find(|(j, _)| *j > i)
+            .map_or(layout.act, |(j, _)| *j);
+        for &(n, line) in &layout.lines[i + 1..end] {
+            // An indented one may belong to a list item: a bold line there
+            // would end the list, so it keeps the note (see `plan`).
+            let Some(name) =
+                sub_heading(line.trim_end_matches('\r')).filter(|_| !line.starts_with(' '))
+            else {
+                continue;
+            };
+            let a = anchor(name);
+            if aliases
+                .iter()
+                .any(|n| ctx.linked.contains_key(&(n.clone(), a.clone())))
+            {
+                return Err(format!("other notes link to \"{name}\" through an alias"));
+            }
+            if !ctx.linked.contains_key(&(own.clone(), a.clone())) {
+                continue;
+            }
+            if same(&a) > 1 {
+                return Err(format!("two headings are named \"{name}\""));
+            }
+            let id = block_id(name, &taken);
+            taken.insert(id.clone());
+            moved.insert(a, id.clone());
+            subs.insert(n, format!("**{name}** ^{id}"));
+        }
+    }
     let after = plan(
         profile,
         path,
         text,
         &Layout {
             ids: &ids,
+            subs: &subs,
             ..*layout
         },
         is_linked,
@@ -522,6 +572,9 @@ struct Layout<'a> {
     extra: &'a [(usize, &'a str)],
     /// Per extra section, the block id its bubble gets when it is linked.
     ids: &'a [Option<String>],
+    /// Linked sub-headings by line number, with the bold line that
+    /// replaces each.
+    subs: &'a BTreeMap<usize, String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -555,6 +608,7 @@ fn plan(
         sections,
         extra,
         ids,
+        subs,
     } = *layout;
     if lines[act + 1..].iter().any(|(_, l)| is_section_heading(l)) {
         return Err(format!("a section follows {}", profile.activity.heading));
@@ -596,15 +650,31 @@ fn plan(
             .iter()
             .find(|(j, _)| *j > i)
             .map_or(act_raw, |(j, _)| lines[*j].0 - 1);
-        let body: Vec<&str> = (start + 1..end).map(bare).collect();
+        // A replaced sub-heading stands apart, so its block id ends a
+        // paragraph of its own.
+        let mut body: Vec<&str> = Vec::new();
+        for r in start + 1..end {
+            match subs.get(&(r + 1)) {
+                Some(line) => {
+                    if body.last().is_some_and(|l| !l.trim().is_empty()) {
+                        body.push("");
+                    }
+                    body.push(line);
+                    if r + 1 < end && !bare(r + 1).trim().is_empty() {
+                        body.push("");
+                    }
+                }
+                None => body.push(bare(r)),
+            }
+        }
         // A bare `[!` line would open a callout inside the bubble; a `#`
         // or setext title would leave the note's structure; a linked
         // sub-heading would lose its link. A block id moves along: inside
         // the bubble it still names that text.
-        let prose: Vec<&str> = lines[i + 1..]
+        let prose: Vec<(usize, &str)> = lines[i + 1..]
             .iter()
             .take_while(|(n, _)| *n - 1 < end)
-            .map(|(_, l)| l.trim_end_matches('\r'))
+            .map(|&(n, l)| (n, l.trim_end_matches('\r')))
             .collect();
         if body
             .iter()
@@ -613,7 +683,7 @@ fn plan(
             return Err(format!("\"{name}\" holds a callout"));
         }
         let mut previous = "";
-        for &line in &prose {
+        for &(n, line) in &prose {
             let indent = line.len() - line.trim_start_matches(' ').len();
             let t = line.trim_start_matches(' ');
             if indent <= 3 {
@@ -621,7 +691,7 @@ fn plan(
                 let after = &t[hashes..];
                 if (1..=6).contains(&hashes)
                     && (after.is_empty() || after.starts_with([' ', '\t']))
-                    && (hashes <= 2 || is_linked(section_name(after)))
+                    && (hashes <= 2 || (is_linked(section_name(after)) && !subs.contains_key(&n)))
                 {
                     return Err(if hashes <= 2 {
                         format!("\"{name}\" holds a top-level heading")
@@ -1062,7 +1132,7 @@ mod tests {
         let p = Profile::default();
         for (link, why) in [
             ("[[Payday#Result]]", "through an alias"),
-            ("[[20261112-x#Sub]]", "other notes link to \"Sub\""),
+            ("[[Payday#Sub]]", "through an alias"),
         ] {
             let found = run_notes(&p, note, &[("o/Other.md", link)]);
             assert!(found[0].fix.is_none(), "{link}");
@@ -1092,6 +1162,52 @@ mod tests {
             found[0].message
         );
         assert!(found[0].fix.is_none());
+    }
+
+    #[test]
+    fn linked_sub_headings_follow_a_block_id() {
+        let p = Profile::default();
+        let note = "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Bron\n\nIntro.\n### Bericht\nHallo.\n\n### Rest\n\nNiets.\n\n## Activity\n";
+        let found = run_notes(&p, note, &[("o/O.md", "Zie [[20261112-x#Bericht|mail]].")]);
+        let own = changed(&found[0], PATH);
+        assert!(
+            own.contains("> Intro.\n>\n> **Bericht** ^bericht\n>\n> Hallo.\n>\n> ### Rest\n"),
+            "{own}"
+        );
+        assert!(!own.contains("## Bron\n"), "{own}");
+        assert_eq!(
+            changed(&found[0], "o/O.md"),
+            "Zie [[20261112-x#^bericht|mail]]."
+        );
+        // The section and a sub-heading both linked: each gets its own id.
+        let found = run_notes(
+            &p,
+            note,
+            &[("o/O.md", "[[20261112-x#Bron]] [[20261112-x#Rest]]")],
+        );
+        let own = changed(&found[0], PATH);
+        assert!(own.contains("> **Bron** ^bron\n"), "{own}");
+        assert!(own.contains("> **Rest** ^rest\n>\n> Niets."), "{own}");
+        assert_eq!(
+            changed(&found[0], "o/O.md"),
+            "[[20261112-x#^bron]] [[20261112-x#^rest]]"
+        );
+        // A sub-heading named like a heading that stays keeps the note.
+        let twice = "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Bron\n\n### Context\n\nA\n\n## Context\n\nB\n\n## Activity\n";
+        let found = run_notes(&p, twice, &[("o/O.md", "[[20261112-x#Context]]")]);
+        assert!(found[0].fix.is_none());
+        assert!(
+            found[0].message.contains("two headings"),
+            "{}",
+            found[0].message
+        );
+        // An indented sub-heading may sit in a list: the note stays.
+        let listed = note.replace("### Bericht", "- Punt\n  ### Bericht");
+        let found = run_notes(&p, &listed, &[("o/O.md", "[[20261112-x#Bericht]]")]);
+        assert!(found[0].fix.is_none());
+        // A nested link cannot be rewritten: the note stays.
+        let found = run_notes(&p, note, &[("o/O.md", "[[20261112-x#Bron#Bericht]]")]);
+        assert!(found[0].fix.is_none(), "{:?}", found[0].fix);
     }
 
     #[test]
