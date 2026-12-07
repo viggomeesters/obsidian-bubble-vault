@@ -108,8 +108,10 @@ impl Date {
     /// itself, or the next workday when it falls in a weekend.
     pub fn add_workdays(&self, n: u32) -> Self {
         let mut d = *self;
-        while !d.is_workday() {
-            d = d.add_days(1);
+        if n == 0 {
+            while !d.is_workday() {
+                d = d.add_days(1);
+            }
         }
         for _ in 0..n {
             d = d.add_days(1);
@@ -344,7 +346,9 @@ mod tests {
         assert_eq!(d("2026-12-07").add_workdays(3), d("2026-12-10"));
         assert_eq!(d("2026-12-04").add_workdays(1), d("2026-12-07"));
         assert_eq!(d("2026-12-05").add_workdays(0), d("2026-12-07"));
-        assert_eq!(d("2026-12-06").add_workdays(1), d("2026-12-08"));
+        // From a weekend the weekend does not count: Sunday + 1 is Monday.
+        assert_eq!(d("2026-12-06").add_workdays(1), d("2026-12-07"));
+        assert_eq!(d("2026-12-05").add_workdays(3), d("2026-12-09"));
         assert_eq!(d("2026-12-07").next_monday(), d("2026-12-14"));
         assert_eq!(d("2026-12-06").next_monday(), d("2026-12-07"));
         assert_eq!(d("2026-12-04").next_monday(), d("2026-12-07"));

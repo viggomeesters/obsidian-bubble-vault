@@ -452,7 +452,8 @@ pub fn shift_date(profile: &Profile, shift: Shift, today: Date) -> Date {
         Shift::Today => today,
         Shift::NextWorkday => today.add_workdays(1),
         Shift::NextMonday => today.next_monday(),
-        Shift::Wait => today.add_workdays(profile.tasks.waiting_workdays),
+        // Capped at a year, so a typo cannot make it count for ages.
+        Shift::Wait => today.add_workdays(profile.tasks.waiting_workdays.min(260)),
     }
 }
 

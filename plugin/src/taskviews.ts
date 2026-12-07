@@ -81,9 +81,15 @@ function todayText(): string {
 	return stamp(new Date()).slice(0, 10);
 }
 
-abstract class TaskView extends BasesView {
+// BasesView exists since Obsidian 1.10. On an older app the import is
+// undefined; a stand-in keeps this module loadable and the views unregistered.
+const Base: typeof BasesView =
+	typeof BasesView === "function" ? BasesView : (class {} as unknown as typeof BasesView);
+
+abstract class TaskView extends Base {
 	protected readonly plugin: BubbleVaultPlugin;
 	protected readonly root: HTMLElement;
+	private canWait = true;
 
 	constructor(
 		controller: QueryController,
@@ -138,6 +144,9 @@ abstract class TaskView extends BasesView {
 				(a.plan || "0").localeCompare(b.plan || "0") ||
 				a.title.localeCompare(b.title),
 		);
+		// Wait needs its state in the profile; without it the button is left out.
+		const wait = info.waitingState;
+		this.canWait = info.taskStates.some((s) => s.id === wait || s.label === wait);
 		this.draw(tasks, TEXT[info.locale], profile.toml);
 	}
 
@@ -185,7 +194,7 @@ abstract class TaskView extends BasesView {
 		};
 		const shift = (to: Shift) => () => this.plugin.taskShift(to, path);
 		act("sun", text.actToday, shift("today"));
-		act("hourglass", text.actWait, () => this.plugin.taskWait(path, ""));
+		if (this.canWait) act("hourglass", text.actWait, () => this.plugin.taskWait(path, ""));
 		act("arrow-right", text.actNext, shift("next-workday"));
 		act("calendar-arrow-up", text.actMonday, shift("next-monday"));
 		act("calendar", text.actDate, () =>
@@ -362,6 +371,7 @@ export class AgendaView extends TaskView {
 
 /** Register both views with Bases. */
 export function registerTaskViews(plugin: BubbleVaultPlugin): void {
+	if (typeof BasesView !== "function" || typeof plugin.registerBasesView !== "function") return;
 	plugin.registerBasesView(REVIEW_VIEW, {
 		name: "Review (Bubble Vault)",
 		icon: "list-checks",
