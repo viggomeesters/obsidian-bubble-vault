@@ -40,6 +40,8 @@ states = [
 ]
 plan_field = "work_date"          # date set by Plan and Today
 deadline_field = "due"            # date set by Deadline
+waiting_state = "waiting"         # state id that Wait sets
+waiting_workdays = 3              # Wait plans the task this many workdays (Mon–Fri) ahead
 id_pattern = "{code}-T{nn}"       # id of `bvault task stage`; {code} from the project note
 code_field = "code"               # key of the project note that holds {code}
 

@@ -37,8 +37,10 @@ import {
 	type NoteKind,
 	core,
 	type ProfileInfo,
+	type Shift,
 } from "./core.ts";
 import { registerBlocks } from "./blocks.ts";
+import { registerTaskViews } from "./taskviews.ts";
 import { log, logError, startLog } from "./log.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
 import {
@@ -88,6 +90,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		startLog(this.app.vault.adapter);
 		this.register(() => startLog(null));
 		this.registerView(VIEW_TYPE, (leaf) => new ActionsView(leaf, this));
+		registerTaskViews(this);
 		this.registerView(
 			CHECKER_VIEW,
 			(leaf) =>
@@ -182,6 +185,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			name: "Task: plan for today",
 			icon: "sun",
 			callback: () => void this.taskDate("today"),
+		});
+		this.addCommand({
+			id: "task.wait",
+			name: "Task: wait",
+			icon: "hourglass",
+			callback: () => void this.taskWait(),
 		});
 		this.addCommand({
 			id: "task.deadline",
@@ -889,6 +898,35 @@ export default class BubbleVaultPlugin extends Plugin {
 		);
 	}
 
+	/**
+	 * Set the waiting state and plan the task `waiting_workdays` workdays
+	 * ahead; both changes are logged as bubbles.
+	 */
+	async taskWait(path?: string, reason = ""): Promise<void> {
+		const target = this.target(path);
+		if (!target) return;
+		const profile = await this.profile();
+		if (!profile) return;
+		const now = stamp(new Date());
+		await this.rewrite(target, (note) =>
+			core.taskWait(profile.toml, note, now.slice(0, 10), reason.trim(), now),
+		);
+	}
+
+	/** Plan the task on a date relative to today, such as next Monday. */
+	async taskShift(shift: Shift, path?: string): Promise<void> {
+		const profile = await this.profile();
+		if (!profile) return;
+		let date: string;
+		try {
+			date = core.taskShift(profile.toml, shift, stamp(new Date()).slice(0, 10));
+		} catch (error) {
+			fail(error);
+			return;
+		}
+		await this.taskDate("plan", date, path, "");
+	}
+
 	/** Turn the selected lines into a new task with a link back. */
 	async taskFromSelection(path?: string): Promise<void> {
 		const target = this.target(path);
@@ -1141,6 +1179,8 @@ export default class BubbleVaultPlugin extends Plugin {
 				);
 			case "task.today":
 				return this.taskDate("today", undefined, file, params.reason);
+			case "task.wait":
+				return this.taskWait(file, params.reason ?? "");
 			case "task.from-selection":
 				return this.taskFromSelection(file);
 			case "note.move":
@@ -1573,6 +1613,14 @@ class ActionsView extends ItemView {
 				"task.today",
 				() => void this.plugin.taskDate("today"),
 			).createSpan({ cls: "bv-action-value", text: " " });
+			button(
+				task,
+				"bv-action",
+				"hourglass",
+				"Wait",
+				"task.wait",
+				() => void this.plugin.taskWait(),
+			).createSpan({ cls: "bv-action-value", text: " " });
 			const deadline = button(
 				task,
 				"bv-action",

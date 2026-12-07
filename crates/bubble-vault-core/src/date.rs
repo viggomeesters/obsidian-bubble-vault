@@ -78,6 +78,55 @@ impl Date {
         era * 146_097 + doe - 719_468
     }
 
+    /// The date for a day number of [`Self::day_number`] (Hinnant's
+    /// civil-from-days).
+    fn from_day_number(n: i64) -> Self {
+        let z = n + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+        let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+        let year = (yoe + era * 400 + i64::from(month <= 2)) as i32;
+        Self { year, month, day }
+    }
+
+    /// The date `n` days later (earlier for a negative `n`).
+    pub fn add_days(&self, n: i64) -> Self {
+        Self::from_day_number(self.day_number() + n)
+    }
+
+    /// Monday to Friday.
+    pub fn is_workday(&self) -> bool {
+        self.weekday() < 5
+    }
+
+    /// The date `n` workdays later: Saturday and Sunday are skipped, so
+    /// three workdays after a Friday is the Wednesday. `0` gives the date
+    /// itself, or the next workday when it falls in a weekend.
+    pub fn add_workdays(&self, n: u32) -> Self {
+        let mut d = *self;
+        if n == 0 {
+            while !d.is_workday() {
+                d = d.add_days(1);
+            }
+        }
+        for _ in 0..n {
+            d = d.add_days(1);
+            while !d.is_workday() {
+                d = d.add_days(1);
+            }
+        }
+        d
+    }
+
+    /// The first Monday after this date; a Monday gives the next one.
+    pub fn next_monday(&self) -> Self {
+        self.add_days(7 - i64::from(self.weekday()))
+    }
+
     /// `YYYYMMDD`, used for event package names.
     pub fn compact(&self) -> String {
         format!("{:04}{:02}{:02}", self.year, self.month, self.day)
@@ -274,5 +323,34 @@ mod tests {
         assert_eq!(dt.time.to_string(), "14:05");
         assert!(DateTime::parse("2026-12-02 14:05").is_err());
         assert!(DateTime::parse("2026-12-02T24:00").is_err());
+    }
+
+    #[test]
+    fn day_arithmetic_round_trips() {
+        let d = |t: &str| Date::parse(t).unwrap();
+        assert_eq!(d("2026-12-31").add_days(1), d("2027-01-01"));
+        assert_eq!(d("2028-02-28").add_days(1), d("2028-02-29"));
+        assert_eq!(d("2026-03-01").add_days(-1), d("2026-02-28"));
+        assert_eq!(d("1970-01-01").add_days(0), d("1970-01-01"));
+        for n in -800..800 {
+            let x = d("2026-12-07").add_days(n);
+            assert_eq!(d("2026-12-07").days_until(x), n);
+        }
+    }
+
+    #[test]
+    fn workdays_skip_the_weekend() {
+        let d = |t: &str| Date::parse(t).unwrap();
+        // 2026-12-04 is a Friday.
+        assert_eq!(d("2026-12-04").add_workdays(3), d("2026-12-09"));
+        assert_eq!(d("2026-12-07").add_workdays(3), d("2026-12-10"));
+        assert_eq!(d("2026-12-04").add_workdays(1), d("2026-12-07"));
+        assert_eq!(d("2026-12-05").add_workdays(0), d("2026-12-07"));
+        // From a weekend the weekend does not count: Sunday + 1 is Monday.
+        assert_eq!(d("2026-12-06").add_workdays(1), d("2026-12-07"));
+        assert_eq!(d("2026-12-05").add_workdays(3), d("2026-12-09"));
+        assert_eq!(d("2026-12-07").next_monday(), d("2026-12-14"));
+        assert_eq!(d("2026-12-06").next_monday(), d("2026-12-07"));
+        assert_eq!(d("2026-12-04").next_monday(), d("2026-12-07"));
     }
 }

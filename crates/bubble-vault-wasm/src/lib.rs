@@ -65,6 +65,8 @@ pub fn load_profile(toml: &str) -> Result<String, JsError> {
         "bookmarkSource": p.capture.bookmark_source,
         "planField": p.tasks.plan_field,
         "deadlineField": p.tasks.deadline_field,
+        "waitingState": p.tasks.waiting_state,
+        "waitingWorkdays": p.tasks.waiting_workdays,
         "navigationTileIcon": p.layout.navigation_tile_icon,
         "referenceFiles": reference_files(&p),
     })
@@ -333,6 +335,46 @@ pub fn task_date(
     let reason = Some(reason).filter(|r| !r.trim().is_empty());
     task::set_or_confirm_date(&p, note, field, date, reason, at(&p, at_text)?, &p.author)
         .map_err(js)
+}
+
+/// The note set to waiting with a plan date `tasks.waiting_workdays`
+/// workdays after `today` (`YYYY-MM-DD`), each change logged as a bubble.
+#[wasm_bindgen(js_name = taskWait)]
+pub fn task_wait(
+    toml: &str,
+    note: &str,
+    today: &str,
+    reason: &str,
+    at_text: &str,
+) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let today = Date::parse(today.trim()).map_err(js)?;
+    let reason = Some(reason).filter(|r| !r.trim().is_empty());
+    task::wait(&p, note, today, reason, at(&p, at_text)?, &p.author).map_err(js)
+}
+
+/// The plan date (`YYYY-MM-DD`) of a shift from `today`: "today",
+/// "next-workday", "next-monday" or "wait".
+#[wasm_bindgen(js_name = taskShift)]
+pub fn task_shift(toml: &str, shift: &str, today: &str) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let today = Date::parse(today.trim()).map_err(js)?;
+    let shift = task::Shift::parse(shift)
+        .ok_or_else(|| JsError::new(&format!("unknown shift '{shift}'")))?;
+    Ok(task::shift_date(&p, shift, today).to_string())
+}
+
+/// The Review group of an open task: "incomplete", "overdue", "today", or
+/// "" when it is planned later. `plan` is the raw plan value ("" for none;
+/// a value that is no date counts as none).
+#[wasm_bindgen(js_name = taskReview)]
+pub fn task_review(plan: &str, assigned: bool, today: &str) -> Result<String, JsError> {
+    let today = Date::parse(today.trim()).map_err(js)?;
+    let plan = Date::parse(plan.trim().trim_matches(['"', '\''])).ok();
+    Ok(task::review(plan, assigned, today)
+        .map(|r| r.id())
+        .unwrap_or("")
+        .to_string())
 }
 
 /// The wiki note a capture made while `from` is open goes in, or null for

@@ -65,7 +65,8 @@ USAGE:
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--json]
   bvault task status <state> --vault <dir> [--note <path>] [--reason <text>]
                 [--at <YYYY-MM-DDTHH:MM>] [--dry-run]
-  bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD> | --clear) [--reason <text>] [--at <time>] [--author <name>] [--dry-run]
+  bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD|today|next-workday|next-monday|wait> | --clear) [--today <YYYY-MM-DD>] [--reason <text>] [--at <time>] [--author <name>] [--dry-run]
+  bvault task wait --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--reason <text>] [--at <time>] [--author <name>] [--dry-run]
   bvault task today --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--reason <text>] [--at <time>] [--author <name>] [--dry-run]
   bvault task from-note --vault <dir> [--note <path> --lines <first>-<last>] [--title <title>] [--dry-run]
   bvault task convert task|note --vault <dir> --note <path> [--at <YYYY-MM-DDTHH:MM>] [--dry-run]
@@ -97,7 +98,7 @@ USAGE:
   bvault open <action> --vault <dir> [--note <path>] [--text <text>] [--print]
                 actions: bubble.add, note.to-bubbles, capture.note, capture.task,
                 capture.bookmark, open,
-                task.status, task.plan, task.today, task.deadline,
+                task.status, task.plan, task.today, task.deadline, task.wait,
                 task.from-selection, note.move, note.assign
 
 Paths given to --note and --parent are relative to the vault root.
@@ -149,7 +150,7 @@ card, from the profile's wiki template for that folder, with a new {id},
 its Bases and a tile on the navigation page. A taken name gets -2, -3 ….
 A wiki that would land outside --in is refused. It writes like apply.
 --expect-sha256 <sha256> or <path>=<sha256> (repeatable) on bubble, apply,
-move, package, assign and task status|plan|deadline|today --note refuses the
+move, package, assign and task status|plan|deadline|today|wait --note refuses the
 write (exit 3, code changed_since_read, nothing written) when the file no
 longer has that SHA-256: read it again and retry. A bare hash is the
 command's own note. With --json the result lists the new `sha256` of every
@@ -259,7 +260,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         let supported = match words.as_slice() {
             [
                 "task",
-                "status" | "plan" | "deadline" | "today" | "convert",
+                "status" | "plan" | "deadline" | "today" | "wait" | "convert",
                 ..,
             ] => flags.has("note"),
             ["task", ..] => false,
@@ -269,7 +270,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         };
         if !supported {
             return Err(format!(
-                "--expect-sha256 is not supported by '{}'; it works with move, assign, package, processed, bubble, apply and task status|plan|deadline|today|convert --note",
+                "--expect-sha256 is not supported by '{}'; it works with move, assign, package, processed, bubble, apply and task status|plan|deadline|today|wait|convert --note",
                 words.join(" ")
             ));
         }
@@ -388,6 +389,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["task", which @ ("plan" | "today" | "deadline")] => tasks::date(&flags, which),
         ["task", "from-note"] => tasks::from_note(&flags),
         ["task", "convert", to @ ("task" | "note")] => tasks::convert(&flags, to),
+        ["task", "wait"] => tasks::wait(&flags),
         ["task", "list"] => tasks::list(&flags),
         ["inbox", "list"] => inbox::list(&flags),
         ["log"] => log::show(&flags),

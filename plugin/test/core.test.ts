@@ -363,3 +363,26 @@ test("a check on one wiki with reduced peers finds the same as on the vault", ()
   // The note alone sees no peers and reports `program`.
   assert.ok(mine(run({ [app]: notes[app] })).some((f) => f.startsWith("wiki-project-meta-missing")));
 });
+
+test("wait, shift and review", () => {
+  const info = JSON.parse(wasm.loadProfile(""));
+  assert.equal(info.waitingState, "waiting");
+  assert.equal(info.waitingWorkdays, 3);
+  const task = '---\ntype: task\nstatus: "🔴 to-do"\n---\n\n# Call back\n';
+  // Friday 4 December 2026 + 3 workdays = Wednesday 9 December.
+  const waiting = wasm.taskWait("", task, "2026-12-04", "", "2026-12-04T10:00");
+  assert.match(waiting, /status: .*waiting/);
+  assert.match(waiting, /2026-12-09/);
+  assert.throws(() => wasm.taskWait("", "# Not a task\n", "2026-12-04", "", "2026-12-04T10:00"));
+  assert.equal(wasm.taskShift("", "next-workday", "2026-12-04"), "2026-12-07");
+  assert.equal(wasm.taskShift("", "next-monday", "2026-12-07"), "2026-12-14");
+  assert.equal(wasm.taskShift("", "today", "2026-12-07"), "2026-12-07");
+  assert.equal(wasm.taskShift("", "wait", "2026-12-04"), "2026-12-09");
+  assert.throws(() => wasm.taskShift("", "someday", "2026-12-07"), /someday/);
+  assert.equal(wasm.taskReview("", true, "2026-12-07"), "incomplete");
+  assert.equal(wasm.taskReview("2026-12-07", false, "2026-12-07"), "incomplete");
+  assert.equal(wasm.taskReview("2026-12-04", true, "2026-12-07"), "overdue");
+  assert.equal(wasm.taskReview("'2026-12-07'", true, "2026-12-07"), "today");
+  assert.equal(wasm.taskReview("2026-12-08", true, "2026-12-07"), "");
+  assert.equal(wasm.taskReview("soon", true, "2026-12-07"), "incomplete");
+});
