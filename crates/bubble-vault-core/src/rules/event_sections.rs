@@ -464,7 +464,11 @@ fn fix_for(
             .find(|(j, _)| *j > i)
             .map_or(layout.act, |(j, _)| *j);
         for &(n, line) in &layout.lines[i + 1..end] {
-            let Some(name) = sub_heading(line.trim_end_matches('\r')) else {
+            // An indented one may belong to a list item: a bold line there
+            // would end the list, so it keeps the note (see `plan`).
+            let Some(name) =
+                sub_heading(line.trim_end_matches('\r')).filter(|_| !line.starts_with(' '))
+            else {
                 continue;
             };
             let a = anchor(name);
@@ -1197,6 +1201,10 @@ mod tests {
             "{}",
             found[0].message
         );
+        // An indented sub-heading may sit in a list: the note stays.
+        let listed = note.replace("### Bericht", "- Punt\n  ### Bericht");
+        let found = run_notes(&p, &listed, &[("o/O.md", "[[20261112-x#Bericht]]")]);
+        assert!(found[0].fix.is_none());
         // A nested link cannot be rewritten: the note stays.
         let found = run_notes(&p, note, &[("o/O.md", "[[20261112-x#Bron#Bericht]]")]);
         assert!(found[0].fix.is_none(), "{:?}", found[0].fix);
