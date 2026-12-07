@@ -2,6 +2,8 @@
 
 Everything Bubble Vault does is an action. This page lists them, the Bases views and the code blocks the plugin renders. For the command line see [cli.md](cli.md).
 
+This page describes `main`. Features not yet in a release are listed under `[Unreleased]` in the [changelog](../CHANGELOG.md).
+
 ## In the plugin
 
 | Action | What it does |

@@ -5,21 +5,24 @@
 #
 #   scripts/demo-vault.sh <empty folder>
 #
-# Uses ./target/release/bvault when present (cargo build --release), else bvault on PATH.
+# Uses ./target/release/bvault (cargo build --release); set BVAULT to use another build of this version.
 # Afterwards: cd plugin && npm run build && npm run install:vault -- <folder>
 set -euo pipefail
 
 dest=${1:?usage: scripts/demo-vault.sh <empty folder>}
 root=$(cd "$(dirname "$0")/.." && pwd)
 bv=${BVAULT:-}
-if [[ -z $bv ]]; then
-  if [[ -x $root/target/release/bvault ]]; then bv=$root/target/release/bvault; else bv=bvault; fi
+bv=${bv:-$root/target/release/bvault}
+if [[ ! -x $bv ]]; then
+  echo "missing $bv: run cargo build --release first" >&2
+  exit 2
 fi
 
 if [[ -e $dest && -n $(ls -A "$dest" 2>/dev/null) ]]; then
   echo "refusing: $dest is not empty" >&2
   exit 2
 fi
+trap 'echo "demo vault failed; remove $dest before trying again" >&2' ERR
 mkdir -p "$dest/.bubble-vault" "$dest/.obsidian" "$dest/inbox" "$dest/dossiers"
 v=(--vault "$dest")
 
@@ -54,13 +57,15 @@ wiki=dossiers/new-office/new-office.md
 call=$("$bv" capture note "${v[@]}" --at 2026-12-02T09:12 \
   --text $'Call with supplier\nDelivery moves to Friday.\nKeys at reception.')
 "$bv" assign "$call" dossiers/new-office "${v[@]}" --at 2026-12-02T09:13 >/dev/null
-call=$(find "$dest/dossiers/new-office" -name '*call-with-supplier.md' | sed "s#^$dest/##")
+call=$(find "$dest/dossiers/new-office" -name '*call-with-supplier.md')
+call=${call#"$dest"/}
 "$bv" bubble "${v[@]}" --note "$call" --at 2026-12-02T09:14 --author Assistant --source "Task from Note" \
   --text "Task created: confirm the floor plan." >/dev/null
 
 task=$("$bv" capture task "${v[@]}" --at 2026-12-02T09:14 --text "Confirm the floor plan")
 "$bv" assign "$task" dossiers/new-office "${v[@]}" --at 2026-12-02T09:15 >/dev/null
-task=$(find "$dest/dossiers/new-office" -name '*confirm-the-floor-plan.md' | sed "s#^$dest/##")
+task=$(find "$dest/dossiers/new-office" -name '*confirm-the-floor-plan.md')
+task=${task#"$dest"/}
 "$bv" task status in-progress "${v[@]}" --note "$task" --at 2026-12-02T11:30 >/dev/null
 "$bv" task wait "${v[@]}" --note "$task" --today 2026-12-03 --at 2026-12-03T14:02 \
   --reason "Asked the landlord for the final drawing" >/dev/null
@@ -69,8 +74,15 @@ task=$(find "$dest/dossiers/new-office" -name '*confirm-the-floor-plan.md' | sed
   --text $'Ask about parking spots\nThe landlord mentioned four spots in the garage.' >/dev/null
 "$bv" capture task "${v[@]}" --at 2026-12-04T08:50 --text "Order a coffee machine" >/dev/null
 
-"$bv" fix --all "${v[@]}" --today 2026-12-04 >/dev/null || true
-for id in shortcuts:dossiers/dossiers.md:2 shortcuts:inbox/inbox.md:2; do
-  "$bv" fix "$id" "${v[@]}" --today 2026-12-04 >/dev/null || true
-done
+# Exit 1 means findings remain, which is expected here; anything higher is an error.
+fix() { "$bv" fix "$@" "${v[@]}" --today 2026-12-04 >/dev/null || [[ $? -eq 1 ]]; }
+fix --all
+for id in shortcuts:dossiers/dossiers.md:2 shortcuts:inbox/inbox.md:2; do fix "$id"; done
+# Only the two inbox items may remain unassigned; anything else means the demo is off.
+left=$("$bv" check "${v[@]}" --today 2026-12-04 | grep -c ':' || true)
+if [[ $left -ne 2 ]]; then
+  "$bv" check "${v[@]}" --today 2026-12-04 >&2 || true
+  echo "unexpected findings in the demo vault" >&2
+  exit 1
+fi
 echo "demo vault ready: $dest"

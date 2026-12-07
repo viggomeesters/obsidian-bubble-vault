@@ -1,6 +1,6 @@
 # Roadmap
 
-Bubble Vault is at version 2.4.0 ([CHANGELOG.md](../CHANGELOG.md)). Version 1.0.0 completed the first plan below; work since then is listed under `[Unreleased]` in the changelog.
+Bubble Vault is at version 2.4.0 ([CHANGELOG.md](../CHANGELOG.md)). Version 1.0.0 completed the first plan below; releases 1.1.0 to 2.4.0 followed, and work not yet released is under `[Unreleased]` in the changelog.
 
 | Milestone | Delivered |
 | --- | --- |

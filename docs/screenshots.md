@@ -9,10 +9,10 @@ The README screenshots come from a demo vault with invented content, built by `b
 ```bash
 cargo build --release
 scripts/demo-vault.sh ~/bubble-vault-demo
-cd plugin && npm run build && npm run install:vault -- ~/bubble-vault-demo
+(cd plugin && npm run build && npm run install:vault -- ~/bubble-vault-demo)
 ```
 
-The script refuses a folder that is not empty.
+The script needs the `bvault` built from this checkout (`target/release/bvault`) and refuses a folder that is not empty.
 
 ## Capture
 

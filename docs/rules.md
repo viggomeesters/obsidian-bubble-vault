@@ -2,6 +2,8 @@
 
 The checker runs these rules on a note, a folder or the whole vault. Each can be `off`, `report` or `fix` in the [profile](profile.md).
 
+This page describes `main`. Features not yet in a release are listed under `[Unreleased]` in the [changelog](../CHANGELOG.md).
+
 | Rule | Finds | Quick fix |
 | --- | --- | --- |
 | `empty-folder` | folders with no notes or attachments | delete the folder |

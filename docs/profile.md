@@ -1,8 +1,6 @@
 # Profile
 
-Every choice Bubble Vault makes for a vault comes from one file: `.bubble-vault/profile.toml`.
-
-The profile lives at `<vault>/.bubble-vault/profile.toml`. Without it, sensible defaults apply. Change it in **Settings → Bubble Vault**, or write only the keys you want to change by hand:
+Every choice Bubble Vault makes for a vault comes from one file: `<vault>/.bubble-vault/profile.toml`. Without it, sensible defaults apply. Change it in **Settings → Bubble Vault**, or write only the keys you want to change by hand:
 
 ```toml
 version = 1

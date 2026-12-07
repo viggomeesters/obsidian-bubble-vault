@@ -2,6 +2,8 @@
 
 `bvault` does from a terminal, launcher or script what the plugin does in Obsidian. Install it as described in [install.md](install.md).
 
+This page describes `main`. Features not yet in a release are listed under `[Unreleased]` in the [changelog](../CHANGELOG.md).
+
 ```bash
 cargo build --release
 ./target/release/bvault check --vault ~/Notes
@@ -48,4 +50,4 @@ bvault prompt dossiers/house/house.md --vault ~/Notes
 
 With `--note` the task commands and `move` edit the file directly, also when Obsidian is closed; `move` then updates the links itself. On an event or task, `move --note … --to <wiki>` goes into that dossier or contact wiki like Move note in the plugin (Back, Finder, owner links, task category and a "Moved from" bubble) and writes like `bvault apply`; a `--to` that is no such wiki is refused unless you pass `--plain`, which moves the package into that folder as it is (`--plain` only goes with `--note`). An event here is a dated package note (`<folder>/<slug>/<slug>.md`), as in the plugin; a loose note moves as it is. Without it they act on the note open in Obsidian.
 
-The link is `obsidian://bubble-vault?vault=<name>&do=<action>&file=<path>&text=<text>`. Any app on your computer can open such a link, so the plugin only accepts the actions above and the checks. None of them deletes anything: they add bubbles, set task fields, create notes or move a note inside the vault.
+The link is `obsidian://bubble-vault?vault=<name>&do=<action>&file=<path>&text=<text>`. Any app on your computer can open such a link, so the plugin only accepts the [action ids](actions.md#action-ids) and the checks. None of them deletes anything: they add bubbles, set task fields, create notes or move a note inside the vault.

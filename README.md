@@ -17,7 +17,9 @@
 
 ## See it
 
-![A call with a supplier as its own note: the call is logged as a message, filed under the New office topic, and the assistant noted the task it created. The Bubble Vault sidebar is on the right.](docs/images/event-sidebar.png)
+The screenshots show the current `main`; a few of the features in them (such as Wait) arrive with the next release.
+
+![A call with a supplier as its own note: the call is logged as a message, filed under the New office topic, with a follow-up message about the task it led to. The Bubble Vault sidebar is on the right.](docs/images/event-sidebar.png)
 
 **Log what happened, where it belongs.** A phone call becomes its own note, filed under its topic, with the call itself and every follow-up as short dated messages.
 
@@ -34,7 +36,7 @@
 You keep notes in Obsidian and they slowly drift: things land in the wrong folder, and the story of what happened is spread over daily notes, chat logs and task apps. Bubble Vault gives every ongoing topic one home and every note a running log.
 
 - **One place per topic.** A project, a house move, a client: each is a folder with one main note. Calls, meetings and tasks sit next to it.
-- **Add a line in a second.** Type a quick note from Obsidian or from any app through a hotkey; it lands in your inbox, ready to file under its topic with one click.
+- **Add a line in a second.** Type a quick note from Obsidian, or from any app with a [launcher hotkey](docs/launchers.md); it lands in your inbox, ready to file under its topic with one click.
 - **A vault that stays tidy.** Bubble Vault spots empty folders, misplaced notes and broken links, shows you what it would change, and fixes it only when you say so.
 
 Your folder names, language, task states and how strict the checks are come from one settings file, so it fits the vault you already have.
@@ -43,7 +45,7 @@ Your folder names, language, task states and how strict the checks are come from
 
 1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/viggomeesters/obsidian-bubble-vault/releases/latest) into `<your vault>/.obsidian/plugins/bubble-vault/`. Once the plugin is listed, install **Bubble Vault** from Settings → Community plugins instead.
 2. Reload Obsidian and enable **Bubble Vault** under Settings → Community plugins.
-3. Open the sidebar with its ribbon icon, open any note and click **New bubble** to add your first message.
+3. Open the sidebar with its ribbon icon and click **Note** to make your first quick note; add to its timeline with **New bubble**.
 
 Building from source and the command-line tool are covered in the [install guide](docs/install.md).
 
@@ -60,7 +62,7 @@ A small Rust core holds every rule and action. It runs as WebAssembly inside the
 
 ## Status
 
-Version 2.4.0 is in daily use; the plugin is waiting for review for the Community plugins list. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
+Version 2.4.0 is the latest release; newer work is listed under Unreleased in the changelog. The plugin is waiting for review for the Community plugins list. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
 
 ## Privacy
 

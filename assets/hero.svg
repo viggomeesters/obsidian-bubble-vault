@@ -53,7 +53,7 @@
     <rect x="612" y="408" width="400" height="74" rx="14" fill="#1f3350" stroke="#335b8f"/>
     <text x="630" y="434" font-size="14" font-weight="700" fill="#93c5fd">Assistant</text>
     <text x="630" y="458" font-size="16" fill="#e6f0ff">Task created: confirm the floor plan.</text>
-    <text x="630" y="476" font-size="12" font-style="italic" fill="#7d9cc4">09:14 · Assistant · Task from Note</text>
+    <text x="630" y="476" font-size="12" font-style="italic" fill="#7d9cc4">09:14 · Assistant · New task</text>
 
     <rect x="548" y="496" width="300" height="50" rx="14" fill="#2f2a52" stroke="#4c4380"/>
     <text x="566" y="527" font-size="16" fill="#ece9ff">Status → waiting</text>
@@ -65,13 +65,13 @@
     <text x="1080" y="110" font-size="13" font-weight="700" fill="#8f88b3" letter-spacing="1.5">ACTIONS</text>
     <g font-size="15" fill="#ece9ff">
       <rect x="1076" y="128" width="136" height="38" rx="10" fill="url(#accent)"/>
-      <text x="1092" y="153" font-weight="700" fill="#14121f">+ Add Bubble</text>
+      <text x="1092" y="153" font-weight="700" fill="#14121f">+ New bubble</text>
       <rect x="1076" y="176" width="136" height="38" rx="10" fill="#2b2547"/>
       <text x="1092" y="201">Note to Bubbles</text>
       <rect x="1076" y="224" width="136" height="38" rx="10" fill="#2b2547"/>
-      <text x="1092" y="249">Task from Note</text>
+      <text x="1092" y="249">New task</text>
       <rect x="1076" y="272" width="136" height="38" rx="10" fill="#2b2547"/>
-      <text x="1092" y="297">+ Event</text>
+      <text x="1092" y="297">AI prompt</text>
     </g>
     <text x="1080" y="350" font-size="13" font-weight="700" fill="#8f88b3" letter-spacing="1.5">STATUS</text>
     <g font-size="14" fill="#ece9ff">
@@ -81,6 +81,6 @@
       <circle cx="1088" cy="460" r="6" fill="#22c55e"/><text x="1102" y="465">done</text>
     </g>
     <rect x="1076" y="500" width="136" height="38" rx="10" fill="none" stroke="#4c4380"/>
-    <text x="1092" y="525" font-size="15" fill="#c4b5fd">✓ Check note</text>
+    <text x="1092" y="525" font-size="15" fill="#c4b5fd">✓ In order</text>
   </g>
 </svg>
