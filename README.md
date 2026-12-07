@@ -1,11 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" alt="Bubble Vault: a note with an Activity timeline of message bubbles, next to a sidebar with Fix, New bubble, New task and task status actions" width="100%">
-</p>
-
-<h1 align="center">Bubble Vault</h1>
-
-<p align="center">
-  <strong>Every topic in one place, with a running log you add to in a second.</strong>
+  <img src="assets/hero.png" alt="Bubble Vault. Every topic in one place, with a running log you add to in a second. A note with an Activity timeline of message bubbles, next to a sidebar with Fix, New bubble, New task and task status actions" width="100%">
 </p>
 
 <p align="center">

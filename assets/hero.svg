@@ -24,10 +24,10 @@
       <circle cx="80" cy="44" r="9" fill="#60a5fa" opacity="0.7"/>
     </g>
     <text x="72" y="300" font-size="68" font-weight="700" fill="#f4f2ff">Bubble Vault</text>
-    <text x="74" y="350" font-size="25" fill="#c9c3e6">Dossiers, event notes and Activity</text>
-    <text x="74" y="384" font-size="25" fill="#c9c3e6">bubbles for Obsidian.</text>
-    <text x="74" y="446" font-size="19" fill="#8f88b3">One profile · one Rust rule engine</text>
-    <text x="74" y="474" font-size="19" fill="#8f88b3">a sidebar of actions · a CLI for launchers</text>
+    <text x="74" y="350" font-size="25" fill="#c9c3e6">Every topic in one place,</text>
+    <text x="74" y="384" font-size="25" fill="#c9c3e6">with a running log you add</text>
+    <text x="74" y="418" font-size="25" fill="#c9c3e6">to in a second.</text>
+    <text x="74" y="474" font-size="19" fill="#8f88b3">A plugin for Obsidian</text>
   </g>
 
   <!-- Note window -->
