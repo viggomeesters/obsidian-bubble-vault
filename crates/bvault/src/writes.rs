@@ -6,6 +6,7 @@ use std::path::Path;
 
 use bubble_vault_core::date::Date;
 use bubble_vault_core::links::plan_scope_updates;
+use bubble_vault_core::rules::tiles::WAIT_HINT;
 use bubble_vault_core::rules::{Finding, Snapshot, check_all};
 use bubble_vault_core::writeset::{WRITE_SET_SCHEMA, apply_to_snapshot};
 use bubble_vault_core::{Change, Profile, WriteSet};
@@ -76,13 +77,13 @@ pub(crate) fn new_findings(
     let old = check_all(profile, &before);
     for f in &old {
         *baseline
-            .entry((f.rule, renamed(plan, &f.path), f.message.clone()))
+            .entry((f.rule, renamed(plan, &f.path), shape(&f.message)))
             .or_default() += 1;
     }
     Ok(check_all(profile, &after)
         .into_iter()
         .filter(
-            |f| match baseline.get_mut(&(f.rule, f.path.clone(), f.message.clone())) {
+            |f| match baseline.get_mut(&(f.rule, f.path.clone(), shape(&f.message))) {
                 Some(n) if *n > 0 => {
                     *n -= 1;
                     false
@@ -91,6 +92,21 @@ pub(crate) fn new_findings(
             },
         )
         .collect())
+}
+
+/// A message without its numbers or its wait hint: a fix that shifts lines,
+/// or that unblocks another finding's fix, leaves that finding the same one.
+fn shape(message: &str) -> String {
+    let message = message.strip_suffix(WAIT_HINT).unwrap_or(message);
+    let mut out = String::with_capacity(message.len());
+    for c in message.chars() {
+        if !c.is_ascii_digit() {
+            out.push(c);
+        } else if !out.ends_with('#') {
+            out.push('#');
+        }
+    }
+    out
 }
 
 pub(crate) fn print_findings(findings: &[Finding]) {
@@ -251,4 +267,21 @@ fn apply_plan_with(
         }
     }
     Ok(if refused { Exit::Findings } else { Exit::Clean })
+}
+
+#[cfg(test)]
+mod shape_tests {
+    use super::shape;
+
+    #[test]
+    fn only_numbers_are_ignored() {
+        assert_eq!(
+            shape("styled by a.css (line 2141, 2158)"),
+            shape("styled by a.css (line 2097, 2114)")
+        );
+        assert_ne!(shape("styled by a.css"), shape("styled by b.css"));
+        assert_eq!(shape("day 2026-12-06"), "day #-#-#");
+        let waiting = format!("tiles share one colour.{}", super::WAIT_HINT);
+        assert_eq!(shape(&waiting), shape("tiles share one colour."));
+    }
 }

@@ -72,6 +72,10 @@ fn tag(text: &str) -> String {
 /// The fix of a finding on `path`: only for a sheet that parses cleanly,
 /// and only for the first finding on that sheet (later ones would edit a
 /// text the first fix has changed; a new check offers them again).
+/// Said on a finding whose snippet another finding fixes first; once that fix
+/// lands, the finding gets its own fix and loses this hint.
+pub const WAIT_HINT: &str = " Fix the other finding on this snippet first, then check again.";
+
 fn plan(
     fixed: &mut BTreeSet<String>,
     path: &str,
@@ -85,10 +89,7 @@ fn plan(
         );
     }
     if !fixed.insert(path.to_string()) {
-        return (
-            None,
-            " Fix the other finding on this snippet first, then check again.",
-        );
+        return (None, WAIT_HINT);
     }
     (Some(fix(path, css, gone)), "")
 }
