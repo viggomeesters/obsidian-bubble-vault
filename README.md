@@ -12,12 +12,10 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a78bfa"></a>
-  <a href="CHANGELOG.md"><img alt="Version 2.4.0" src="https://img.shields.io/badge/version-2.4.0-60a5fa"></a>
+  <a href="CHANGELOG.md"><img alt="Version 2.5.0" src="https://img.shields.io/badge/version-2.5.0-60a5fa"></a>
 </p>
 
 ## See it
-
-The screenshots show the current `main`; a few of the features in them (such as Wait) arrive with the next release.
 
 ![A call with a supplier as its own note: the call is logged as a message, filed under the New office topic, with a follow-up message about the task it led to. The Bubble Vault sidebar is on the right.](docs/images/event-sidebar.png)
 
@@ -62,7 +60,7 @@ A small Rust core holds every rule and action. It runs as WebAssembly inside the
 
 ## Status
 
-Version 2.4.0 is the latest release; newer work is listed under Unreleased in the changelog. The plugin is waiting for review for the Community plugins list. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
+Version 2.5.0 is the latest release. The plugin is waiting for review for the Community plugins list. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
 
 ## Privacy
 
