@@ -319,6 +319,7 @@ fn activity(
                     repairs.insert(*number, lines);
                 } else if let Some(after) = legacy_footer(text, number - 1, stop)
                     .or_else(|| short_footer(text, number - 1, stop, last))
+                    .or_else(|| missing_footer(text, number - 1, stop))
                 {
                     legacy.insert(*number, after);
                 }
@@ -510,25 +511,11 @@ fn legacy_footer(text: &str, header: usize, stop: usize) -> Option<String> {
     if !body {
         return None;
     }
-    // A footer after a quoted fence that is still open would land inside the
-    // code. A fence closes on the same character, at least as long, alone.
-    let mut open: Option<(char, usize)> = None;
-    for i in (header + 1..stop).filter(|i| !dropped.contains(i)) {
-        let inner = bare(i).strip_prefix('>').unwrap_or("").trim();
-        let Some(mark) = inner.chars().next().filter(|c| matches!(c, '`' | '~')) else {
-            continue;
-        };
-        let run = inner.chars().take_while(|&c| c == mark).count();
-        if run < 3 || (mark == '`' && inner[run..].contains('`')) {
-            continue;
-        }
-        match open {
-            None => open = Some((mark, run)),
-            Some((c, n)) if c == mark && run >= n && inner.len() == run => open = None,
-            Some(_) => {}
-        }
-    }
-    if open.is_some() {
+    if fence_left_open(
+        (header + 1..stop)
+            .filter(|i| !dropped.contains(i))
+            .map(bare),
+    ) {
         return None;
     }
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -555,6 +542,111 @@ fn legacy_footer(text: &str, header: usize, stop: usize) -> Option<String> {
             }
             None => after.push_str(chunk),
         }
+        if i + 1 == stop {
+            let ended = chunk.ends_with('\n');
+            if !ended {
+                after.push_str(newline);
+            }
+            if bare(i).trim() != ">" {
+                after.push('>');
+                after.push_str(newline);
+            }
+            after.push_str(&footer);
+            if ended {
+                after.push_str(newline);
+            }
+        }
+    }
+    Some(after)
+}
+
+/// Whether quoted lines leave a code fence open: a footer after them would
+/// land inside the code. A fence closes on the same character, at least as
+/// long, alone.
+fn fence_left_open<'a>(lines: impl Iterator<Item = &'a str>) -> bool {
+    let mut open: Option<(char, usize)> = None;
+    for line in lines {
+        let inner = line.strip_prefix('>').unwrap_or("").trim();
+        let Some(mark) = inner.chars().next().filter(|c| matches!(c, '`' | '~')) else {
+            continue;
+        };
+        let run = inner.chars().take_while(|&c| c == mark).count();
+        if run < 3 || (mark == '`' && inner[run..].contains('`')) {
+            continue;
+        }
+        match open {
+            None => open = Some((mark, run)),
+            Some((c, n)) if c == mark && run >= n && inner.len() == run => open = None,
+            Some(_) => {}
+        }
+    }
+    open.is_some()
+}
+
+/// The note with a footer added to the bubble whose header is on `header`
+/// (zero-based; `stop` is the first line after the bubble) that has none:
+/// only what is known, so the time and source are `—` and the author is
+/// the header label, without any `<span>` after it. The header stays as it
+/// is. `None` when the label is unusable, the bubble has no text, its last
+/// line looks like a footer of another form, or a fence or comment in it
+/// is still open.
+fn missing_footer(text: &str, header: usize, stop: usize) -> Option<String> {
+    let chunks: Vec<&str> = text.split_inclusive('\n').collect();
+    let bare = |i: usize| chunks[i].trim_end_matches(['\n', '\r']);
+    let label = bare(header).split_once("] ")?.1;
+    // Metadata in an older form, or HTML after the date, needs a person.
+    let (label, meta) = label.split_once(" <span").unwrap_or((label, ""));
+    let label = label.trim();
+    if meta.contains(" · ")
+        || !(meta.is_empty() || meta.ends_with("</span>"))
+        || meta.matches('<').count() > 2
+    {
+        return None;
+    }
+    if header + 1 < stop && {
+        let next = bare(header + 1);
+        next.starts_with("> `") && next.contains(" · ")
+    } {
+        return None;
+    }
+    // A footer further on, after lines that left the quote, is no guess.
+    let later = chunks[stop..]
+        .iter()
+        .map(|c| c.trim_end_matches(['\n', '\r']))
+        .take_while(|l| !l.starts_with("> [!") && !l.starts_with('#'));
+    if later.clone().any(is_footer) {
+        return None;
+    }
+    if label.is_empty()
+        || label.contains(['*', '`', '<', '>', '[', ']'])
+        || label.contains("{{")
+        || label.contains(" · ")
+    {
+        return None;
+    }
+    let at = (header + 1..stop)
+        .rev()
+        .find(|&i| !matches!(bare(i).trim(), "" | ">"))?;
+    let last = bare(at).trim_end();
+    if last.starts_with("> *") && last.ends_with('*') && !last.ends_with("**") {
+        return None;
+    }
+    let body: Vec<&str> = (header + 1..stop).map(bare).collect();
+    let joined = body.join("\n");
+    if fence_left_open(body.iter().copied())
+        || joined.matches("<!--").count() != joined.matches("-->").count()
+        || joined.matches("%%").count() % 2 == 1
+    {
+        return None;
+    }
+    let footer = format!("> *{} · {label} · —*", crate::zone::UNKNOWN_TIME);
+    if !is_footer(&footer) {
+        return None;
+    }
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut after = String::with_capacity(text.len() + footer.len() + 8);
+    for (i, chunk) in chunks.iter().enumerate() {
+        after.push_str(chunk);
         if i + 1 == stop {
             let ended = chunk.ends_with('\n');
             if !ended {
@@ -1224,6 +1316,40 @@ mod tests {
     }
 
     #[test]
+    fn missing_footer_gets_only_what_is_known() {
+        let note = |head: &str, body: &str, footer: &str| {
+            format!(
+                "## Activity\n\n{DAY}\n\n> [!activity-message|agent] {head}\n{body}{footer}\n\n> [!activity-message|human] Viggo\n> Ok.\n>\n> *— · Viggo · —*\n"
+            )
+        };
+        let head = "Claude <span class=\"activity-meta\">2 december 2026</span>";
+        assert_eq!(
+            fixed(&note(head, "> Klaar.\n", "")),
+            Some(note(head, "> Klaar.\n", ">\n> *— · Claude · —*\n"))
+        );
+        // A trailing empty quote line is reused, CRLF is kept.
+        assert_eq!(
+            fixed(&note("Claude", "> Klaar.\n>\n", "")),
+            Some(note("Claude", "> Klaar.\n>\n", "> *— · Claude · —*\n"))
+        );
+        let crlf = note("Claude", "> Klaar.\n", "").replace('\n', "\r\n");
+        assert_eq!(
+            fixed(&crlf),
+            Some(note("Claude", "> Klaar.\n", ">\n> *— · Claude · —*\n").replace('\n', "\r\n"))
+        );
+        // No text, an open fence or comment, or no usable author: a report.
+        for (head, body) in [
+            ("Claude", ">\n"),
+            ("Claude", "> ```\n> code\n"),
+            ("Claude", "> <!-- open\n> x\n"),
+            ("[[Claude]]", "> Klaar.\n"),
+            ("<b>x</b>", "> Klaar.\n"),
+        ] {
+            assert_eq!(fixed(&note(head, body, "")), None, "{head} {body}");
+        }
+    }
+
+    #[test]
     fn inline_code_with_four_backticks_is_no_fence() {
         let note = format!(
             "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> ```` > <!-- x --> ````\n> Hi.\n>\n> *07:27 · Viggo · Obsidian*\n"
@@ -1257,11 +1383,9 @@ mod tests {
         );
         // Unknown parts or forms stay a report.
         for head in [
-            "> [!activity-message|agent] Mail Drop <span class=\"activity-meta\">2026-12-01</span>\n> Hi.\n",
             "> [!activity-message|human] Viggo\n> `{{time:HH:mm}} · Viggo · Obsidian`\n> Hi.\n",
             "> [!activity-message|human] Viggo\n> `— · Viggo`\n> Hi.\n",
             "> [!activity-message|human] Viggo\n> `— · Viggo · Codex`\n>\n",
-            "> [!activity-message|human] Viggo\n> Hi.\n",
             // An author with the separator in it would make a footer of four parts.
             "> [!activity-message|agent] A · B <span class=\"activity-meta\">09:16 · Obsidian</span>\n> Hi.\n",
             // The footer would land inside a quoted fence that is still open.
