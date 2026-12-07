@@ -197,7 +197,9 @@ abstract class TaskView extends Base {
 		text: (typeof TEXT)[Locale],
 	): void {
 		const today = todayText();
-		const table = parent.createEl("table", { cls: "bv-task-table" });
+		const table = parent
+			.createDiv({ cls: "bv-task-table-wrap" })
+			.createEl("table", { cls: "bv-task-table" });
 		const head = table.createEl("thead").createEl("tr");
 		for (const label of [
 			text.colTask,
@@ -223,7 +225,6 @@ abstract class TaskView extends Base {
 		const link = row
 			.createEl("td", { cls: "bv-task-title" })
 			.createEl("a", { cls: "bv-task-link", text: task.title, href: "#" });
-		setTooltip(link, task.file.path);
 		link.addEventListener("click", (event) => {
 			event.preventDefault();
 			void this.app.workspace

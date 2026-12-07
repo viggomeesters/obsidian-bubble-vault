@@ -808,6 +808,10 @@
   color: var(--text-error);
 }
 
+.bv-task-table-wrap {
+  overflow-x: auto;
+}
+
 .bv-task-table {
   width: 100%;
   border-collapse: collapse;
@@ -837,6 +841,7 @@
 
 .bv-task-title {
   width: 100%;
+  min-width: 8em;
   max-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -861,6 +866,7 @@
   color: var(--text-error);
 }
 
+.bv-task-table th:last-child,
 .bv-task-actions-cell {
   text-align: right;
 }
