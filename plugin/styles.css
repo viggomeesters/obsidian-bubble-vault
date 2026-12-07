@@ -866,6 +866,11 @@
   color: var(--text-error);
 }
 
+.bv-task-due-today {
+  color: var(--text-warning);
+  font-weight: var(--font-semibold);
+}
+
 .bv-task-table th:last-child,
 .bv-task-actions-cell {
   text-align: right;

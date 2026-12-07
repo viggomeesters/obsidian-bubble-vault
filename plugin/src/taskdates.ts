@@ -29,3 +29,20 @@ export function monthGrid(
 	}
 	return days;
 }
+
+/**
+ * Plain text of a one-line Markdown title: wikilinks and links become their
+ * label, emphasis and code markers are dropped.
+ */
+export function plainTitle(text: string): string {
+	return text
+		.replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2")
+		.replace(/\[\[([^\]]*)\]\]/g, (_, target: string) =>
+			(target.split("#")[0] ?? target).split("/").pop() ?? target,
+		)
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/(\*\*|__|~~|==|`)/g, "")
+		.replace(/(^|\W)[*_]([^*_]+)[*_](?=\W|$)/g, "$1$2")
+		.replace(/\s+/g, " ")
+		.trim();
+}
