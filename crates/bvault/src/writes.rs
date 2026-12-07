@@ -94,18 +94,46 @@ pub(crate) fn new_findings(
         .collect())
 }
 
-/// A message without its numbers or its wait hint: a fix that shifts lines,
-/// or that unblocks another finding's fix, leaves that finding the same one.
+/// A message without its line numbers or its wait hint: a fix that shifts
+/// lines, or that unblocks another finding's fix, leaves that finding the
+/// same one. Other numbers (a count, a date in a name) still tell findings
+/// apart.
 fn shape(message: &str) -> String {
     let message = message.strip_suffix(WAIT_HINT).unwrap_or(message);
     let mut out = String::with_capacity(message.len());
-    for c in message.chars() {
-        if !c.is_ascii_digit() {
-            out.push(c);
-        } else if !out.ends_with('#') {
-            out.push('#');
+    let mut rest = message;
+    while let Some(at) = rest.find("line") {
+        let (head, tail) = rest.split_at(at + "line".len());
+        out.push_str(head);
+        let tail = tail.strip_prefix('s').map_or(tail, |t| {
+            out.push('s');
+            t
+        });
+        let Some(nums) = tail.strip_prefix(' ') else {
+            rest = tail;
+            continue;
+        };
+        let end = nums
+            .find(|c: char| !(c.is_ascii_digit() || matches!(c, ',' | ' ' | '-')))
+            .unwrap_or(nums.len());
+        let run = nums[..end].trim_end_matches([',', ' ', '-']);
+        if run.starts_with(|c: char| c.is_ascii_digit()) {
+            // Each number becomes `#`, so a list that grows is still new.
+            out.push(' ');
+            for c in run.chars() {
+                if !c.is_ascii_digit() {
+                    out.push(c);
+                } else if !out.ends_with('#') {
+                    out.push('#');
+                }
+            }
+            rest = &nums[run.len()..];
+        } else {
+            out.push(' ');
+            rest = nums;
         }
     }
+    out.push_str(rest);
     out
 }
 
@@ -274,13 +302,28 @@ mod shape_tests {
     use super::shape;
 
     #[test]
-    fn only_numbers_are_ignored() {
+    fn only_line_numbers_are_ignored() {
         assert_eq!(
-            shape("styled by a.css (line 2141, 2158)"),
-            shape("styled by a.css (line 2097, 2114)")
+            shape("styled by a.css (line 2141, 2158 and 3 more)"),
+            shape("styled by a.css (line 2097, 2114 and 3 more)")
+        );
+        assert_eq!(
+            shape("lines 4-9 are outside"),
+            shape("lines 5-10 are outside")
+        );
+        assert_eq!(
+            shape("a heading on line 12; Activity"),
+            "a heading on line #; Activity"
         );
         assert_ne!(shape("styled by a.css"), shape("styled by b.css"));
-        assert_eq!(shape("day 2026-12-06"), "day #-#-#");
+        assert_ne!(shape("2 links with a path"), shape("3 links with a path"));
+        assert_ne!(shape("(line 1 and 3 more)"), shape("(line 1 and 4 more)"));
+        assert_ne!(shape("on line 8"), shape("on line 8, 11"));
+        assert_ne!(
+            shape("missing: [[20261205-x]]"),
+            shape("missing: [[20261206-x]]")
+        );
+        assert_eq!(shape("an outline item"), "an outline item");
         let waiting = format!("tiles share one colour.{}", super::WAIT_HINT);
         assert_eq!(shape(&waiting), shape("tiles share one colour."));
     }

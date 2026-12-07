@@ -180,3 +180,43 @@ fn fix_stdin_cleans_a_note_without_writing() {
     assert_eq!(bad.status.code(), Some(2));
     fs::remove_dir_all(&v).unwrap();
 }
+
+const GLUED: &str = "# House\n\nintro\n\n## Activity\n\n> quote\n> [!note] Call\n> body\n";
+
+fn replace(after: &str) -> String {
+    serde_json::json!({"schema": "bubble-vault.write-set.v1", "changes": [
+        {"op": "replace", "path": "dossiers/house/house.md", "before": GLUED, "after": after}
+    ]})
+    .to_string()
+}
+
+#[test]
+fn apply_sees_a_finding_that_only_moved_lines_as_the_same() {
+    let v = vault("moved");
+    fs::write(v.join("dossiers/house/house.md"), GLUED).unwrap();
+    // The glued callout moves from line 8 to line 9: still the same finding.
+    let moved = GLUED.replace("intro\n", "intro\nmore\n");
+    let out = bvault(&v, &["apply", "--json"], &replace(&moved));
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(json(&out)["applied"], true);
+    assert_eq!(
+        fs::read_to_string(v.join("dossiers/house/house.md")).unwrap(),
+        moved
+    );
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn apply_still_refuses_a_finding_that_grew() {
+    let v = vault("grew");
+    fs::write(v.join("dossiers/house/house.md"), GLUED).unwrap();
+    // A second glued callout changes the line list itself: a new finding.
+    let grew = format!("{GLUED}> quote\n> [!note] Two\n");
+    let out = bvault(&v, &["apply", "--json"], &replace(&grew));
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(
+        fs::read_to_string(v.join("dossiers/house/house.md")).unwrap(),
+        GLUED
+    );
+    fs::remove_dir_all(&v).unwrap();
+}
