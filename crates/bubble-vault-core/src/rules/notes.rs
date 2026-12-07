@@ -597,7 +597,15 @@ fn missing_footer(text: &str, header: usize, stop: usize) -> Option<String> {
     // Metadata in an older form, or HTML after the date, needs a person.
     let (label, meta) = label.split_once(" <span").unwrap_or((label, ""));
     let label = label.trim();
-    if meta.contains(" · ")
+    // A known time in the header must not become "—".
+    let timed = meta
+        .as_bytes()
+        .windows(3)
+        .any(|w| w[0].is_ascii_digit() && (w[1] == b':' || w[1] == b'.') && w[2].is_ascii_digit());
+    if timed
+        || label.contains("%%")
+        || label.contains("==")
+        || meta.contains(" · ")
         || !(meta.is_empty() || meta.ends_with("</span>"))
         || meta.matches('<').count() > 2
     {
@@ -614,7 +622,12 @@ fn missing_footer(text: &str, header: usize, stop: usize) -> Option<String> {
         .iter()
         .map(|c| c.trim_end_matches(['\n', '\r']))
         .take_while(|l| !l.starts_with("> [!") && !l.starts_with('#'));
-    if later.clone().any(is_footer) {
+    // Loose text after the bubble would join the new footer, or belongs
+    // to the bubble: a person decides.
+    if later
+        .clone()
+        .any(|l| is_footer(l) || !(l.trim().is_empty() || l.starts_with('>')))
+    {
         return None;
     }
     if label.is_empty()
@@ -1344,9 +1357,24 @@ mod tests {
             ("Claude", "> <!-- open\n> x\n"),
             ("[[Claude]]", "> Klaar.\n"),
             ("<b>x</b>", "> Klaar.\n"),
+            ("a%%b", "> Klaar.\n"),
+            // A known time, or loose text after the bubble.
+            (
+                "Claude <span class=\"activity-meta\">09:16</span>",
+                "> Klaar.\n",
+            ),
+            ("Claude", "> Klaar.\nlazy\n"),
         ] {
             assert_eq!(fixed(&note(head, body, "")), None, "{head} {body}");
         }
+        // Loose text after a blank line has its own finding; the footer waits.
+        let found = run(&[("n.md", &note("Claude", "> Klaar.\n\nloose\n", ""))], &[]);
+        assert!(
+            found
+                .iter()
+                .any(|f| f.rule == "bubble-malformed" && f.fix.is_none()),
+            "{found:?}"
+        );
     }
 
     #[test]
