@@ -101,6 +101,14 @@ pub fn apply_to_snapshot(
                 before,
                 after,
             } => {
+                // An enabled CSS snippet sits outside the scanned entries.
+                if let Some(text) = out.snippets.get_mut(path) {
+                    if text != before && text != after {
+                        return Err(format!("{path} does not hold the expected text"));
+                    }
+                    *text = after.clone();
+                    continue;
+                }
                 if !out
                     .entries
                     .iter()
@@ -257,6 +265,26 @@ mod tests {
             bases: Default::default(),
             peers: Default::default(),
         }
+    }
+
+    #[test]
+    fn an_enabled_snippet_can_be_replaced() {
+        let css = ".obsidian/snippets/tiles.css";
+        let mut base = snap();
+        base.snippets.insert(css.into(), "a {}\n".into());
+        let edit = |before: &str| {
+            WriteSet::single(Change::Replace {
+                path: css.into(),
+                before: before.into(),
+                after: "\n".into(),
+            })
+        };
+        let p = Profile::default();
+        let out = apply_to_snapshot(&p, &base, &edit("a {}\n")).unwrap();
+        assert_eq!(out.snippets[css], "\n");
+        assert!(apply_to_snapshot(&p, &base, &edit("b {}\n")).is_err());
+        // A snippet the snapshot does not know stays outside the vault.
+        assert!(apply_to_snapshot(&p, &snap(), &edit("a {}\n")).is_err());
     }
 
     #[test]
