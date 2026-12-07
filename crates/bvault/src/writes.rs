@@ -103,8 +103,13 @@ fn shape(message: &str) -> String {
     let mut out = String::with_capacity(message.len());
     let mut rest = message;
     while let Some(at) = rest.find("line") {
+        let inside_word = rest[..at].ends_with(|c: char| c.is_alphanumeric());
         let (head, tail) = rest.split_at(at + "line".len());
         out.push_str(head);
+        if inside_word {
+            rest = tail;
+            continue;
+        }
         let tail = tail.strip_prefix('s').map_or(tail, |t| {
             out.push('s');
             t
@@ -324,6 +329,7 @@ mod shape_tests {
             shape("missing: [[20261206-x]]")
         );
         assert_eq!(shape("an outline item"), "an outline item");
+        assert_ne!(shape("deadline 2026"), shape("deadline 2027"));
         let waiting = format!("tiles share one colour.{}", super::WAIT_HINT);
         assert_eq!(shape(&waiting), shape("tiles share one colour."));
     }
