@@ -32,4 +32,12 @@ test("plainTitle drops Markdown from a title", () => {
 	assert.equal(plainTitle("Read [the spec](https://example.com) `v2`"), "Read the spec v2");
 	assert.equal(plainTitle("an *important* task_name"), "an important task_name");
 	assert.equal(plainTitle("plain"), "plain");
+	assert.equal(plainTitle("a == b"), "a == b");
+	assert.equal(plainTitle("snake__case_name"), "snake__case_name");
+	assert.equal(plainTitle("2 * 3 * 4"), "2 * 3 * 4");
+	assert.equal(plainTitle("café_x_ y"), "café_x_ y");
+	assert.equal(plainTitle("![[img.png]] caption"), "img.png caption");
+	assert.equal(plainTitle("See [[#Heading]]"), "See Heading");
+	assert.equal(plainTitle("__bold__ ==hi== ~~old~~ ***both***"), "bold hi old both");
+	assert.equal(plainTitle("[x](https://e.org/A_(b)) 🚀"), "x 🚀");
 });

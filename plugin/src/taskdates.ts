@@ -31,18 +31,24 @@ export function monthGrid(
 }
 
 /**
- * Plain text of a one-line Markdown title: wikilinks and links become their
- * label, emphasis and code markers are dropped.
+ * Plain text of a one-line Markdown title: wikilinks, embeds and links become
+ * their label (a wikilink without alias shows only its note name), paired
+ * emphasis and code markers are dropped. Unpaired markers stay as they are.
  */
 export function plainTitle(text: string): string {
 	return text
-		.replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2")
-		.replace(/\[\[([^\]]*)\]\]/g, (_, target: string) =>
-			(target.split("#")[0] ?? target).split("/").pop() ?? target,
+		.replace(/!?\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2")
+		.replace(/!?\[\[([^\]]*)\]\]/g, (_, target: string) => {
+			const [path = "", heading = ""] = target.split("#");
+			return path.split("/").pop() || heading;
+		})
+		.replace(/!?\[([^\]]*)\]\((?:[^()]|\([^)]*\))*\)/g, "$1")
+		.replace(/`([^`]+)`/g, "$1")
+		.replace(/(\*\*\*|\*\*|~~|==)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+		.replace(
+			/(?<![\p{L}\p{N}_])(__|\*|_)(?=\S)(.+?)(?<=\S)\1(?![\p{L}\p{N}_])/gu,
+			"$2",
 		)
-		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-		.replace(/(\*\*|__|~~|==|`)/g, "")
-		.replace(/(^|\W)[*_]([^*_]+)[*_](?=\W|$)/g, "$1$2")
 		.replace(/\s+/g, " ")
 		.trim();
 }

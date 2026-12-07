@@ -111,7 +111,8 @@ function shortDate(day: string, locale: string): string {
 /** A note's title: frontmatter `title`, else its first H1, else the fallback. */
 function noteTitle(cache: CachedMetadata | null, fallback: string): string {
 	const named: unknown = cache?.frontmatter?.title;
-	if (typeof named === "string" && plainTitle(named)) return plainTitle(named);
+	const plain = typeof named === "string" ? plainTitle(named) : "";
+	if (plain) return plain;
 	const heading = cache?.headings?.find((h) => h.level === 1)?.heading;
 	return (heading && plainTitle(heading)) || fallback;
 }
