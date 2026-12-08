@@ -594,7 +594,9 @@ enum Place {
 /// the last section, a comment is open above Activity, a section holds a
 /// callout start without its `>`, a `#` heading or a day or message callout
 /// of its own, a day header has no readable date or a bubble cannot be
-/// written.
+/// written. A section of nothing but days of bubbles, such as an earlier
+/// timeline, joins Activity as written instead: its bubbles go to the top
+/// of the same day there, or its day goes in by date.
 fn plan(
     profile: &Profile,
     path: &str,
@@ -643,6 +645,10 @@ fn plan(
     };
     let mut removed = vec![false; chunks.len()];
     let mut bubbles = Vec::new();
+    let day_prefix = format!("> [!{}|", profile.activity.day_callout);
+    let message_prefix = format!("> [!{}|", profile.activity.message_callout);
+    // Days taken over whole from sections that hold only a timeline.
+    let mut merged: Vec<(Date, String)> = Vec::new();
     for (k, &(i, name)) in extra.iter().enumerate() {
         let start = lines[i].0 - 1;
         // A section ends at the next `##` heading above Activity.
@@ -650,6 +656,15 @@ fn plan(
             .iter()
             .find(|(j, _)| *j > i)
             .map_or(act_raw, |(j, _)| lines[*j].0 - 1);
+        // A linked heading keeps its section: its id would have no text.
+        if ids.get(k).and_then(Option::as_ref).is_none() {
+            let raw: Vec<&str> = (start + 1..end).map(bare).collect();
+            if let Some(days) = day_blocks(&raw, &day_prefix, &message_prefix) {
+                merged.extend(days);
+                removed[start..end].iter_mut().for_each(|r| *r = true);
+                continue;
+            }
+        }
         // A replaced sub-heading stands apart, so its block id ends a
         // paragraph of its own.
         let mut body: Vec<&str> = Vec::new();
@@ -740,7 +755,6 @@ fn plan(
         }
         removed[start..end].iter_mut().for_each(|r| *r = true);
     }
-    let day_prefix = format!("> [!{}|", profile.activity.day_callout);
     // Day headers outside code fences, by zero-based raw line.
     let mut days = Vec::new();
     for &(n, line) in &lines[act + 1..] {
@@ -750,21 +764,28 @@ fn plan(
             days.push((n - 1, Date::parse(value).map_err(|_| bad())?));
         }
     }
-    let place = if bubbles.is_empty() {
-        None
-    } else if let Some(&(k, _)) = days.iter().find(|(_, d)| *d == date) {
-        Some(Place::After(k))
-    } else if let Some(&(k, _)) = days.iter().find(|(_, d)| *d > date) {
-        Some(Place::Before(k))
-    } else {
-        Some(Place::End)
-    };
-    let block = bubbles
-        .iter()
-        .map(|b| b.replace('\n', newline))
-        .collect::<Vec<_>>()
-        .join(&format!("{newline}{newline}"));
-    let header = render_day_header(profile, date);
+    // Per date, the blocks to add: whole days first, then the new bubbles.
+    let mut adds: std::collections::BTreeMap<Date, Vec<String>> = Default::default();
+    for (d, block) in merged {
+        adds.entry(d).or_default().push(block);
+    }
+    if !bubbles.is_empty() {
+        adds.entry(date).or_default().push(bubbles.join("\n\n"));
+    }
+    let placed: Vec<(Place, Date, String)> = adds
+        .into_iter()
+        .map(|(d, blocks)| {
+            let place = if let Some(&(k, _)) = days.iter().find(|(_, x)| *x == d) {
+                Place::After(k)
+            } else if let Some(&(k, _)) = days.iter().find(|(_, x)| *x > d) {
+                Place::Before(k)
+            } else {
+                Place::End
+            };
+            let block = blocks.join("\n\n").replace('\n', newline);
+            (place, d, block)
+        })
+        .collect();
     // A new day needs a blank line before it, or it joins a callout.
     let gap = |out: &mut String| {
         let blank = out.is_empty()
@@ -775,9 +796,11 @@ fn plan(
             out.push_str(newline);
         }
     };
-    let mut out = String::with_capacity(text.len() + block.len() + 64);
+    let extra_len: usize = placed.iter().map(|(_, _, b)| b.len() + 64).sum();
+    let mut out = String::with_capacity(text.len() + extra_len);
     for (k, chunk) in chunks.iter().enumerate() {
-        if place == Some(Place::Before(k)) {
+        for (_, d, block) in placed.iter().filter(|(p, ..)| *p == Place::Before(k)) {
+            let header = render_day_header(profile, *d);
             gap(&mut out);
             out.push_str(&format!(
                 "{header}{newline}{newline}{block}{newline}{newline}"
@@ -786,26 +809,87 @@ fn plan(
         if !removed[k] {
             out.push_str(chunk);
         }
-        if place == Some(Place::After(k)) {
+        if let Some((_, _, block)) = placed.iter().find(|(p, ..)| *p == Place::After(k)) {
             if !chunk.ends_with('\n') {
                 out.push_str(newline);
             }
             out.push_str(newline);
-            out.push_str(&block);
+            out.push_str(block);
             out.push_str(newline);
             if chunks.get(k + 1).is_some_and(|c| !c.trim().is_empty()) {
                 out.push_str(newline);
             }
         }
     }
-    if place == Some(Place::End) {
+    let ends: Vec<_> = placed.iter().filter(|(p, ..)| *p == Place::End).collect();
+    if !ends.is_empty() {
         let kept = out.trim_end_matches(['\n', '\r']).len();
         out.truncate(kept);
-        out.push_str(&format!(
-            "{newline}{newline}{header}{newline}{newline}{block}{newline}"
-        ));
+        for (_, d, block) in ends {
+            let header = render_day_header(profile, *d);
+            out.push_str(&format!(
+                "{newline}{newline}{header}{newline}{newline}{block}"
+            ));
+        }
+        out.push_str(newline);
     }
     Ok(out)
+}
+
+/// The days of a section that holds nothing but day headers, each followed
+/// by bubbles, as (date, bubbles as written). `None` when any other line or
+/// block, a code fence, a day header with a block id or without its `> `,
+/// an unreadable date or a day without a bubble shows up, or there is no
+/// day at all: those keep the section as it is.
+fn day_blocks(
+    body: &[&str],
+    day_prefix: &str,
+    message_prefix: &str,
+) -> Option<Vec<(Date, String)>> {
+    let day_head = day_prefix.trim_start_matches(['>', ' ']);
+    let mut days: Vec<(Date, Vec<&str>)> = Vec::new();
+    let mut block_start = true;
+    for &line in body {
+        if line.trim().is_empty() {
+            if let Some((_, b)) = days.last_mut() {
+                b.push("");
+            }
+            block_start = true;
+            continue;
+        }
+        let inner = line.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+        if inner.starts_with("```") || inner.starts_with("~~~") {
+            return None;
+        }
+        if let Some(rest) = line.strip_prefix(day_prefix) {
+            let (value, label) = rest.split_once(']')?;
+            if label.contains('^') {
+                return None;
+            }
+            days.push((Date::parse(value).ok()?, Vec::new()));
+            block_start = true;
+            continue;
+        }
+        if inner.starts_with(day_head) {
+            return None;
+        }
+        let (_, b) = days.last_mut()?;
+        if !line.starts_with('>') || (block_start && !line.starts_with(message_prefix)) {
+            return None;
+        }
+        b.push(line);
+        block_start = false;
+    }
+    if days.is_empty() {
+        return None;
+    }
+    days.into_iter()
+        .map(|(d, b)| {
+            let from = b.iter().position(|l| !l.trim().is_empty())?;
+            let to = b.iter().rposition(|l| !l.trim().is_empty())?;
+            Some((d, b[from..=to].join("\n")))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -885,6 +969,85 @@ mod tests {
     const OLD_DAY: &str = "> [!activity-day|2026-11-12] Thursday 12 November 2026";
     const LATER_DAY: &str = "> [!activity-day|2026-12-03] 2026-12-03";
     const LATER_BUBBLE: &str = "> [!activity-message|agent] Bot\n> Task.\n>\n> *— · Bot · Mail*";
+
+    #[test]
+    fn an_earlier_timeline_joins_activity_by_date() {
+        let mail = "> [!activity-message|mail] Mail\n> Hi.\n>\n> *10:00 · Mail*";
+        let codex = "> [!activity-message|codex] Codex\n> Done.";
+        let note = format!(
+            "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Bron\n\nSrc.\n\n## Eerdere activiteit\n\n> [!activity-day|2026-11-12] 12 november\n\n{mail}\n\n> [!activity-day|2026-11-20] 20 november\n\n{codex}\n\n## Activity\n\n{OLD_DAY}\n\n{LATER_BUBBLE}\n\n{LATER_DAY}\n\n{LATER_BUBBLE}\n"
+        );
+        let found = run(&note);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let after = apply(&found[0]);
+        let bron = bubble("Bron", "Src.");
+        let day20 = crate::activity::render_day_header(
+            &Profile::default(),
+            Date::parse("2026-11-20").unwrap(),
+        );
+        assert_eq!(
+            after,
+            format!(
+                "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Activity\n\n{OLD_DAY}\n\n{mail}\n\n{bron}\n\n{LATER_BUBBLE}\n\n{day20}\n\n{codex}\n\n{LATER_DAY}\n\n{LATER_BUBBLE}\n"
+            )
+        );
+        assert!(run(&after).is_empty(), "{after}");
+    }
+
+    #[test]
+    fn a_timeline_after_the_last_day_goes_at_the_end() {
+        let codex = "> [!activity-message|codex] Codex\n> Done.";
+        let note = format!(
+            "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Eerdere activiteit\n\n> [!activity-day|2026-12-09] 9 december\n\n{codex}\n\n## Activity\n\n{LATER_DAY}\n\n{LATER_BUBBLE}\n"
+        );
+        let after = apply(&run(&note)[0]);
+        let day = crate::activity::render_day_header(
+            &Profile::default(),
+            Date::parse("2026-12-09").unwrap(),
+        );
+        assert_eq!(
+            after,
+            format!(
+                "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Activity\n\n{LATER_DAY}\n\n{LATER_BUBBLE}\n\n{day}\n\n{codex}\n"
+            )
+        );
+    }
+
+    #[test]
+    fn a_timeline_mixed_with_text_is_only_reported() {
+        let note = format!(
+            "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## To-do\n\n- [ ] Call.\n\n{OLD_DAY}\n\n{LATER_BUBBLE}\n\n## Activity\n"
+        );
+        let found = run(&note);
+        assert!(found[0].fix.is_none());
+        assert!(
+            found[0].message.contains("holds a callout"),
+            "{}",
+            found[0].message
+        );
+    }
+
+    #[test]
+    fn a_timeline_with_more_than_bubbles_is_only_reported() {
+        let bubble = "> [!activity-message|codex] Codex\n> Done.";
+        for day in [
+            format!("> [!activity-day|2026-11-20] trip ^d20\n\n{bubble}"),
+            format!("> [!activity-day|2026-11-20] x\n\n{bubble}\n\n> just a quote"),
+            format!("> [!activity-day|2026-11-20] x\n\n{bubble}\n\n> [!info] Note\n> hi"),
+            format!(
+                "> [!activity-day|2026-11-20] x\n\n{bubble}\n> ```\n> [!activity-day|2026-11-01] e\n> ```"
+            ),
+            format!(
+                "> [!activity-day|2026-11-20] x\n\n{bubble}\n\n>[!activity-day|2026-11-01] y\n\n{bubble}"
+            ),
+        ] {
+            let note = format!(
+                "---\nevent_date: 2026-11-12\n---\n\n# X\n\n## Eerdere activiteit\n\n{day}\n\n## Activity\n"
+            );
+            let found = run(&note);
+            assert!(found[0].fix.is_none(), "{day}");
+        }
+    }
 
     #[test]
     fn allowed_sections_pass() {
