@@ -827,6 +827,24 @@ pub fn check(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
     Ok(Value::Array(findings).to_string())
 }
 
+/// Refuse a fix whose result would hold a finding no fix resolves: the
+/// message to show, or null when the fix may go ahead. `changes_json` is the
+/// finding's `fix` list as `check` returns it; the snapshot (as for `check`)
+/// needs the notes the fix writes.
+#[wasm_bindgen(js_name = fixGuard)]
+pub fn fix_guard(
+    toml: &str,
+    snapshot_json: &str,
+    changes_json: &str,
+) -> Result<Option<String>, JsError> {
+    let p = profile(toml)?;
+    let snapshot = parse_snapshot(snapshot_json)?;
+    let changes: Vec<Change> =
+        serde_json::from_str(changes_json).map_err(|e| JsError::new(&format!("changes: {e}")))?;
+    let plan = bubble_vault_core::writeset::WriteSet { changes };
+    Ok(bubble_vault_core::guard::fix_guard(&p, &snapshot, &plan).err())
+}
+
 fn setting_json(value: &bubble_vault_core::settings::Setting) -> serde_json::Value {
     use bubble_vault_core::settings::Setting;
     match value {

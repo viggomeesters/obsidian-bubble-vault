@@ -1,14 +1,13 @@
 //! `bvault write-check` and `bvault apply`: check a write set from another
 //! tool against the vault's rules, then apply it as one transaction.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use bubble_vault_core::date::Date;
+use bubble_vault_core::guard::added;
 use bubble_vault_core::links::plan_scope_updates;
-use bubble_vault_core::rules::tiles::WAIT_HINT;
-use bubble_vault_core::rules::{Finding, Snapshot, check_all};
-use bubble_vault_core::writeset::{WRITE_SET_SCHEMA, apply_to_snapshot};
+use bubble_vault_core::rules::{Finding, Snapshot};
+use bubble_vault_core::writeset::WRITE_SET_SCHEMA;
 use bubble_vault_core::{Change, Profile, WriteSet};
 use serde_json::{Value, json};
 
@@ -45,21 +44,6 @@ fn read_stdin() -> Result<String, String> {
     Ok(text)
 }
 
-/// Where `path` ends up after the renames in `plan`.
-fn renamed(plan: &WriteSet, path: &str) -> String {
-    let mut path = path.to_string();
-    for change in &plan.changes {
-        if let Change::Rename { from, to } = change {
-            if path == *from {
-                path = to.clone();
-            } else if let Some(rest) = path.strip_prefix(&format!("{from}/")) {
-                path = format!("{to}/{rest}");
-            }
-        }
-    }
-    path
-}
-
 /// The findings the write set would add. A finding counts as new when the
 /// vault holds more findings with its rule, path and message afterwards
 /// than before, so findings that only move to another line, or move along
@@ -72,74 +56,7 @@ pub(crate) fn new_findings(
 ) -> Result<Vec<Finding>, String> {
     bubble_vault_fs::validate(root, plan)?;
     let before = snapshot(root, profile, today)?;
-    let after = apply_to_snapshot(profile, &before, plan)?;
-    let mut baseline: BTreeMap<(&str, String, String), usize> = BTreeMap::new();
-    let old = check_all(profile, &before);
-    for f in &old {
-        *baseline
-            .entry((f.rule, renamed(plan, &f.path), shape(&f.message)))
-            .or_default() += 1;
-    }
-    Ok(check_all(profile, &after)
-        .into_iter()
-        .filter(
-            |f| match baseline.get_mut(&(f.rule, f.path.clone(), shape(&f.message))) {
-                Some(n) if *n > 0 => {
-                    *n -= 1;
-                    false
-                }
-                _ => true,
-            },
-        )
-        .collect())
-}
-
-/// A message without its line numbers or its wait hint: a fix that shifts
-/// lines, or that unblocks another finding's fix, leaves that finding the
-/// same one. Other numbers (a count, a date in a name) still tell findings
-/// apart.
-fn shape(message: &str) -> String {
-    let message = message.strip_suffix(WAIT_HINT).unwrap_or(message);
-    let mut out = String::with_capacity(message.len());
-    let mut rest = message;
-    while let Some(at) = rest.find("line") {
-        let inside_word = rest[..at].ends_with(|c: char| c.is_alphanumeric());
-        let (head, tail) = rest.split_at(at + "line".len());
-        out.push_str(head);
-        if inside_word {
-            rest = tail;
-            continue;
-        }
-        let tail = tail.strip_prefix('s').map_or(tail, |t| {
-            out.push('s');
-            t
-        });
-        let Some(nums) = tail.strip_prefix(' ') else {
-            rest = tail;
-            continue;
-        };
-        let end = nums
-            .find(|c: char| !(c.is_ascii_digit() || matches!(c, ',' | ' ' | '-')))
-            .unwrap_or(nums.len());
-        let run = nums[..end].trim_end_matches([',', ' ', '-']);
-        if run.starts_with(|c: char| c.is_ascii_digit()) {
-            // Each number becomes `#`, so a list that grows is still new.
-            out.push(' ');
-            for c in run.chars() {
-                if !c.is_ascii_digit() {
-                    out.push(c);
-                } else if !out.ends_with('#') {
-                    out.push('#');
-                }
-            }
-            rest = &nums[run.len()..];
-        } else {
-            out.push(' ');
-            rest = nums;
-        }
-    }
-    out.push_str(rest);
-    out
+    added(profile, &before, plan)
 }
 
 pub(crate) fn print_findings(findings: &[Finding]) {
@@ -300,37 +217,4 @@ fn apply_plan_with(
         }
     }
     Ok(if refused { Exit::Findings } else { Exit::Clean })
-}
-
-#[cfg(test)]
-mod shape_tests {
-    use super::shape;
-
-    #[test]
-    fn only_line_numbers_are_ignored() {
-        assert_eq!(
-            shape("styled by a.css (line 2141, 2158 and 3 more)"),
-            shape("styled by a.css (line 2097, 2114 and 3 more)")
-        );
-        assert_eq!(
-            shape("lines 4-9 are outside"),
-            shape("lines 5-10 are outside")
-        );
-        assert_eq!(
-            shape("a heading on line 12; Activity"),
-            "a heading on line #; Activity"
-        );
-        assert_ne!(shape("styled by a.css"), shape("styled by b.css"));
-        assert_ne!(shape("2 links with a path"), shape("3 links with a path"));
-        assert_ne!(shape("(line 1 and 3 more)"), shape("(line 1 and 4 more)"));
-        assert_ne!(shape("on line 8"), shape("on line 8, 11"));
-        assert_ne!(
-            shape("missing: [[20261205-x]]"),
-            shape("missing: [[20261206-x]]")
-        );
-        assert_eq!(shape("an outline item"), "an outline item");
-        assert_ne!(shape("deadline 2026"), shape("deadline 2027"));
-        let waiting = format!("tiles share one colour.{}", super::WAIT_HINT);
-        assert_eq!(shape(&waiting), shape("tiles share one colour."));
-    }
 }

@@ -18,7 +18,7 @@ import { type Change, type Finding, type Snapshot, core } from "./core.ts";
 import { minimalEdit, stamp } from "./diff.ts";
 import { safeSnippetName, writableHidden } from "./paths.ts";
 import { isSubmitKey } from "./keys.ts";
-import { allowanceOf, confirmKey, fingerprint, planRound, progressOf, totalOf } from "./rounds.ts";
+import { allowanceOf, changedPaths, confirmKey, fingerprint, planRound, progressOf, totalOf } from "./rounds.ts";
 import { RULES } from "./settings.ts";
 import { type GroupBy, groupFindings, isFolderNote, PeerCache, shortFolder, splitPath } from "./state.ts";
 import { log, logError } from "./log.ts";
@@ -406,6 +406,30 @@ async function applyChanges(app: App, changes: Change[], done: () => void): Prom
 }
 
 /**
+ * Apply a finding's fix unless its result would hold a finding no fix
+ * resolves (`core.fixGuard`); then it throws and nothing is written. A new
+ * finding that has a fix of its own is fine: the next round takes it.
+ */
+export async function applyCheckedFix(app: App, toml: string, changes: Change[]): Promise<void> {
+	// A copy's `from` lies outside the vault. Links Obsidian itself updates
+	// on a rename are not seen here; the CLI plans them (`with_link_updates`).
+	const paths = new Set(
+		changes.flatMap((c) => (c.op === "copy" ? [c.to] : changedPaths(c))),
+	);
+	for (const change of changes) {
+		if (change.op !== "rename") continue;
+		for (const file of app.vault.getMarkdownFiles()) {
+			if (file.path.startsWith(`${change.from}/`)) paths.add(file.path);
+		}
+	}
+	const first = [...paths].find((p) => p.endsWith(".md")) ?? "";
+	const snap = await snapshot(app, { kind: "note", path: first }, [...referenceFiles(toml), ...paths]);
+	const refused = core.fixGuard(toml, snap, changes);
+	if (refused) throw new Error(refused);
+	await applyFix(app, changes);
+}
+
+/**
  * Apply every fix for one note, planning each one afresh after the last.
  * A fix that fails is skipped; the rest still run.
  */
@@ -425,7 +449,7 @@ export async function fixNote(
 		if (!next?.fix) break;
 		tried.add(next.id);
 		try {
-			await applyFix(app, next.fix);
+			await applyCheckedFix(app, toml, next.fix);
 			done.push(next.message);
 		} catch (error) {
 			skipped.push(`${next.message} ${message(error)}`);
@@ -692,7 +716,7 @@ export class CheckerView extends ItemView {
 				new Notice(`Bubble Vault: ${f.id} no longer applies.`);
 				return;
 			}
-			await applyFix(this.app, fresh.fix);
+			await applyCheckedFix(this.app, toml, fresh.fix);
 			void log({ action: "fix-finding", path: fresh.path, result: "fixed", messages: [`${fresh.id}: ${fresh.message}`] });
 			new Notice("1 fixed.");
 		} catch (error) {
@@ -740,7 +764,7 @@ export class CheckerView extends ItemView {
 					allowance.set(key, (allowance.get(key) ?? 0) - 1);
 					seen.add(fingerprint(next.id, next.fix));
 					try {
-						await applyFix(this.app, next.fix);
+						await applyCheckedFix(this.app, toml, next.fix);
 						done++;
 					} catch (error) {
 						skipped.push(`${next.id}: ${message(error)}`);
