@@ -16,7 +16,7 @@ import {
 } from "obsidian";
 import { type Change, type Finding, type Snapshot, core } from "./core.ts";
 import { minimalEdit, stamp } from "./diff.ts";
-import { safeSnippetName, writableHidden } from "./paths.ts";
+import { linkingNotes, safeSnippetName, writableHidden } from "./paths.ts";
 import { isSubmitKey } from "./keys.ts";
 import { allowanceOf, changedPaths, confirmKey, fingerprint, planRound, progressOf, totalOf } from "./rounds.ts";
 import { RULES } from "./settings.ts";
@@ -411,15 +411,21 @@ async function applyChanges(app: App, changes: Change[], done: () => void): Prom
  * finding that has a fix of its own is fine: the next round takes it.
  */
 export async function applyCheckedFix(app: App, toml: string, changes: Change[]): Promise<void> {
-	// A copy's `from` lies outside the vault. Links Obsidian itself updates
-	// on a rename are not seen here; the CLI plans them (`with_link_updates`).
+	// A copy's `from` lies outside the vault. A rename also brings the notes
+	// it moves and the notes that link to them: `fixGuard` plans the link
+	// updates Obsidian makes, like the CLI's `with_link_updates`. The core plans
+	// them in the link's own form; Obsidian may write its own form, or none
+	// when "Automatically update internal links" is off.
 	const paths = new Set(
 		changes.flatMap((c) => (c.op === "copy" ? [c.to] : changedPaths(c))),
 	);
-	for (const change of changes) {
-		if (change.op !== "rename") continue;
+	const renamed = changes.flatMap((c) => (c.op === "rename" ? [c.from] : []));
+	if (renamed.length > 0) {
 		for (const file of app.vault.getMarkdownFiles()) {
-			if (file.path.startsWith(`${change.from}/`)) paths.add(file.path);
+			if (renamed.some((from) => file.path.startsWith(`${from}/`))) paths.add(file.path);
+		}
+		for (const source of linkingNotes(app.metadataCache.resolvedLinks, renamed)) {
+			paths.add(source);
 		}
 	}
 	const first = [...paths].find((p) => p.endsWith(".md")) ?? "";
