@@ -6,6 +6,7 @@ use std::path::Path;
 
 use bubble_vault_core::clean::clean_note;
 use bubble_vault_core::date::Date;
+use bubble_vault_core::guard::fix_guard;
 use bubble_vault_core::links::plan_link_updates;
 use bubble_vault_core::rules::{Finding, Snapshot, check_all};
 use bubble_vault_core::writeset::Change;
@@ -225,6 +226,7 @@ fn fix_with(
                 .as_ref()
                 .ok_or_else(|| format!("{id} has no fix; resolve it by hand"))?;
             let plan = with_link_updates(&snapshot, fix, with_links)?;
+            fix_guard(profile, &snapshot, &plan)?;
             if !dry {
                 apply(root, &plan)?;
             }
@@ -236,7 +238,9 @@ fn fix_with(
                 let snapshot = snapshot(root, profile, today)?;
                 for found in check_all(profile, &snapshot).iter().filter(|f| f.auto) {
                     if let Some(fix) = &found.fix {
-                        match with_link_updates(&snapshot, fix, with_links) {
+                        match with_link_updates(&snapshot, fix, with_links)
+                            .and_then(|plan| fix_guard(profile, &snapshot, &plan).map(|()| plan))
+                        {
                             Ok(plan) => log.fixed(found, &plan),
                             Err(e) => log.skipped(found, &e),
                         }
@@ -293,6 +297,7 @@ fn fix_with(
                     }
                     tries += 1;
                     let result = with_link_updates(&snapshot, fix, with_links)
+                        .and_then(|plan| fix_guard(profile, &snapshot, &plan).map(|()| plan))
                         .and_then(|plan| apply(root, &plan).map(|()| plan).map_err(String::from));
                     match result {
                         Ok(plan) => {

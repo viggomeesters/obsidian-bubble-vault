@@ -15,6 +15,7 @@ pub mod date;
 pub mod event;
 pub mod find;
 pub mod frontmatter;
+pub mod guard;
 pub mod identity;
 pub mod inbox;
 pub mod links;

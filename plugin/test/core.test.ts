@@ -386,3 +386,20 @@ test("wait, shift and review", () => {
   assert.equal(wasm.taskReview("2026-12-08", true, "2026-12-07"), "");
   assert.equal(wasm.taskReview("soon", true, "2026-12-07"), "incomplete");
 });
+
+test("fix guard refuses a fix that leaves an unfixable finding", () => {
+  const ok =
+    "# N\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> Hi.\n>\n> *14:05 · Alex · Add Bubble*\n";
+  const snapshot = JSON.stringify({
+    entries: [{ path: "n.md", kind: "file" }],
+    notes: { "n.md": ok },
+    today: "2026-12-02",
+  });
+  const footer = (to: string) =>
+    JSON.stringify([
+      { op: "replace", path: "n.md", before: ok, after: ok.replace("*14:05 · Alex · Add Bubble*", to) },
+    ]);
+  assert.match(wasm.fixGuard("", snapshot, footer("*Bob · X*")) ?? "", /bubble-malformed:n\.md.*nothing changed/);
+  assert.equal(wasm.fixGuard("", snapshot, footer("*14:06 · Alex · Add Bubble*")), undefined);
+  assert.throws(() => wasm.fixGuard("", snapshot, "[{}]"), /changes/);
+});

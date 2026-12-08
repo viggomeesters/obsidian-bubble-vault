@@ -130,6 +130,13 @@ export const core = {
   check(toml: string, snapshot: Snapshot): Finding[] {
     return JSON.parse(init().check(toml, JSON.stringify(snapshot))) as Finding[];
   },
+  /**
+   * Why a fix may not run: its result would hold a finding no fix resolves.
+   * Null when it may. The snapshot needs the notes the fix writes.
+   */
+  fixGuard(toml: string, snapshot: Snapshot, changes: Change[]): string | null {
+    return init().fixGuard(toml, JSON.stringify(snapshot), JSON.stringify(changes)) ?? null;
+  },
   /** A wiki reduced to its `category` and project-meta bars, for `Snapshot.peers`. */
   peerText(text: string): string {
     return init().peerText(text);

@@ -22,6 +22,7 @@ import {
 	CHECKER_VIEW,
 	CheckerView,
 	type Scope,
+	applyCheckedFix,
 	applyFix,
 	findings,
 	fixNote,
@@ -626,7 +627,7 @@ export default class BubbleVaultPlugin extends Plugin {
 				new Notice("Bubble Vault: this check no longer applies.");
 				return;
 			}
-			await applyFix(this.app, fresh.fix);
+			await applyCheckedFix(this.app, profile.toml, fresh.fix);
 			void log({ action: "fix-finding", path, result: "fixed", messages: [`${id}: ${fresh.message}`] });
 			new Notice(`Fixed: ${fresh.message}`);
 		} catch (error) {
