@@ -411,7 +411,11 @@ async function applyChanges(app: App, changes: Change[], done: () => void): Prom
  * finding that has a fix of its own is fine: the next round takes it.
  */
 export async function applyCheckedFix(app: App, toml: string, changes: Change[]): Promise<void> {
-	const paths = new Set(changes.flatMap(changedPaths));
+	// A copy's `from` lies outside the vault. Links Obsidian itself updates
+	// on a rename are not seen here; the CLI plans them (`with_link_updates`).
+	const paths = new Set(
+		changes.flatMap((c) => (c.op === "copy" ? [c.to] : changedPaths(c))),
+	);
 	for (const change of changes) {
 		if (change.op !== "rename") continue;
 		for (const file of app.vault.getMarkdownFiles()) {

@@ -46,12 +46,21 @@ pub fn added(
 /// guard stays cheap on a large vault; the other notes keep their text.
 pub fn fix_guard(profile: &Profile, snapshot: &Snapshot, plan: &WriteSet) -> Result<(), String> {
     let targets: BTreeSet<&str> = plan.changes.iter().map(Change::target).collect();
+    // The reference wikis stay too: rules compare the notes written to them.
+    let reference: BTreeSet<String> = profile
+        .templates
+        .wiki
+        .iter()
+        .filter_map(crate::bases::reference_note)
+        .collect();
     let narrow = Snapshot {
         entries: snapshot.entries.clone(),
         notes: snapshot
             .notes
             .iter()
-            .filter(|(p, _)| targets.contains(p.as_str()) || renamed(plan, p) != **p)
+            .filter(|(p, _)| {
+                targets.contains(p.as_str()) || reference.contains(*p) || renamed(plan, p) != **p
+            })
             .map(|(p, t)| (p.clone(), t.clone()))
             .collect(),
         today: snapshot.today,
@@ -245,5 +254,22 @@ mod guard_tests {
             }],
         };
         assert_eq!(fix_guard(&profile, &stuck, &edit), Ok(()));
+    }
+
+    #[test]
+    fn a_folder_rename_checks_the_notes_it_moves() {
+        let profile = Profile::default();
+        let bad = OK.replace("*14:05 · Alex · Add Bubble*", "*Bob · X*");
+        let mut snapshot = snap(&[("a/n.md", &bad), ("b.md", OK)]);
+        snapshot.entries.push(Entry {
+            path: "a".into(),
+            kind: EntryKind::Folder,
+        });
+        let plan = WriteSet::single(Change::Rename {
+            from: "a".into(),
+            to: "c".into(),
+        });
+        // The moved note keeps its old finding: not new, so allowed.
+        assert_eq!(fix_guard(&profile, &snapshot, &plan), Ok(()));
     }
 }
