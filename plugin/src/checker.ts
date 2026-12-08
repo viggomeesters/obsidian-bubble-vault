@@ -413,7 +413,9 @@ async function applyChanges(app: App, changes: Change[], done: () => void): Prom
 export async function applyCheckedFix(app: App, toml: string, changes: Change[]): Promise<void> {
 	// A copy's `from` lies outside the vault. A rename also brings the notes
 	// it moves and the notes that link to them: `fixGuard` plans the link
-	// updates Obsidian makes, like the CLI's `with_link_updates`.
+	// updates Obsidian makes, like the CLI's `with_link_updates`. The core plans
+	// them in the link's own form; Obsidian may write its own form, or none
+	// when "Automatically update internal links" is off.
 	const paths = new Set(
 		changes.flatMap((c) => (c.op === "copy" ? [c.to] : changedPaths(c))),
 	);
