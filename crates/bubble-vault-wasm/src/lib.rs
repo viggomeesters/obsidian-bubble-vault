@@ -841,7 +841,13 @@ pub fn fix_guard(
     let snapshot = parse_snapshot(snapshot_json)?;
     let changes: Vec<Change> =
         serde_json::from_str(changes_json).map_err(|e| JsError::new(&format!("changes: {e}")))?;
-    let plan = bubble_vault_core::writeset::WriteSet { changes };
+    let mut plan = bubble_vault_core::writeset::WriteSet { changes };
+    // Obsidian updates the links to a renamed file itself; the guard looks at
+    // those edits too, like the CLI's `with_link_updates`.
+    match bubble_vault_core::links::plan_link_updates(&snapshot, &plan) {
+        Ok(updates) => plan.changes.extend(updates),
+        Err(e) => return Ok(Some(e)),
+    }
     Ok(bubble_vault_core::guard::fix_guard(&p, &snapshot, &plan).err())
 }
 

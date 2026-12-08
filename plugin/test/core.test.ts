@@ -403,3 +403,21 @@ test("fix guard refuses a fix that leaves an unfixable finding", () => {
   assert.equal(wasm.fixGuard("", snapshot, footer("*14:06 · Alex · Add Bubble*")), undefined);
   assert.throws(() => wasm.fixGuard("", snapshot, "[{}]"), /changes/);
 });
+
+test("fix guard plans the link updates of a rename", () => {
+  const snapshot = (entries: { path: string; kind: string }[]) =>
+    JSON.stringify({
+      entries,
+      notes: { "l.md": "# L\n\nSee [[a/n]].\n", "a/n.md": "# N\n" },
+      today: "2026-12-02",
+    });
+  const files = [
+    { path: "a", kind: "folder" },
+    { path: "a/n.md", kind: "file" },
+    { path: "l.md", kind: "file" },
+  ];
+  const rename = JSON.stringify([{ op: "rename", from: "a", to: "b" }]);
+  assert.equal(wasm.fixGuard("", snapshot(files), rename), undefined);
+  const hidden = [...files, { path: "a/.h", kind: "folder" }];
+  assert.match(wasm.fixGuard("", snapshot(hidden), rename) ?? "", /a holds the hidden folder a\/\.h/);
+});

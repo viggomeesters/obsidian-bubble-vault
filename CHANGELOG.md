@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The plugin's fix guard also checks the link updates a rename needs, like the CLI's `--with-links`: it reads the notes that link to a moved file and refuses a folder that holds a hidden folder (#221).
 - Fix refuses a fix whose result would hold a finding that no fix resolves, and writes nothing: `bvault fix` (one, `--all` and rounds) and the plugin's Fix, Fix all and Fix note buttons share one check in the core. A new finding with a fix of its own still goes ahead as the next round (#218).
 - Fix for `event-sections` takes over a section of nothing but days of bubbles (an earlier timeline such as "Eerdere activiteit") into Activity instead of refusing it: its bubbles go to the top of the same day there, or its day goes in by date with the long date header. A section that also holds other text, a quote, a code fence or a day header with a block id stays a report (#215).
 
