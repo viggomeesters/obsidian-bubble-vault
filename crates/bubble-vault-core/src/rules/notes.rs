@@ -401,7 +401,8 @@ fn activity(
 
 /// `text` with a two-part footer completed: `*time · source*` gets the
 /// header label as author, `*author · source*` (author equal to the label)
-/// gets `—` for the unknown time. `last` is the bubble's last prose line;
+/// gets `—` for the unknown time, and `*author*` alone (equal to the label)
+/// becomes `*— · author · —*`. `last` is the bubble's last prose line;
 /// `None` when the footer is any other form, sits in code, is the bubble's
 /// only line, or the result would still be no valid footer.
 fn short_footer(text: &str, header: usize, stop: usize, last: &str) -> Option<String> {
@@ -1303,7 +1304,12 @@ mod tests {
         assert!(run(&[("n.md", &note("— · Viggo · Claude Code"))], &[]).is_empty());
         // Only the author: time and source stay unknown.
         assert_eq!(fixed(&note("Viggo")), Some(note("— · Viggo · —")));
+        assert_eq!(
+            fixed(&note("Viggo").replace('\n', "\r\n")),
+            Some(note("— · Viggo · —").replace('\n', "\r\n"))
+        );
         assert_eq!(fixed(&note("Codex")), None);
+        assert_eq!(fixed(&note("07:27")), None);
         let crlf = note("07:27 · Obsidian").replace('\n', "\r\n");
         assert_eq!(
             fixed(&crlf),
