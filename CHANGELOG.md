@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Fix for `event-sections` takes over a section of nothing but days of bubbles (an earlier timeline such as "Eerdere activiteit") into Activity instead of refusing it: its bubbles go to the top of the same day there, or its day goes in by date with the long date header. A section that also holds other text, a quote, a code fence or a day header with a block id stays a report (#215).
 
+### Fixed
+
+- Fix repairs a bubble footer that names only the author (`> *Codex*`) to `> *— · Codex · —*`, leaving time and source unknown (#217).
+
 ## [2.5.0] - 2026-12-07
 
 ### Added

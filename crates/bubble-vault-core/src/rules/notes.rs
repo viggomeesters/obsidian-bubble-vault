@@ -414,8 +414,11 @@ fn short_footer(text: &str, header: usize, stop: usize, last: &str) -> Option<St
     }
     let inner = last.trim_end().strip_prefix("> *")?.strip_suffix('*')?;
     let parts: Vec<&str> = inner.split(" · ").map(str::trim).collect();
-    let [first, source] = parts[..] else {
-        return None;
+    // A footer with only the author names no time or source: both stay unknown.
+    let (first, source) = match parts[..] {
+        [first, source] => (first, source),
+        [only] if only == label => (crate::zone::UNKNOWN_TIME, "—"),
+        _ => return None,
     };
     let usable = |p: &str| {
         !p.is_empty()
@@ -1298,6 +1301,9 @@ mod tests {
             Some(note("— · Viggo · Claude Code"))
         );
         assert!(run(&[("n.md", &note("— · Viggo · Claude Code"))], &[]).is_empty());
+        // Only the author: time and source stay unknown.
+        assert_eq!(fixed(&note("Viggo")), Some(note("— · Viggo · —")));
+        assert_eq!(fixed(&note("Codex")), None);
         let crlf = note("07:27 · Obsidian").replace('\n', "\r\n");
         assert_eq!(
             fixed(&crlf),
