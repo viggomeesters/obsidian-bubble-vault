@@ -1,0 +1,16 @@
+name: Idea
+description: A new action, rule or a vault convention the profile cannot express yet
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do in your vault and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: How you would like it to work. An example note (with invented content) helps.

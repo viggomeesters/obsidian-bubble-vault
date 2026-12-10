@@ -3,7 +3,7 @@
   "name": "Bubble Vault",
   "version": "2.5.0",
   "minAppVersion": "1.6.6",
-  "description": "Dossiers, event packages and Activity bubbles, with actions and a checker for your vault conventions.",
+  "description": "Every topic in one place, with a running log you add to in a second: dossiers, event notes and Activity timelines.",
   "author": "viggomeesters",
   "authorUrl": "https://github.com/viggomeesters",
   "isDesktopOnly": false

@@ -1,6 +1,6 @@
 # Bubble Vault — design
 
-Status: **design, M0**. Nothing here is released yet. This document is the contract the code is built against; change it in the same pull request as the behaviour.
+This document is the contract the code is built against; change it in the same pull request as the behaviour. It was written at the start (milestone M0) and is kept current; the milestones in section 10 are all delivered (see the [roadmap](roadmap.md) and the [changelog](../CHANGELOG.md)).
 
 ## 1. Why
 
@@ -359,6 +359,8 @@ Migration is gradual. A launcher entry moves to `bvault` once that action reache
 | **M5 release** | settings tab for the profile (comment-preserving writes through `toml_edit`, reset per key, inline validation), documentation and screenshots, version 1.0.0 with `versions.json` and `RELEASING.md`, Obsidian Community submission |
 
 ## 11. Open questions
+
+These questions were written before the first release and are kept as a record; where one has been settled, the [changelog](../CHANGELOG.md) says how.
 
 1. **Task registry.** Should a task be file-only (frontmatter is the truth) or also registered in an index for fast queries? The proposal is file-only, with Obsidian Bases for views.
 2. **Several vaults.** Should the CLI choose the vault through `--vault`, an environment variable or a small config listing named vaults? The proposal is all three, in that order.
