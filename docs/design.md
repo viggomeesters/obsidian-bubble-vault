@@ -1,6 +1,6 @@
 # Bubble Vault — design
 
-Status: **design, M0**. Nothing here is released yet. This document is the contract the code is built against; change it in the same pull request as the behaviour.
+This document is the contract the code is built against; change it in the same pull request as the behaviour. It was written at the start (milestone M0) and is kept current; the milestones in section 10 are all delivered (see the [roadmap](roadmap.md) and the [changelog](../CHANGELOG.md)).
 
 ## 1. Why
 

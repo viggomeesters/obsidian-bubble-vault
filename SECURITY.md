@@ -10,4 +10,4 @@ You can expect an acknowledgement within a week. Fixes are released as soon as t
 
 ## Supported versions
 
-Only the latest commit on `main` is supported until the first release.
+Only the latest release gets security fixes. Fixes land on `main` first and ship in the next release; update to it rather than patching an older version.

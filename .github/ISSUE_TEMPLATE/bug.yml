@@ -1,0 +1,31 @@
+name: Bug
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead. Use invented names; do not paste private notes.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a note in …
+        2. Click …
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Plugin version (Settings → Community plugins) or `bvault version`, and your Obsidian version.
+    validations:
+      required: true
+  - type: textarea
+    id: profile
+    attributes:
+      label: Profile (optional)
+      description: The relevant part of `.bubble-vault/profile.toml`, if you changed it.
+      render: toml

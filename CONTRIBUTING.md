@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest. Bubble Vault is early, so the most useful contributions right now are ideas, questions about the design and reports of vault conventions that the profile cannot express yet.
+Thanks for your interest. The most useful contributions are bug reports, ideas, questions about the design and reports of vault conventions that the profile cannot express yet. Use the issue templates; security issues go through [SECURITY.md](SECURITY.md).
 
 ## Before you start
 
@@ -10,12 +10,13 @@ Thanks for your interest. Bubble Vault is early, so the most useful contribution
 ## Working on the code
 
 ```bash
-cargo fmt --all
+cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cd plugin && npm ci && npm run build && npm test && cd ..
 ```
 
-All three must pass before a pull request is reviewed. There is no CI; please run them locally.
+These are the checks from [RELEASING.md](RELEASING.md); all must pass before a pull request is reviewed. There is no CI; please run them locally.
 
 House rules:
 
@@ -23,6 +24,8 @@ House rules:
 - Every write is planned as a `WriteSet` and applied with a drift check. No action writes outside that path.
 - New rules come with tests for: a finding, a clean case, and each rule mode (`off`, `report`, `fix`).
 - Keep examples generic. No real names, paths or organisations in code, tests or docs.
+
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Licence
 
