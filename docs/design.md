@@ -360,6 +360,8 @@ Migration is gradual. A launcher entry moves to `bvault` once that action reache
 
 ## 11. Open questions
 
+These questions were written before the first release and are kept as a record; where one has been settled, the [changelog](../CHANGELOG.md) says how.
+
 1. **Task registry.** Should a task be file-only (frontmatter is the truth) or also registered in an index for fast queries? The proposal is file-only, with Obsidian Bases for views.
 2. **Several vaults.** Should the CLI choose the vault through `--vault`, an environment variable or a small config listing named vaults? The proposal is all three, in that order.
 3. **Mobile.** Plugin actions can work on mobile, but the CLI and the launcher routes are desktop only. Is that acceptable for a first release?
