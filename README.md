@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a78bfa"></a>
-  <a href="CHANGELOG.md"><img alt="Version 2.6.0" src="https://img.shields.io/badge/version-2.6.0-60a5fa"></a>
+  <a href="CHANGELOG.md"><img alt="Version 2.6.1" src="https://img.shields.io/badge/version-2.6.1-60a5fa"></a>
 </p>
 
 ## See it
@@ -60,11 +60,11 @@ A small Rust core holds every rule and action. It runs as WebAssembly inside the
 
 ## Status
 
-Version 2.6.0 is the latest release. The plugin is not yet in the Community plugins list; until it is, install it from the latest release as above. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
+Version 2.6.1 is the latest release. The plugin is not yet in the Community plugins list; until it is, install it from the latest release as above. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
 
 ## Privacy
 
-No network access, no telemetry, no background scanning. Checks run when you ask. Fixes are previewed and only written when you apply them. The plugin reads one kind of file outside your vault: on desktop, when the text of a bubble you add or paste in Obsidian is only the path of an image file (for example `~/Desktop/shot.png`), it copies that image into the vault's attachment folder. A `bubble.add` link from another app never reads a file.
+No network access, no telemetry, no background scanning. Checks run when you ask; a check, a summary block and the task views list the files in your vault to do their job. The clipboard is read only when you paste into a note and written only by AI prompt. Fixes are previewed and only written when you apply them. The plugin reads one kind of file outside your vault: on desktop, when the text of a bubble you add or paste in Obsidian is only the path of an image file (for example `~/Desktop/shot.png`), it copies that image into the vault's attachment folder. A `bubble.add` link from another app never reads a file.
 
 ## Contributing
 

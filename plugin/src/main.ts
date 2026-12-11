@@ -284,13 +284,13 @@ export default class BubbleVaultPlugin extends Plugin {
 				void this.pasteBubble(images, "", info.file.path);
 			}),
 		);
-		this.registerDomEvent(document, "paste", (evt) => {
+		this.registerDomEvent(activeDocument, "paste", (evt) => {
 			if (evt.defaultPrevented || this.toml === null) return;
 			const view = this.app.workspace.getActiveViewOfType(MarkdownView);
 			if (!view?.file || view.getMode() !== "preview") return;
 			const into = evt.target;
 			// Reading view often leaves the focus on the body.
-			if (!(into instanceof Node) || !(view.containerEl.contains(into) || into === document.body))
+			if (!(into instanceof Node) || !(view.containerEl.contains(into) || into === activeDocument.body))
 				return;
 			if (into.instanceOf(HTMLElement) && into.closest("input, textarea, [contenteditable='true']")) return;
 			const kind = core.noteKind(this.toml, view.file.path);

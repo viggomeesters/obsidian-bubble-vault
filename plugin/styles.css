@@ -655,7 +655,7 @@
   flex: 2 1 195px;
 }
 
-.vault-raw-summary:has(> [data-tone="total"]) {
+.vault-raw-summary.vault-raw-summary-tasks {
   container-type: inline-size;
 }
 
