@@ -1,0 +1,17 @@
+{
+  "src/summaries.ts": {
+    "@typescript-eslint/no-base-to-string": {
+      "count": 2
+    }
+  },
+  "src/taskdates.ts": {
+    "obsidianmd/regex-lookbehind": {
+      "count": 2
+    }
+  },
+  "src/taskviews.ts": {
+    "obsidianmd/no-unsupported-api": {
+      "count": 7
+    }
+  }
+}

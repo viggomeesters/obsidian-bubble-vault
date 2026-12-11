@@ -10,13 +10,13 @@ Thanks for your interest. The most useful contributions are bug reports, ideas, 
 ## Working on the code
 
 ```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cd plugin && npm ci && npm run build && npm test && cd ..
+./scripts/check.sh
+git config core.hooksPath .githooks   # once per clone: runs the check before every push
 ```
 
-These are the checks from [RELEASING.md](RELEASING.md); all must pass before a pull request is reviewed. There is no CI; please run them locally.
+`scripts/check.sh` runs every check: Rust format, clippy and tests; a clean plugin install, build and tests; the official Obsidian lint rules (`eslint-plugin-obsidianmd`); matching versions in `Cargo.toml`, both manifests, `plugin/package.json` and `versions.json`; and a scan for your home folder path and plugin settings. All must pass before a pull request is reviewed. There is no CI; the checks run locally. The check needs `jq` and network access for `npm ci`, and it checks your working tree, so commit or stash other edits before you push.
+
+Lint findings that predate the Obsidian lint are listed in `plugin/eslint-suppressions.json`. Fix them where you can and run `npx eslint . --prune-suppressions` in `plugin/` to drop the entries; never add new ones to get a change through.
 
 House rules:
 

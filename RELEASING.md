@@ -19,12 +19,10 @@ Add the version to `versions.json` with the lowest Obsidian version it needs (`m
 ## Steps
 
 ```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cd plugin && npm ci && npm run build && npm test && cd ..
-cmp manifest.json plugin/manifest.json
+./scripts/check.sh
 ```
+
+It runs the Rust and plugin checks, the Obsidian lint and checks that the version is the same in every file listed above.
 
 Commit the version change through a pull request and merge it. Then, on `main`:
 
