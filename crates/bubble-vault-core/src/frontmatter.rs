@@ -209,7 +209,7 @@ pub fn list(note: &str, key: &str) -> Option<Vec<String>> {
     let mut items: Vec<String> = Vec::new();
     if let Some(inner) = raw.strip_prefix('[') {
         let inner = inner.rsplit_once(']').map_or(inner, |(i, _)| i);
-        items.extend(inner.split(',').map(|i| unquote(i.trim())));
+        items.extend(flow_items(inner));
     } else if !raw.is_empty() {
         items.push(unquote(raw));
     }
@@ -220,6 +220,85 @@ pub fn list(note: &str, key: &str) -> Option<Vec<String>> {
     }
     items.retain(|i| !i.is_empty());
     Some(items)
+}
+
+/// The items of the inside of a flow list, split at commas outside quotes
+/// (`["Doe, John", b]` is two items). A malformed item (an unclosed quote,
+/// or text after the closing quote) is dropped.
+fn flow_items(inner: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut item = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = inner.chars().peekable();
+    let push = |item: &mut String, out: &mut Vec<String>| {
+        let raw = std::mem::take(item);
+        let raw = raw.trim();
+        if let Some(q) = raw.chars().next().filter(|c| *c == '"' || *c == '\'') {
+            // The item must end with its closing quote.
+            let closed = raw.len() >= 2 && raw.ends_with(q) && {
+                let body = &raw[1..raw.len() - 1];
+                if q == '"' {
+                    // The last quote is not escaped.
+                    body.chars().rev().take_while(|c| *c == '\\').count() % 2 == 0
+                        && !unescaped_quote(body)
+                } else {
+                    !body.replace("''", "").contains('\'')
+                }
+            };
+            if !closed {
+                return;
+            }
+        }
+        out.push(unquote(raw));
+    };
+    while let Some(c) = chars.next() {
+        match quote {
+            Some('"') => {
+                item.push(c);
+                if c == '\\' {
+                    if let Some(n) = chars.next() {
+                        item.push(n);
+                    }
+                } else if c == '"' {
+                    quote = None;
+                }
+            }
+            Some(_) => {
+                item.push(c);
+                if c == '\'' {
+                    if chars.peek() == Some(&'\'') {
+                        item.push(chars.next().unwrap_or('\''));
+                    } else {
+                        quote = None;
+                    }
+                }
+            }
+            None if c == ',' => push(&mut item, &mut out),
+            None => {
+                if (c == '"' || c == '\'') && item.trim().is_empty() {
+                    quote = Some(c);
+                }
+                item.push(c);
+            }
+        }
+    }
+    push(&mut item, &mut out);
+    out
+}
+
+/// Whether a double-quoted body holds a `"` that is not escaped.
+fn unescaped_quote(body: &str) -> bool {
+    let mut chars = body.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '"' => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// A flow list `[a, b]` of plain items.
@@ -334,6 +413,14 @@ mod tests {
         assert_eq!(list(note, "c").unwrap(), ["one"]);
         assert_eq!(list(note, "d").unwrap(), Vec::<String>::new());
         assert_eq!(list(note, "e"), None);
+        let quoted =
+            "---\na: [\"Doe, John\", 'O''Brien, Pat', plain, \"bad, x\"y]\nb: [\"open, c]\n---\n";
+        assert_eq!(
+            list(quoted, "a").unwrap(),
+            ["Doe, John", "O'Brien, Pat", "plain"],
+            "commas in quotes stay, a malformed item is dropped"
+        );
+        assert_eq!(list(quoted, "b").unwrap(), Vec::<String>::new());
         assert_eq!(flow_list(&["x", "y"]), "[x, y]");
     }
 

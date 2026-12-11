@@ -351,15 +351,10 @@ pub fn current_owner(profile: &Profile, note: &str) -> Option<String> {
 /// without its current owner, sorted.
 pub fn owners(profile: &Profile, entries: &[Entry], note: &str) -> Vec<String> {
     let current = current_owner(profile, note);
-    let mut out: Vec<String> = entries
-        .iter()
-        .filter(|e| e.kind == EntryKind::File && owner_wiki(profile, &e.path))
-        .filter_map(|e| e.path.rsplit_once('/').map(|(d, _)| d.to_string()))
+    crate::route::owner_folders(profile, entries)
+        .into_iter()
         .filter(|folder| Some(folder) != current.as_ref())
-        .collect();
-    out.sort();
-    out.dedup();
-    out
+        .collect()
 }
 
 /// The note of the wiki in `folder`.

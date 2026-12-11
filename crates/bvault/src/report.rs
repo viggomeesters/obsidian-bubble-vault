@@ -128,20 +128,31 @@ pub(crate) fn result_with(
     if !flags.has("json") {
         return false;
     }
+    println!("{}", result_value(flags, applied, path, changes, current));
+    true
+}
+
+/// The `bubble-vault.result.v1` object [`result_with`] prints, for a
+/// command that adds its own fields.
+pub(crate) fn result_value(
+    flags: &Flags,
+    applied: bool,
+    path: Option<&str>,
+    changes: &[Change],
+    current: Option<&str>,
+) -> Value {
     let plan = WriteSet {
         changes: changes.to_vec(),
     };
     let primary = path.zip(current);
-    let out = json!({
+    json!({
         "schema": RESULT_SCHEMA,
         "applied": applied,
         "dry_run": flags.has("dry-run"),
         "path": path,
         "changes": changes.iter().map(change_json).collect::<Vec<_>>(),
         "sha256": crate::expect::hashes(&plan, primary),
-    });
-    println!("{out}");
-    true
+    })
 }
 
 /// [`result_with`] for a write set, with the primary note's path and text.

@@ -30,6 +30,7 @@ mod mail;
 mod processed;
 mod raw;
 mod report;
+mod route;
 mod tasks;
 mod wiki;
 mod writes;
@@ -60,7 +61,8 @@ USAGE:
                 [--at <YYYY-MM-DDTHH:MM[±HH:MM|Z]> | --at <YYYY-MM-DD> | --at unknown]
                 [--invocation <id>] [--author <name>] [--source <label>] [--dry-run]
   bvault capture note|task --vault <dir> (--text <text> | --stdin)
-                [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run]
+                [--into <folder> | --route auto] [--placed-by <name>]
+                [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--json]
   bvault capture bookmark <url> --vault <dir> [--title <title>] [--into <folder>] [--anywhere]
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--json]
   bvault task status <state> --vault <dir> [--note <path>] [--reason <text>]
@@ -103,6 +105,16 @@ USAGE:
 
 Paths given to --note and --parent are relative to the vault root.
 capture prints the vault-relative path of the new note.
+capture note|task goes to the inbox. --into <folder> puts it straight in
+that dossier or contact wiki (a folder with its folder note; any other
+folder is refused), linked to it as Assign to dossier does. --route auto
+puts it in the one owner whose name the text says as whole words (folder
+slug, title, frontmatter name, aliases or route_keywords; case and accents
+do not matter); with none or several it stays in the inbox with
+suggested_owner and route_reason. Full-text ranking only suggests.
+--placed-by <name> writes placed_by and route_reason and an Activity
+bubble that says where and why. --json adds owner, routed, reason,
+matches and suggested; without --json the reason goes to stderr.
 capture bookmark keeps an http(s) URL as a note with `url` in its
 frontmatter (user info dropped), in the inbox or --into; without --title it
 is named after the host and path. When a note directly in that folder
@@ -595,6 +607,9 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
         title: None,
         owner: None,
     };
+    if route::wanted(flags) {
+        return route::capture(flags, &profile, &root, &request, source_id.as_ref());
+    }
     // A second capture can take the same name between planning and
     // creating (a hotkey fired twice); plan again with the next suffix.
     for _ in 0..5 {

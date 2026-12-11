@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `bvault capture note|task --into <folder>` puts a capture straight in a dossier or contact wiki, linked to it as Assign to dossier does; a folder that is no owner is refused (exit 2). `--route auto` routes it to the one owner the text names as whole words (folder slug, title, frontmatter `name`, `aliases` or `route_keywords`; case and accents ignored, a name inside a longer name of another owner does not count) and otherwise keeps it in the inbox with `route_reason` and `suggested_owner`; full-text ranking only suggests. `--placed-by <name>` writes `placed_by` and `route_reason` and an Activity bubble saying where and why. `--json` adds `owner`, `routed`, `reason`, `matches` and `suggested`; `--dry-run` writes nothing. A task placed with an owner takes that wiki's task category, as with Assign. A wiki with `route: false` is only suggested, never routed to; a one-word name needs at least three letters; URLs, mail addresses and inline code spans in the text are ignored. The matcher is a pure core module (`route`) (#227).
+
+### Fixed
+
+- A frontmatter flow list with a quoted item holding a comma (`aliases: ["Doe, Jane"]`) reads as one item; a malformed item is dropped (#227).
+
 ## [2.5.1] - 2026-12-11
 
 ### Changed
