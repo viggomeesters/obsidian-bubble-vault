@@ -1487,7 +1487,7 @@ class ActionsView extends ItemView {
 		// Secondary actions: compact icon-and-label rows, so no grid leaves
 		// a lone tile behind.
 		const section = (title: string) => {
-			root.createEl("div", { cls: "bv-section-title", text: title });
+			root.createDiv({ cls: "bv-section-title", text: title });
 			return root.createDiv({ cls: "bv-rows" });
 		};
 		const row = (
@@ -1518,7 +1518,7 @@ class ActionsView extends ItemView {
 			void this.plugin.fixNote(file?.path).then((left) => {
 				// What Fix cannot do is listed under Details: show it.
 				if (left > 0) this.checksOpen = true;
-				this.render();
+				void this.render();
 			});
 		};
 		// Green when in order, red with checks. The button only shows the
@@ -1583,7 +1583,7 @@ class ActionsView extends ItemView {
 		}
 
 		if (profile && info?.isTask) {
-			root.createEl("div", { cls: "bv-section-title", text: "Task" });
+			root.createDiv({ cls: "bv-section-title", text: "Task" });
 			const task = root.createDiv({ cls: "bv-task" });
 			const status = button(
 				task,
