@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `scripts/check-obsidian.sh` v2 fails on a lint warning and on `:has` in `styles.css`, as the community review shows both (#239).
+
 - The settings tab uses Obsidian's declarative settings on 1.13 and later, so every setting shows up in the settings search; older versions draw the same rows as before (#239).
 - The plugin needs Obsidian 1.8.7 or later (was 1.6.6), for the progress notice of a fix run (#239).
 
