@@ -154,6 +154,8 @@ class FolderSummary extends MarkdownRenderChild {
 		)) {
 			const metric = summary.createDiv();
 			if (tone) metric.dataset.tone = tone;
+			// Task cards reflow by the block's own width (see styles.css).
+			if (tone === "total") summary.addClass("vault-raw-summary-tasks");
 			metric.createEl("dt", { text: label });
 			metric.createEl("dd", { text: String(value) });
 			if (!breakdown) continue;

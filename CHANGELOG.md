@@ -4,6 +4,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-11
+
+### Changed
+
+- `scripts/check-obsidian.sh` v2 fails on a lint warning and on `:has` in `styles.css`, as the community review shows both (#239).
+
+- The settings tab uses Obsidian's declarative settings on 1.13 and later, so every setting shows up in the settings search; older versions draw the same rows as before (#239).
+- The plugin needs Obsidian 1.8.7 or later (was 1.6.6), for the progress notice of a fix run (#239).
+
+### Fixed
+
+- The task summary block reflows by its own width without a `:has` selector, and the reading-view paste handler uses `activeDocument`; the plugin passes the Obsidian lint and the community review's CSS lint without warnings (#239).
+- The README says which plugin features list the files in your vault and when the clipboard is used (#239).
+
 ## [2.6.0] - 2026-12-11
 
 ### Added
@@ -248,7 +262,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.6.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.6.1...HEAD
+[2.6.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.6.0...2.6.1
 [2.6.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.5.1...2.6.0
 [2.5.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.5.0...2.5.1
 [2.5.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.4.0...2.5.0

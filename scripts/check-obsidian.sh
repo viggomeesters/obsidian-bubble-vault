@@ -1,5 +1,5 @@
 #!/bin/sh
-# check-obsidian.sh v1 — shared Obsidian plugin check from the obsidian-plugin skill.
+# check-obsidian.sh v2 — shared Obsidian plugin check from the obsidian-plugin skill.
 # Copy to scripts/check-obsidian.sh in a plugin repository and call it from
 # scripts/check.sh (the repository's single check entry). Update by copying a
 # newer version over it; the version on the first line tells which one you have.
@@ -113,7 +113,9 @@ else
 fi
 
 step "Lint (eslint-plugin-obsidianmd)"
-(cd "$dir" && npm run lint)
+# The community review lists lint warnings too (for example a settings tab
+# without getSettingDefinitions or a deprecated API), so a warning fails here.
+(cd "$dir" && npm run lint -- --max-warnings 0) || fail "lint errors or warnings; the community review shows warnings as well"
 
 step "Bundle"
 hits=$(grep -nE '(^|[^A-Za-z0-9_$.])eval\(|new Function\(' "$dir/main.js" | cut -c1-160 || true)
@@ -141,6 +143,10 @@ case $status in
 	2) warn "$dir/main.js builds a lookbehind with new RegExp; keep it in try/catch with a fallback" ;;
 	*) fail "lookbehind scan failed (status $status)" ;;
 esac
+# The review's CSS lint warns on :has, which invalidates selectors broadly.
+if [ -f "$dir/styles.css" ] && grep -n ':has(' "$dir/styles.css"; then
+	fail "styles.css uses :has; the review's CSS lint warns on it (set a class from code instead)"
+fi
 if [ -f "$dir/styles.css" ] && grep -n '!important' "$dir/styles.css"; then
 	warn "styles.css uses !important; themes and users cannot override it"
 fi

@@ -5,19 +5,18 @@ import {
 	Notice,
 	PluginSettingTab,
 	Setting,
+	type SettingDefinition,
+	type SettingDefinitionItem,
 	debounce,
 	type Plugin,
+	requireApiVersion,
 } from "obsidian";
 import { core, type ProfileSettings, type SettingValue } from "./core.ts";
 
 export const PROFILE_DIR = ".bubble-vault";
 export const PROFILE_PATH = `${PROFILE_DIR}/profile.toml`;
-
-interface TextKey {
-	key: string;
-	name: string;
-	desc: string;
-}
+/** Obsidian draws a tab from getSettingDefinitions() from this version on. */
+const DECLARATIVE = "1.13.0";
 
 export const RULES: Record<string, [string, string]> = {
 	"empty-folder": ["Empty folders", "Folders with no notes or attachments."],
@@ -81,11 +80,236 @@ export const RULES: Record<string, [string, string]> = {
 	"schema-unique": ["Schema: unique fields", "No two notes a rule matches share a value of its unique fields."],
 };
 
+/** One profile key in the tab, rendered the same on every Obsidian version. */
+type Control =
+	| { kind: "text"; key: string; name: string; desc: string }
+	/** A list, one item per line. */
+	| { kind: "lines"; key: string; name: string; desc: string }
+	| { kind: "area"; key: string; name: string; desc: string; rows: number }
+	| {
+			kind: "dropdown";
+			key: string;
+			name: string;
+			desc: string;
+			options: Record<string, string>;
+	  }
+	| { kind: "toggle"; key: string; name: string; desc: string };
+
+interface Section {
+	heading?: string;
+	desc?: string;
+	controls: Control[];
+}
+
+/** Every key of the tab, in order. Rules and task states come from the profile. */
+function sections(settings: ProfileSettings): Section[] {
+	const text = (key: string, name: string, desc: string): Control => ({
+		kind: "text",
+		key,
+		name,
+		desc,
+	});
+	const toggle = (key: string, name: string, desc: string): Control => ({
+		kind: "toggle",
+		key,
+		name,
+		desc,
+	});
+	return [
+		{
+			controls: [
+				text("author", "Author", "Name on the bubbles you write."),
+				{
+					kind: "dropdown",
+					key: "locale",
+					name: "Language",
+					desc: "Language of the day headers.",
+					options: { en: "English", nl: "Nederlands" },
+				},
+			],
+		},
+		{
+			heading: "Folders",
+			controls: [
+				text("folders.inbox", "Inbox", "Where Quick note and Quick task create their notes."),
+				text("folders.dossiers", "Dossiers", "Projects and ongoing topics, one folder each."),
+				text("folders.daily", "Daily notes", "Your daily notes."),
+				text("folders.contacts", "Contacts", "People and organizations."),
+				text("folders.system", "System", "Templates, scripts and other vault plumbing."),
+				text("folders.templates", "Templates", "Left out of every rule. Clear it with reset."),
+				{
+					kind: "lines",
+					key: "folders.ignore",
+					name: "Ignored folders",
+					desc: "Never checked and never written. One folder per line.",
+				},
+			],
+		},
+		{
+			heading: "Naming",
+			controls: [
+				{
+					kind: "dropdown",
+					key: "naming.case",
+					name: "Name case",
+					desc: "How file and folder names are written.",
+					options: { kebab: "kebab-case", any: "Any" },
+				},
+				{
+					kind: "dropdown",
+					key: "links.aliases",
+					name: "Link labels",
+					desc: "What the link check does with [[note|label]].",
+					options: { drop: "Drop: bare [[note]]", keep: "Keep" },
+				},
+				toggle(
+					"naming.event_package",
+					"Event packages",
+					"A dated note lives in a folder of the same name: YYYYMMDD-slug/YYYYMMDD-slug.md.",
+				),
+				toggle(
+					"naming.folder_notes",
+					"Folder notes",
+					"A folder's note is <dir>/<dir>.md, not README.md or index.md.",
+				),
+			],
+		},
+		{
+			heading: "Activity",
+			controls: [
+				text("activity.heading", "Heading", "The section that holds the bubbles."),
+				text("activity.day_callout", "Day callout", "Callout type of a day header."),
+				text("activity.message_callout", "Bubble callout", "Callout type of one bubble."),
+			],
+		},
+		{
+			heading: "Tasks",
+			controls: [
+				text("tasks.field", "Status field", "Frontmatter key of the task state."),
+				text("tasks.plan_field", "Plan date field", "Frontmatter key set by Plan and Today."),
+				text("tasks.deadline_field", "Deadline field", "Frontmatter key set by Deadline."),
+				text(
+					"tasks.id_pattern",
+					"Task id pattern",
+					"Id of a task made with bvault task stage. {code} is the project's code, {nn} a counter.",
+				),
+				text(
+					"tasks.code_field",
+					"Project code field",
+					"Frontmatter key of the project or topic note that holds {code} (task and raw ids).",
+				),
+			],
+		},
+		{
+			heading: "Capture",
+			controls: [
+				{
+					kind: "dropdown",
+					key: "capture.task_state",
+					name: "New task state",
+					desc: "The state a Quick task starts in.",
+					options: Object.fromEntries(settings.states.map((s) => [s, s])),
+				},
+				text("capture.note_source", "Quick note source", "Source label on the first bubble of a Quick note."),
+				text("capture.task_source", "Quick task source", "Source label on the first bubble of a Quick task."),
+				text(
+					"capture.bookmark_source",
+					"Quick bookmark source",
+					"Source label on the first bubble of a Quick bookmark.",
+				),
+			],
+		},
+		{
+			heading: "Layers",
+			desc: "A raw and a wiki folder per topic. Each source gets its own raw package; wiki notes link to that package. Reset a folder to turn its layer off.",
+			controls: [
+				text("layers.raw", "Raw folder", "Folder name of the raw layer, e.g. raw."),
+				text("layers.wiki", "Wiki folder", "Folder name of the wiki layer, e.g. wiki."),
+				text(
+					"layers.raw_id_pattern",
+					"Raw id pattern",
+					"Id of a source adopted with bvault raw adopt. {code} is the topic's code, {nn} a counter.",
+				),
+				toggle("layers.adopt_bubble", "Adopt bubble", "Adopting a source adds a bubble to the topic note."),
+			],
+		},
+		{
+			heading: "Templates",
+			controls: [
+				{
+					kind: "lines",
+					key: "templates.project_meta",
+					name: "Project data bar",
+					desc: "Frontmatter fields the project-meta bar shows, in order. One field per line.",
+				},
+			],
+		},
+		{
+			heading: "AI prompt",
+			desc: "Text copied by AI prompt. Placeholders: {note}, {wiki}, {events}, {today}. Nothing is sent anywhere.",
+			controls: [
+				{
+					kind: "area",
+					key: "ai.wiki_prompt",
+					name: "Wiki prompt",
+					desc: "Copied on a wiki: process its unprocessed events.",
+					rows: 6,
+				},
+				{
+					kind: "area",
+					key: "ai.event_prompt",
+					name: "Event prompt",
+					desc: "Copied on an event: process this event into its wiki.",
+					rows: 6,
+				},
+			],
+		},
+		{
+			heading: "Rules",
+			desc: "Off skips a rule, Report lists it in the checker, Fix also offers the quick fix.",
+			controls: settings.rules.map((id) => {
+				const [name, desc] = RULES[id] ?? [id, ""];
+				return {
+					kind: "dropdown",
+					key: `rules.${id}`,
+					name,
+					desc,
+					options: { off: "Off", report: "Report", fix: "Fix" },
+				};
+			}),
+		},
+	];
+}
+
+/** The profile as the tab last read it. */
+interface Loaded {
+	text: string;
+	exists: boolean;
+	settings: ProfileSettings | null;
+	error: string;
+}
+
+function load(text: string, exists: boolean): Loaded {
+	try {
+		return { text, exists, settings: core.profileSettings(text), error: "" };
+	} catch (e) {
+		const error = e instanceof Error ? e.message : String(e);
+		return { text, exists, settings: null, error };
+	}
+}
+
+/**
+ * Obsidian 1.13 and later render the tab from getSettingDefinitions(), which
+ * also puts every setting in the settings search; older versions call display().
+ * Both build each row with the same code.
+ */
 export class BubbleVaultSettingTab extends PluginSettingTab {
 	/** Writes run one after the other, so a fast change never loses another. */
 	private queue: Promise<void> = Promise.resolve();
 	/** Cancels a text field's pending save, so a reset is not undone. */
 	private pending = new Map<string, () => void>();
+	/** The rows are built synchronously from this copy of the profile. */
+	private loaded: Loaded | null = null;
 
 	constructor(app: App, plugin: Plugin) {
 		super(app, plugin);
@@ -120,376 +344,193 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 				if (error) error.setText(message);
 				else new Notice(`Bubble Vault: ${message}`);
 			}
-			if (redraw) await this.render();
+			if (redraw) await this.redraw();
 		});
 		return this.queue;
 	}
 
+	/**
+	 * Read the file again and draw the tab when it differs from the copy the
+	 * rows were built from (a typed value saved since then counts too).
+	 */
+	private async refresh(force = false): Promise<void> {
+		let read: { text: string; exists: boolean };
+		try {
+			read = await this.read();
+		} catch {
+			return;
+		}
+		const { text, exists } = read;
+		const was = this.loaded;
+		if (!force && was && was.text === text && was.exists === exists) return;
+		this.loaded = load(text, exists);
+		if (requireApiVersion(DECLARATIVE)) this.update();
+	}
+
+	private async redraw(): Promise<void> {
+		if (requireApiVersion(DECLARATIVE)) await this.refresh(true);
+		else await this.render();
+	}
+
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		// The profile sits in a hidden folder without vault events: every time
+		// the tab is drawn, read it again and redraw when it changed.
+		const loaded = (this.loaded ??= load("", false));
+		const items: SettingDefinitionItem[] = [
+			{
+				name: "Profile file",
+				searchable: false,
+				render: (s) => {
+					void this.refresh();
+					this.profileRow(s, loaded);
+				},
+			},
+		];
+		const settings = loaded.settings;
+		if (!settings) return items;
+		for (const section of sections(settings)) {
+			const rows: SettingDefinition[] = section.controls.map((c) => ({
+				name: c.name,
+				desc: c.desc,
+				aliases: [c.key],
+				render: (s) => this.control(s, c, settings),
+			}));
+			const { heading, desc } = section;
+			if (heading && desc)
+				rows.unshift({
+					name: heading,
+					searchable: false,
+					render: (s) => {
+						s.setName("").setDesc(desc);
+					},
+				});
+			if (heading) items.push({ type: "group", heading, items: rows });
+			else items.push(...rows);
+		}
+		return items;
+	}
+
+	/** Before Obsidian 1.13 only. */
 	display(): void {
 		void this.render();
 	}
 
 	private async render(): Promise<void> {
 		const { text, exists } = await this.read();
+		const loaded = load(text, exists);
 		const el = this.containerEl;
 		el.empty();
+		this.profileRow(new Setting(el), loaded);
+		const settings = loaded.settings;
+		if (!settings) return;
+		for (const section of sections(settings)) {
+			if (section.heading) {
+				const heading = new Setting(el).setName(section.heading).setHeading();
+				if (section.desc) heading.setDesc(section.desc);
+			}
+			for (const c of section.controls) this.control(new Setting(el), c, settings);
+		}
+	}
 
-		let settings: ProfileSettings;
-		try {
-			settings = core.profileSettings(text);
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			new Setting(el)
-				.setName("The profile file has an error")
-				.setDesc(
-					`${message} Fix ${PROFILE_PATH} in a text editor; these settings return once it loads.`,
-				);
+	/** Where the profile lives, or why it cannot be read. */
+	private profileRow(s: Setting, { exists, error }: Loaded): void {
+		if (error) {
+			s.setName("The profile file has an error").setDesc(
+				`${error} Fix ${PROFILE_PATH} in a text editor; these settings return once it loads.`,
+			);
 			return;
 		}
-
-		const profile = new Setting(el)
-			.setName("Profile file")
-			.setDesc(
-				exists
-					? `${PROFILE_PATH} holds your changes. Task states are edited in that file.`
-					: `No ${PROFILE_PATH} yet, so the defaults apply. A change below creates it.`,
-			);
+		s.setName("Profile file").setDesc(
+			exists
+				? `${PROFILE_PATH} holds your changes. Task states are edited in that file.`
+				: `No ${PROFILE_PATH} yet, so the defaults apply. A change below creates it.`,
+		);
 		if (!exists)
-			profile.addButton((b) =>
+			s.addButton((b) =>
 				b
 					.setButtonText("Create with comments")
-					.setTooltip(
-						"Write the example profile, with every key and its default",
-					)
+					.setTooltip("Write the example profile, with every key and its default")
 					.onClick(async () => {
 						const adapter = this.app.vault.adapter;
 						if (!(await adapter.exists(PROFILE_DIR)))
 							await adapter.mkdir(PROFILE_DIR);
 						if (!(await adapter.exists(PROFILE_PATH)))
 							await adapter.write(PROFILE_PATH, core.exampleProfile());
-						await this.render();
+						await this.redraw();
 					}),
 			);
+	}
 
-		const { values, defaults } = settings;
-		const reset = (s: Setting, key: string) => {
-			if (JSON.stringify(values[key]) !== JSON.stringify(defaults[key]))
-				s.addExtraButton((b) =>
-					b
-						.setIcon("rotate-ccw")
-						.setTooltip("Reset to default")
-						.onClick(() => {
-							this.pending.get(key)?.();
-							void this.write(key, null, true);
+	/** One row: its control, an error line for typed values and a reset button. */
+	private control(s: Setting, c: Control, { values, defaults }: ProfileSettings): void {
+		const { key } = c;
+		s.setName(c.name).setDesc(c.desc);
+		const typed = () => {
+			const error = s.descEl.createDiv({ cls: "bubble-vault-setting-error" });
+			const save = debounce(
+				(v: SettingValue) => void this.write(key, v, false, error),
+				800,
+				true,
+			);
+			this.pending.set(key, () => save.cancel());
+			return save;
+		};
+		switch (c.kind) {
+			case "text": {
+				const save = typed();
+				s.addText((t) =>
+					t
+						.setPlaceholder(String(defaults[key]) || "none")
+						.setValue(String(values[key]))
+						.onChange((v) => {
+							if (v.trim()) save(v);
+							else save.cancel();
 						}),
 				);
-		};
-		const text_ = (parent: HTMLElement, { key, name, desc }: TextKey) => {
-			const s = new Setting(parent).setName(name).setDesc(desc);
-			const error = s.descEl.createDiv({ cls: "bubble-vault-setting-error" });
-			const save = debounce(
-				(v: string) => void this.write(key, v, false, error),
-				800,
-				true,
-			);
-			this.pending.set(key, () => save.cancel());
-			s.addText((t) =>
-				t
-					.setPlaceholder(String(defaults[key]) || "none")
-					.setValue(String(values[key]))
-					.onChange((v) => {
-						if (v.trim()) save(v);
-						else save.cancel();
+				break;
+			}
+			case "lines": {
+				const save = typed();
+				s.addTextArea((t) =>
+					t
+						.setValue((values[key] as string[]).join("\n"))
+						.onChange((v) => save(v.split("\n").filter((l) => l.trim()))),
+				);
+				break;
+			}
+			case "area": {
+				const save = typed();
+				s.addTextArea((t) => {
+					t.setValue(values[key] as string).onChange((v) => save(v));
+					t.inputEl.rows = c.rows;
+				});
+				break;
+			}
+			case "dropdown":
+				s.addDropdown((d) =>
+					d
+						.addOptions(c.options)
+						.setValue(String(values[key]))
+						.onChange((v) => void this.write(key, v, true)),
+				);
+				break;
+			case "toggle":
+				s.addToggle((t) =>
+					t
+						.setValue(values[key] === true)
+						.onChange((v) => void this.write(key, v, true)),
+				);
+				break;
+		}
+		if (JSON.stringify(values[key]) !== JSON.stringify(defaults[key]))
+			s.addExtraButton((b) =>
+				b
+					.setIcon("rotate-ccw")
+					.setTooltip("Reset to default")
+					.onClick(() => {
+						this.pending.get(key)?.();
+						void this.write(key, null, true);
 					}),
 			);
-			reset(s, key);
-		};
-		const dropdown = (
-			parent: HTMLElement,
-			key: string,
-			name: string,
-			desc: string,
-			options: Record<string, string>,
-		) => {
-			const s = new Setting(parent).setName(name).setDesc(desc);
-			s.addDropdown((d) =>
-				d
-					.addOptions(options)
-					.setValue(String(values[key]))
-					.onChange((v) => void this.write(key, v, true)),
-			);
-			reset(s, key);
-		};
-		const toggle = (
-			parent: HTMLElement,
-			key: string,
-			name: string,
-			desc: string,
-		) => {
-			const s = new Setting(parent).setName(name).setDesc(desc);
-			s.addToggle((t) =>
-				t
-					.setValue(values[key] === true)
-					.onChange((v) => void this.write(key, v, true)),
-			);
-			reset(s, key);
-		};
-
-		text_(el, {
-			key: "author",
-			name: "Author",
-			desc: "Name on the bubbles you write.",
-		});
-		dropdown(el, "locale", "Language", "Language of the day headers.", {
-			en: "English",
-			nl: "Nederlands",
-		});
-
-		new Setting(el).setName("Folders").setHeading();
-		for (const [key, name, desc] of [
-			[
-				"folders.inbox",
-				"Inbox",
-				"Where Quick note and Quick task create their notes.",
-			],
-			[
-				"folders.dossiers",
-				"Dossiers",
-				"Projects and ongoing topics, one folder each.",
-			],
-			["folders.daily", "Daily notes", "Your daily notes."],
-			["folders.contacts", "Contacts", "People and organizations."],
-			[
-				"folders.system",
-				"System",
-				"Templates, scripts and other vault plumbing.",
-			],
-		] as const)
-			text_(el, { key, name, desc });
-		text_(el, {
-			key: "folders.templates",
-			name: "Templates",
-			desc: "Left out of every rule. Clear it with reset.",
-		});
-		{
-			const key = "folders.ignore";
-			const s = new Setting(el)
-				.setName("Ignored folders")
-				.setDesc("Never checked and never written. One folder per line.");
-			const error = s.descEl.createDiv({ cls: "bubble-vault-setting-error" });
-			const save = debounce(
-				(v: string) =>
-					void this.write(
-						key,
-						v.split("\n").filter((l) => l.trim()),
-						false,
-						error,
-					),
-				800,
-				true,
-			);
-			this.pending.set(key, () => save.cancel());
-			s.addTextArea((t) =>
-				t
-					.setValue((values[key] as string[]).join("\n"))
-					.onChange((v) => save(v)),
-			);
-			reset(s, key);
-		}
-
-		new Setting(el).setName("Naming").setHeading();
-		dropdown(
-			el,
-			"naming.case",
-			"Name case",
-			"How file and folder names are written.",
-			{
-				kebab: "kebab-case",
-				any: "Any",
-			},
-		);
-		dropdown(
-			el,
-			"links.aliases",
-			"Link labels",
-			"What the link check does with [[note|label]].",
-			{
-				drop: "Drop: bare [[note]]",
-				keep: "Keep",
-			},
-		);
-		toggle(
-			el,
-			"naming.event_package",
-			"Event packages",
-			"A dated note lives in a folder of the same name: YYYYMMDD-slug/YYYYMMDD-slug.md.",
-		);
-		toggle(
-			el,
-			"naming.folder_notes",
-			"Folder notes",
-			"A folder's note is <dir>/<dir>.md, not README.md or index.md.",
-		);
-
-		new Setting(el).setName("Activity").setHeading();
-		text_(el, {
-			key: "activity.heading",
-			name: "Heading",
-			desc: "The section that holds the bubbles.",
-		});
-		text_(el, {
-			key: "activity.day_callout",
-			name: "Day callout",
-			desc: "Callout type of a day header.",
-		});
-		text_(el, {
-			key: "activity.message_callout",
-			name: "Bubble callout",
-			desc: "Callout type of one bubble.",
-		});
-
-		new Setting(el).setName("Tasks").setHeading();
-		text_(el, {
-			key: "tasks.field",
-			name: "Status field",
-			desc: "Frontmatter key of the task state.",
-		});
-		text_(el, {
-			key: "tasks.plan_field",
-			name: "Plan date field",
-			desc: "Frontmatter key set by Plan and Today.",
-		});
-		text_(el, {
-			key: "tasks.deadline_field",
-			name: "Deadline field",
-			desc: "Frontmatter key set by Deadline.",
-		});
-		text_(el, {
-			key: "tasks.id_pattern",
-			name: "Task id pattern",
-			desc: "Id of a task made with bvault task stage. {code} is the project's code, {nn} a counter.",
-		});
-		text_(el, {
-			key: "tasks.code_field",
-			name: "Project code field",
-			desc: "Frontmatter key of the project or topic note that holds {code} (task and raw ids).",
-		});
-
-		new Setting(el).setName("Capture").setHeading();
-		dropdown(
-			el,
-			"capture.task_state",
-			"New task state",
-			"The state a Quick task starts in.",
-			Object.fromEntries(settings.states.map((s) => [s, s])),
-		);
-		text_(el, {
-			key: "capture.note_source",
-			name: "Quick note source",
-			desc: "Source label on the first bubble of a Quick note.",
-		});
-		text_(el, {
-			key: "capture.task_source",
-			name: "Quick task source",
-			desc: "Source label on the first bubble of a Quick task.",
-		});
-		text_(el, {
-			key: "capture.bookmark_source",
-			name: "Quick bookmark source",
-			desc: "Source label on the first bubble of a Quick bookmark.",
-		});
-
-		new Setting(el)
-			.setName("Layers")
-			.setDesc(
-				"A raw and a wiki folder per topic. Each source gets its own raw package; wiki notes link to that package. Reset a folder to turn its layer off.",
-			)
-			.setHeading();
-		text_(el, {
-			key: "layers.raw",
-			name: "Raw folder",
-			desc: "Folder name of the raw layer, e.g. raw.",
-		});
-		text_(el, {
-			key: "layers.wiki",
-			name: "Wiki folder",
-			desc: "Folder name of the wiki layer, e.g. wiki.",
-		});
-		text_(el, {
-			key: "layers.raw_id_pattern",
-			name: "Raw id pattern",
-			desc: "Id of a source adopted with bvault raw adopt. {code} is the topic's code, {nn} a counter.",
-		});
-		toggle(
-			el,
-			"layers.adopt_bubble",
-			"Adopt bubble",
-			"Adopting a source adds a bubble to the topic note.",
-		);
-
-		new Setting(el).setName("Templates").setHeading();
-		{
-			const key = "templates.project_meta";
-			const s = new Setting(el)
-				.setName("Project data bar")
-				.setDesc(
-					"Frontmatter fields the project-meta bar shows, in order. One field per line.",
-				);
-			const error = s.descEl.createDiv({ cls: "bubble-vault-setting-error" });
-			const save = debounce(
-				(v: string) =>
-					void this.write(
-						key,
-						v.split("\n").filter((l) => l.trim()),
-						false,
-						error,
-					),
-				800,
-				true,
-			);
-			this.pending.set(key, () => save.cancel());
-			s.addTextArea((t) =>
-				t
-					.setValue((values[key] as string[]).join("\n"))
-					.onChange((v) => save(v)),
-			);
-			reset(s, key);
-		}
-
-		new Setting(el)
-			.setName("AI prompt")
-			.setDesc(
-				"Text copied by AI prompt. Placeholders: {note}, {wiki}, {events}, {today}. Nothing is sent anywhere.",
-			)
-			.setHeading();
-		for (const [key, name, desc] of [
-			["ai.wiki_prompt", "Wiki prompt", "Copied on a wiki: process its unprocessed events."],
-			["ai.event_prompt", "Event prompt", "Copied on an event: process this event into its wiki."],
-		] as const) {
-			const s = new Setting(el).setName(name).setDesc(desc);
-			const error = s.descEl.createDiv({ cls: "bubble-vault-setting-error" });
-			const save = debounce((v: string) => void this.write(key, v, false, error), 800, true);
-			this.pending.set(key, () => save.cancel());
-			s.addTextArea((t) => {
-				t.setValue(values[key] as string).onChange((v) => save(v));
-				t.inputEl.rows = 6;
-			});
-			reset(s, key);
-		}
-
-		new Setting(el)
-			.setName("Rules")
-			.setDesc(
-				"Off skips a rule, Report lists it in the checker, Fix also offers the quick fix.",
-			)
-			.setHeading();
-		for (const id of settings.rules) {
-			const [name, desc] = RULES[id] ?? [id, ""];
-			dropdown(el, `rules.${id}`, name, desc, {
-				off: "Off",
-				report: "Report",
-				fix: "Fix",
-			});
-		}
 	}
 }

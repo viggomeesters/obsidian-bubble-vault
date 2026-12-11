@@ -811,8 +811,7 @@ class FixProgress {
 
 	constructor(private readonly total: number) {
 		this.notice = new Notice("", 0);
-		// messageEl exists from Obsidian 1.8.7; older versions only have noticeEl.
-		const el = this.notice.messageEl ?? this.notice.noticeEl;
+		const el = this.notice.messageEl;
 		el.empty();
 		const box = el.createDiv({ cls: "bv-progress" });
 		// A click on a notice hides it; keep the bar and its Stop button visible.
