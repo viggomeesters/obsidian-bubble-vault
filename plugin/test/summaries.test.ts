@@ -8,6 +8,7 @@ import {
 	INBOX_METRICS,
 	SOURCE_METRICS,
 	count,
+	day,
 	detailRows,
 	folderNote,
 	inboxState,
@@ -174,6 +175,16 @@ test("event and task details", () => {
 		],
 	);
 	assert.deepEqual(detailRows({ type: "note" }, "x", false, info), []);
+	// An object shows the fallback, not "[object Object]"; a list reads as its items.
+	assert.deepEqual(
+		detailRows({ type: "task", status: { a: 1 }, work_date: [{ a: 1 }] }, "x", true, info),
+		[
+			["Wiki status", "Unknown", undefined],
+			["Task status", "—"],
+			["Action date", "—"],
+		],
+	);
+	assert.equal(day(["2026-01-01"]), "2026-01-01");
 });
 
 test("template and inbox indexes come from the profile folders", () => {

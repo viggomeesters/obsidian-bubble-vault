@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The task views only touch the Bases API on Obsidian 1.10 or later, task titles strip emphasis without a lookbehind regex (which broke on iOS before 16.4), and an object in `status` or a date field shows the fallback instead of `[object Object]`. The plugin now passes the Obsidian lint without suppressions (#233).
 - A frontmatter flow list with a quoted item holding a comma (`aliases: ["Doe, Jane"]`) reads as one item; a malformed item is dropped (#227).
 
 ## [2.5.1] - 2026-12-11

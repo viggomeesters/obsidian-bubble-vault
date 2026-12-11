@@ -30,13 +30,40 @@ export function monthGrid(
 	return days;
 }
 
+/** Single emphasis pairs: `*x*`, `_x_` and `__x__`, as one sticky match. */
+const SINGLE = /(__|\*|_)(\S(?:.*?\S)??)\1(?![\p{L}\p{N}_])/uy;
+const WORD = /[\p{L}\p{N}_]/u;
+
+/**
+ * Drops single emphasis markers unless the opening one follows a letter, digit
+ * or underscore (snake_case). A scan in place of a lookbehind, which iOS before
+ * 16.4 cannot run: like the regex engine, a rejected start moves on by one.
+ */
+function dropSingleEmphasis(text: string): string {
+	let out = "";
+	let i = 0;
+	while (i < text.length) {
+		const before = Array.from(text.slice(Math.max(0, i - 2), i)).pop() ?? "";
+		SINGLE.lastIndex = i;
+		const match = WORD.test(before) ? null : SINGLE.exec(text);
+		if (match) {
+			out += match[2];
+			i += match[0].length;
+		} else {
+			out += text.charAt(i);
+			i += 1;
+		}
+	}
+	return out;
+}
+
 /**
  * Plain text of a one-line Markdown title: wikilinks, embeds and links become
  * their label (a wikilink without alias shows only its note name), paired
  * emphasis and code markers are dropped. Unpaired markers stay as they are.
  */
 export function plainTitle(text: string): string {
-	return text
+	const paired = text
 		.replace(/!?\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2")
 		.replace(/!?\[\[([^\]]*)\]\]/g, (_, target: string) => {
 			const [path = "", heading = ""] = target.split("#");
@@ -44,11 +71,8 @@ export function plainTitle(text: string): string {
 		})
 		.replace(/!?\[([^\]]*)\]\((?:[^()]|\([^)]*\))*\)/g, "$1")
 		.replace(/`([^`]+)`/g, "$1")
-		.replace(/(\*\*\*|\*\*|~~|==)(?=\S)(.+?)(?<=\S)\1/g, "$2")
-		.replace(
-			/(?<![\p{L}\p{N}_])(__|\*|_)(?=\S)(.+?)(?<=\S)\1(?![\p{L}\p{N}_])/gu,
-			"$2",
-		)
+		.replace(/(\*\*\*|\*\*|~~|==)(\S(?:.*?\S)??)\1/g, "$2");
+	return dropSingleEmphasis(paired)
 		.replace(/\s+/g, " ")
 		.trim();
 }

@@ -31,10 +31,19 @@ export const INBOX_METRICS: Metric[] = [
 	["other", "Overige pakketten", "unprocessed"],
 ];
 
+/** A frontmatter scalar as text; a list, object or nothing is "". */
+function scalar(value: unknown): string {
+	// A list keeps the text String(list) gave before: its scalar items joined by commas.
+	if (Array.isArray(value)) return value.map(scalar).join(",");
+	return typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+		? String(value)
+		: "";
+}
+
 /** The date part of a frontmatter value, or "". */
 export function day(value: unknown): string {
 	if (value instanceof Date) return value.toISOString().slice(0, 10);
-	return String(value ?? "").slice(0, 10);
+	return scalar(value).slice(0, 10);
 }
 
 const conflict = (name: string): boolean => name.includes(".sync-conflict-");
@@ -180,7 +189,7 @@ export function detailRows(
 		rows.push(
 			[
 				event ? "Task status" : "Status",
-				(status ? String(status) : "") || fallback,
+				scalar(status) || fallback,
 			],
 			["Action date", day(note[info.planField]) || fallback],
 		);

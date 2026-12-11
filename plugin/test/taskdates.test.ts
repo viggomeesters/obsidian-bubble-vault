@@ -40,4 +40,9 @@ test("plainTitle drops Markdown from a title", () => {
 	assert.equal(plainTitle("See [[#Heading]]"), "See Heading");
 	assert.equal(plainTitle("__bold__ ==hi== ~~old~~ ***both***"), "bold hi old both");
 	assert.equal(plainTitle("[x](https://e.org/A_(b)) 🚀"), "x 🚀");
+	// Without a lookbehind (iOS before 16.4): a rejected start does not hide a pair after it.
+	assert.equal(plainTitle("x*a *b* c"), "x*a b c");
+	assert.equal(plainTitle("a_b_ _c_"), "a_b_ c");
+	assert.equal(plainTitle("_a_,_b_"), "a,b");
+	assert.equal(plainTitle("𝒜_x_ y"), "𝒜_x_ y");
 });
