@@ -1290,34 +1290,34 @@ mod tests {
     fn two_part_footer_gets_the_missing_part() {
         let note = |footer: &str| {
             format!(
-                "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> Hi.\n>\n> *{footer}*\n"
+                "## Activity\n\n{DAY}\n\n> [!activity-message|human] Alex\n> Hi.\n>\n> *{footer}*\n"
             )
         };
         assert_eq!(
             fixed(&note("07:27 · Obsidian")),
-            Some(note("07:27 · Viggo · Obsidian"))
+            Some(note("07:27 · Alex · Obsidian"))
         );
         assert_eq!(
-            fixed(&note("Viggo · Claude Code")),
-            Some(note("— · Viggo · Claude Code"))
+            fixed(&note("Alex · Claude Code")),
+            Some(note("— · Alex · Claude Code"))
         );
-        assert!(run(&[("n.md", &note("— · Viggo · Claude Code"))], &[]).is_empty());
+        assert!(run(&[("n.md", &note("— · Alex · Claude Code"))], &[]).is_empty());
         // Only the author: time and source stay unknown.
-        assert_eq!(fixed(&note("Viggo")), Some(note("— · Viggo · —")));
+        assert_eq!(fixed(&note("Alex")), Some(note("— · Alex · —")));
         assert_eq!(
-            fixed(&note("Viggo").replace('\n', "\r\n")),
-            Some(note("— · Viggo · —").replace('\n', "\r\n"))
+            fixed(&note("Alex").replace('\n', "\r\n")),
+            Some(note("— · Alex · —").replace('\n', "\r\n"))
         );
         assert_eq!(fixed(&note("Codex")), None);
         assert_eq!(fixed(&note("07:27")), None);
         let crlf = note("07:27 · Obsidian").replace('\n', "\r\n");
         assert_eq!(
             fixed(&crlf),
-            Some(note("07:27 · Viggo · Obsidian").replace('\n', "\r\n"))
+            Some(note("07:27 · Alex · Obsidian").replace('\n', "\r\n"))
         );
         // Another author, an unknown first part, or a footer in code stays a report.
         for footer in [
-            "Alex · Claude Code",
+            "Sam · Claude Code",
             "gisteren · Obsidian",
             "07:27 · <b>x</b>",
         ] {
@@ -1325,9 +1325,9 @@ mod tests {
         }
         // A label that would break the footer, or a bubble with only the footer.
         for (label, body) in [
-            ("Viggo · X", "> Hi.\n>\n"),
+            ("Alex · X", "> Hi.\n>\n"),
             ("A > b", "> Hi.\n"),
-            ("Viggo", ""),
+            ("Alex", ""),
         ] {
             let note = format!(
                 "## Activity\n\n{DAY}\n\n> [!activity-message|human] {label}\n{body}> *07:27 · Obsidian*\n"
@@ -1335,7 +1335,7 @@ mod tests {
             assert_eq!(fixed(&note), None, "{label}");
         }
         let code = format!(
-            "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> ```\n> *07:27 · Obsidian*\n"
+            "## Activity\n\n{DAY}\n\n> [!activity-message|human] Alex\n> ```\n> *07:27 · Obsidian*\n"
         );
         assert_eq!(fixed(&code), None);
     }
@@ -1344,7 +1344,7 @@ mod tests {
     fn missing_footer_gets_only_what_is_known() {
         let note = |head: &str, body: &str, footer: &str| {
             format!(
-                "## Activity\n\n{DAY}\n\n> [!activity-message|agent] {head}\n{body}{footer}\n\n> [!activity-message|human] Viggo\n> Ok.\n>\n> *— · Viggo · —*\n"
+                "## Activity\n\n{DAY}\n\n> [!activity-message|agent] {head}\n{body}{footer}\n\n> [!activity-message|human] Alex\n> Ok.\n>\n> *— · Alex · —*\n"
             )
         };
         let head = "Claude <span class=\"activity-meta\">2 december 2026</span>";
@@ -1392,7 +1392,7 @@ mod tests {
     #[test]
     fn inline_code_with_four_backticks_is_no_fence() {
         let note = format!(
-            "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> ```` > <!-- x --> ````\n> Hi.\n>\n> *07:27 · Viggo · Obsidian*\n"
+            "## Activity\n\n{DAY}\n\n> [!activity-message|human] Alex\n> ```` > <!-- x --> ````\n> Hi.\n>\n> *07:27 · Alex · Obsidian*\n"
         );
         assert!(run(&[("n.md", &note)], &[]).is_empty());
     }
@@ -1413,25 +1413,25 @@ mod tests {
         assert_eq!(fixed(&crlf), Some(want.trim_end().replace('\n', "\r\n")));
         // The time, author and source on a code line under the header.
         let tick = format!(
-            "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> `— · Viggo · Codex`\n>\n> <!-- kept -->\n> Go.\n\n{BUBBLE_OK}\n"
+            "## Activity\n\n{DAY}\n\n> [!activity-message|human] Alex\n> `— · Alex · Codex`\n>\n> <!-- kept -->\n> Go.\n\n{BUBBLE_OK}\n"
         );
         assert_eq!(
             fixed(&tick),
             Some(format!(
-                "## Activity\n\n{DAY}\n\n> [!activity-message|human] Viggo\n> <!-- kept -->\n> Go.\n>\n> *— · Viggo · Codex*\n\n{BUBBLE_OK}\n"
+                "## Activity\n\n{DAY}\n\n> [!activity-message|human] Alex\n> <!-- kept -->\n> Go.\n>\n> *— · Alex · Codex*\n\n{BUBBLE_OK}\n"
             ))
         );
         // Unknown parts or forms stay a report.
         for head in [
-            "> [!activity-message|human] Viggo\n> `{{time:HH:mm}} · Viggo · Obsidian`\n> Hi.\n",
-            "> [!activity-message|human] Viggo\n> `— · Viggo`\n> Hi.\n",
-            "> [!activity-message|human] Viggo\n> `— · Viggo · Codex`\n>\n",
+            "> [!activity-message|human] Alex\n> `{{time:HH:mm}} · Alex · Obsidian`\n> Hi.\n",
+            "> [!activity-message|human] Alex\n> `— · Alex`\n> Hi.\n",
+            "> [!activity-message|human] Alex\n> `— · Alex · Codex`\n>\n",
             // An author with the separator in it would make a footer of four parts.
             "> [!activity-message|agent] A · B <span class=\"activity-meta\">09:16 · Obsidian</span>\n> Hi.\n",
             // The footer would land inside a quoted fence that is still open.
-            "> [!activity-message|human] Viggo\n> `— · Viggo · Codex`\n> ```\n> code\n",
-            "> [!activity-message|human] Viggo\n> `— · Viggo · Codex`\n> ```\n> ~~~\n> x\n",
-            "> [!activity-message|human] Viggo\n> `— · Viggo · Codex`\n> ````\n> ```\n> x\n",
+            "> [!activity-message|human] Alex\n> `— · Alex · Codex`\n> ```\n> code\n",
+            "> [!activity-message|human] Alex\n> `— · Alex · Codex`\n> ```\n> ~~~\n> x\n",
+            "> [!activity-message|human] Alex\n> `— · Alex · Codex`\n> ````\n> ```\n> x\n",
             // HTML after the span is no metadata.
             "> [!activity-message|agent] Mail <span class=\"activity-meta\">09:16 · X</span> tail <span>y</span>\n> Hi.\n",
         ] {

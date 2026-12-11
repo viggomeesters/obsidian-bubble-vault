@@ -770,7 +770,7 @@ mod tests {
     fn owner_block_owner_line_is_updated_in_place() {
         let text = HEAD.replace(
             "\n## Activity",
-            "\n> [!event-owner]\n> **[[old#Part|Old]]** · McCoy\n>\n> ![[vault-event-status.base#Wiki status]]\n\n## Activity",
+            "\n> [!event-owner]\n> **[[old#Part|Old]]** · Acme\n>\n> ![[vault-event-status.base#Wiki status]]\n\n## Activity",
         );
         let out = set_event_owner(&text, "house", STATUS);
         assert_eq!(out.matches("[!event-owner]").count(), 1, "{out}");
