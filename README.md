@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a78bfa"></a>
-  <a href="CHANGELOG.md"><img alt="Version 2.6.1" src="https://img.shields.io/badge/version-2.6.1-60a5fa"></a>
+  <a href="CHANGELOG.md"><img alt="Version 2.6.2" src="https://img.shields.io/badge/version-2.6.2-60a5fa"></a>
 </p>
 
 ## See it
@@ -60,7 +60,7 @@ A small Rust core holds every rule and action. It runs as WebAssembly inside the
 
 ## Status
 
-Version 2.6.1 is the latest release. The plugin is not yet in the Community plugins list; until it is, install it from the latest release as above. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
+Version 2.6.2 is the latest release. The plugin is not yet in the Community plugins list; until it is, install it from the latest release as above. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
 
 ## Privacy
 
