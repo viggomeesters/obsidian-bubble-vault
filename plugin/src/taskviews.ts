@@ -3,6 +3,7 @@
 // month grid). The base keeps the filters; the core keeps the rules.
 import {
 	BasesView,
+	requireApiVersion,
 	setIcon,
 	setTooltip,
 	TFile,
@@ -13,6 +14,9 @@ import { core, type ReviewGroup, type Shift } from "./core.ts";
 import { stamp } from "./diff.ts";
 import { dayOf, monthGrid, plainTitle } from "./taskdates.ts";
 import type BubbleVaultPlugin from "./main.ts";
+
+/** Obsidian version that introduced the Bases API. */
+const BASES_API = "1.10.0";
 
 export const REVIEW_VIEW = "bubble-vault-review";
 export const AGENDA_VIEW = "bubble-vault-agenda";
@@ -153,6 +157,8 @@ abstract class TaskView extends Base {
 	): void;
 
 	private async render(): Promise<void> {
+		// Bases views exist from Obsidian 1.10.0; registerTaskViews only registers them there.
+		if (!requireApiVersion(BASES_API)) return;
 		const profile = await this.plugin.profile();
 		this.root.empty();
 		if (!profile) {
@@ -198,6 +204,8 @@ abstract class TaskView extends Base {
 	private ownerTitle(owner: string | null): string {
 		if (!owner) return "";
 		const slug = owner.replace(/\.md$/, "").split("/").pop() ?? "";
+		// Unreachable before 1.10 (render() returns first); the lint needs the guard here too.
+		if (!requireApiVersion(BASES_API)) return slug;
 		const file = this.app.vault.getFileByPath(owner);
 		if (!file) return slug;
 		return noteTitle(this.app.metadataCache.getFileCache(file), slug);
@@ -240,6 +248,8 @@ abstract class TaskView extends Base {
 			.createEl("a", { cls: "bv-task-link", text: task.title, href: "#" });
 		link.addEventListener("click", (event) => {
 			event.preventDefault();
+			// Unreachable before 1.10 (render() returns first); the lint needs the guard here too.
+			if (!requireApiVersion(BASES_API)) return;
 			void this.app.workspace
 				.getLeaf(event.metaKey || event.ctrlKey)
 				.openFile(task.file);

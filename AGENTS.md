@@ -7,5 +7,5 @@ Instructions for coding agents working in this repository.
 - Every write goes through a `WriteSet` and is applied with a drift check.
 - Run `cargo fmt --all` and then `./scripts/check.sh` before committing. It runs clippy, the Rust and plugin tests, the plugin build, the Obsidian lint, the version check and the personal data scan.
 - Keep the repository free of personal data: no real names, home-directory paths, employers or vault contents in code, tests, docs or commit messages.
-- Do not add entries to `plugin/eslint-suppressions.json`; fix new lint findings instead.
+- Fix lint errors instead of suppressing them (no `eslint-disable`, no suppressions file).
 - No GitHub Actions. Checks run locally through `scripts/check.sh`, also as the `pre-push` hook in `.githooks/` (`git config core.hooksPath .githooks`).

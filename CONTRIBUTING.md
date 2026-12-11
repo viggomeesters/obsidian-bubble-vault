@@ -16,7 +16,7 @@ git config core.hooksPath .githooks   # once per clone: runs the check before ev
 
 `scripts/check.sh` runs every check: Rust format, clippy and tests; a clean plugin install, build and tests; the official Obsidian lint rules (`eslint-plugin-obsidianmd`); matching versions in `Cargo.toml`, both manifests, `plugin/package.json` and `versions.json`; and a scan for your home folder path and plugin settings. All must pass before a pull request is reviewed. There is no CI; the checks run locally. The check needs `jq` and network access for `npm ci`, and it checks your working tree, so commit or stash other edits before you push.
 
-Lint findings that predate the Obsidian lint are listed in `plugin/eslint-suppressions.json`. Fix them where you can and run `npx eslint . --prune-suppressions` in `plugin/` to drop the entries; never add new ones to get a change through.
+Lint errors fail the check: fix them rather than suppress them. Warnings are printed but do not fail.
 
 House rules:
 
