@@ -282,3 +282,67 @@ fn without_the_new_flags_capture_is_unchanged() {
     assert!(!note.contains("route_reason"), "{note}");
     fs::remove_dir_all(&v).unwrap();
 }
+
+#[test]
+fn a_task_takes_the_task_category_of_its_owner() {
+    let v = vault("category");
+    fs::write(
+        v.join("dossiers/gardening/gardening.md"),
+        "---\ncategory: dossier\n---\n\n# Gardening\n",
+    )
+    .unwrap();
+    for (text, extra) in [
+        ("Buy seeds", vec!["--into", "dossiers/gardening"]),
+        ("Plan the gardening year", vec!["--route", "auto"]),
+    ] {
+        let out = capture(&v, "task", text, &extra);
+        assert!(out.status.success(), "{out:?}");
+        let note = fs::read_to_string(v.join(stdout(&out))).unwrap();
+        assert!(note.contains("category: \"dossier-task\""), "{note}");
+    }
+    // In the inbox a task keeps the plain task category.
+    let out = capture(&v, "task", "Renew the passport", &["--route", "auto"]);
+    let note = fs::read_to_string(v.join(stdout(&out))).unwrap();
+    assert!(note.contains("category: \"task\""), "{note}");
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn route_false_keeps_the_capture_in_the_inbox_with_a_suggestion() {
+    let v = vault("route-false");
+    fs::write(
+        v.join("dossiers/gardening/gardening.md"),
+        "---\nroute: false\n---\n\n# Gardening\n",
+    )
+    .unwrap();
+    let out = capture(&v, "note", "Gardening idea", &["--route", "auto", "--json"]);
+    assert!(out.status.success(), "{out:?}");
+    let j = json(&out);
+    assert_eq!(j["routed"], false, "{j}");
+    assert_eq!(j["suggested"], "dossiers/gardening", "{j}");
+    assert!(j["path"].as_str().unwrap().starts_with("inbox/"), "{j}");
+    // --into still places it there.
+    let out = capture(
+        &v,
+        "note",
+        "Gardening idea",
+        &["--into", "dossiers/gardening"],
+    );
+    assert!(stdout(&out).starts_with("dossiers/gardening/"), "{out:?}");
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
+fn a_url_does_not_route() {
+    let v = vault("url");
+    let out = capture(
+        &v,
+        "note",
+        "Read https://x.example/gardening later",
+        &["--route", "auto", "--json"],
+    );
+    let j = json(&out);
+    assert_eq!(j["routed"], false, "{j}");
+    assert_eq!(j["matches"], serde_json::json!([]), "{j}");
+    fs::remove_dir_all(&v).unwrap();
+}

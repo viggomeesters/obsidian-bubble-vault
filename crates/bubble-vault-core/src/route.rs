@@ -44,12 +44,15 @@ pub struct Owner {
     pub folder: String,
     /// Its names, in field order.
     pub names: Vec<(Field, String)>,
+    /// `false` when the wiki opts out with `route: false`: it is never
+    /// routed to, but may still be suggested.
+    pub routable: bool,
 }
 
 impl Owner {
     /// The owner in `folder` with the names its wiki note `text` gives: the
     /// folder slug, the first `# ` heading, `name`, `aliases` and
-    /// `route_keywords`.
+    /// `route_keywords`; `route: false` opts out of routing.
     pub fn from_note(folder: &str, text: &str) -> Self {
         let folder = folder.trim_matches('/').to_string();
         let slug = folder.rsplit('/').next().unwrap_or(&folder).to_string();
@@ -66,18 +69,35 @@ impl Owner {
         for keyword in frontmatter::list(text, "route_keywords").unwrap_or_default() {
             names.push((Field::Keyword, keyword));
         }
-        Self { folder, names }
+        let routable = !frontmatter::get(text, "route")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"));
+        Self {
+            folder,
+            names,
+            routable,
+        }
     }
 }
 
-/// The first `# ` heading of the note body.
+/// The first `# ` heading of the note body, outside code fences.
 fn heading(text: &str) -> Option<String> {
-    frontmatter::body(text)
-        .unwrap_or(text)
-        .lines()
-        .find_map(|l| l.strip_prefix("# "))
-        .map(|h| h.trim().to_string())
-        .filter(|h| !h.is_empty())
+    let mut fence: Option<&str> = None;
+    for line in frontmatter::body(text).unwrap_or(text).lines() {
+        let t = line.trim_start();
+        let mark = ["```", "~~~"].into_iter().find(|m| t.starts_with(m));
+        match (fence, mark) {
+            (None, Some(m)) => fence = Some(m),
+            (Some(open), Some(m)) if open == m => fence = None,
+            (Some(_), _) => {}
+            (None, None) => {
+                if let Some(h) = line.strip_prefix("# ") {
+                    let h = h.trim();
+                    return (!h.is_empty()).then(|| h.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Every owner wiki folder among `entries` (dossier and contact wikis, see
@@ -173,16 +193,91 @@ pub fn words(text: &str) -> Vec<String> {
 /// Shortest name that counts, in letters and digits: a one-letter name
 /// would match far too much.
 const NAME_MIN: usize = 2;
+/// Shortest one-word name that counts: a two-letter word (`ai`) is too
+/// common to route on. Names of several words are not affected.
+const WORD_MIN: usize = 3;
+
+/// A word no name holds: it stands where a URL, mail address or code span
+/// was cut, so a name never matches across it.
+const GAP: &str = "\u{0}";
+
+/// The words of a capture text, without URLs (`scheme://…` up to
+/// whitespace), mail addresses and inline code spans; each cut leaves a
+/// [`GAP`]. Wikilinks stay.
+fn text_words(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, part) in without_code(text).split('\u{0}').enumerate() {
+        if i > 0 {
+            out.push(GAP.to_string());
+        }
+        for token in part.split_whitespace() {
+            if is_url(token) || is_mail(token) {
+                out.push(GAP.to_string());
+            } else {
+                out.extend(words(token));
+            }
+        }
+    }
+    out
+}
+
+/// `text` with each inline code span (a run of backticks up to the same
+/// run) replaced by a NUL; an unclosed run stays as text.
+fn without_code(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('`') {
+        out.push_str(&rest[..at]);
+        let run = rest[at..].chars().take_while(|c| *c == '`').count();
+        let ticks = &rest[at..at + run];
+        let after = &rest[at + run..];
+        // The closing run has exactly as many backticks.
+        let close = after.match_indices(ticks).find(|(i, _)| {
+            !after[i + run..].starts_with('`') && (*i == 0 || !after[..*i].ends_with('`'))
+        });
+        match close {
+            Some((i, _)) => {
+                out.push('\u{0}');
+                rest = &after[i + run..];
+            }
+            None => {
+                out.push_str(ticks);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A token with `scheme://` in it.
+fn is_url(token: &str) -> bool {
+    token.find("://").is_some_and(|i| {
+        let scheme = token[..i].rsplit(|c: char| !c.is_ascii_alphanumeric() && !"+.-".contains(c));
+        scheme.into_iter().next().is_some_and(|s| !s.is_empty())
+    })
+}
+
+/// A token that looks like a mail address: `local@domain.tld`.
+fn is_mail(token: &str) -> bool {
+    token.split_once('@').is_some_and(|(local, domain)| {
+        let domain = domain.trim_end_matches(|c: char| !c.is_alphanumeric());
+        local.chars().last().is_some_and(char::is_alphanumeric)
+            && domain.contains('.')
+            && !domain.starts_with('.')
+    })
+}
 
 /// Decide where a capture with `text` goes among `owners`.
 pub fn decide(text: &str, owners: &[Owner]) -> Decision {
-    let text_words = words(text);
+    let text_words = text_words(text);
     let mut found: Vec<Match> = Vec::new();
     for owner in owners {
         for (field, term) in &owner.names {
             let needle = words(term);
             let size: usize = needle.iter().map(|w| w.chars().count()).sum();
-            if needle.is_empty() || size < NAME_MIN || needle.len() > text_words.len() {
+            let short = size < NAME_MIN || (needle.len() == 1 && size < WORD_MIN);
+            if needle.is_empty() || short || needle.len() > text_words.len() {
                 continue;
             }
             for start in 0..=text_words.len() - needle.len() {
@@ -244,15 +339,26 @@ pub fn decide(text: &str, owners: &[Owner]) -> Decision {
                 .iter()
                 .find(|m| m.owner == owner)
                 .expect("a named owner has a match");
-            Decision {
-                reason: format!(
-                    "the text names {owner}: \"{}\" ({})",
-                    first.term,
-                    first.field.as_str()
-                ),
-                owner: Some(owner),
-                matches,
-                suggested: None,
+            let reason = format!(
+                "the text names {owner}: \"{}\" ({})",
+                first.term,
+                first.field.as_str()
+            );
+            let routable = owners.iter().any(|o| o.folder == owner && o.routable);
+            if routable {
+                Decision {
+                    reason,
+                    owner: Some(owner),
+                    matches,
+                    suggested: None,
+                }
+            } else {
+                Decision {
+                    reason: format!("{reason}, which has route: false"),
+                    owner: None,
+                    matches,
+                    suggested: Some(owner),
+                }
             }
         }
         several => {
@@ -441,6 +547,74 @@ mod tests {
     fn very_short_names_are_ignored() {
         let owners = vec![owner("dossiers/x", "---\naliases: [a]\n---\n# X\n")];
         assert_eq!(decide("a x b", &owners).owner, None);
+        // A one-word name needs three letters: `ai` never routes alone.
+        let owners = vec![
+            owner("dossiers/ai", "---\naliases: [ML]\n---\n# AI\n"),
+            owner("dossiers/ai-tools", "# AI tools\n"),
+            owner("dossiers/tea", "# Tea\n"),
+        ];
+        let d = decide("ask the ai about ml", &owners);
+        assert_eq!((d.owner, d.matches.len()), (None, 0));
+        // Several words are not affected, a three-letter slug still routes.
+        let d = decide("compare ai tools", &owners);
+        assert_eq!(d.owner.as_deref(), Some("dossiers/ai-tools"));
+        assert_eq!(
+            decide("green tea", &owners).owner.as_deref(),
+            Some("dossiers/tea")
+        );
+    }
+
+    #[test]
+    fn route_false_only_suggests() {
+        let owners = vec![
+            owner(
+                "dossiers/gardening",
+                "---\nroute: false\n---\n# Gardening\n",
+            ),
+            owner("dossiers/anime", "# Anime\n"),
+        ];
+        assert!(!owners[0].routable && owners[1].routable);
+        let d = decide("gardening tools", &owners);
+        assert_eq!(d.owner, None);
+        assert_eq!(d.suggested.as_deref(), Some("dossiers/gardening"));
+        assert!(d.reason.contains("route: false"), "{}", d.reason);
+        let d = decide("gardening anime", &owners);
+        assert_eq!(d.owner, None);
+    }
+
+    #[test]
+    fn urls_mail_and_code_do_not_name_owners() {
+        let owners = vec![
+            owner("dossiers/mail", "# Mail\n"),
+            owner("dossiers/garden-party", "# Garden party\n"),
+        ];
+        for text in [
+            "read https://x.example/mail later",
+            "<https://x.example/mail>",
+            "write to mail@x.example",
+            "run `mail --check` now",
+            "run ``mail ` x`` now",
+            "garden https://x.example party",
+            "garden `x` party",
+        ] {
+            let d = decide(text, &owners);
+            assert_eq!((d.owner, d.matches.len()), (None, 0), "{text}");
+        }
+        assert_eq!(
+            decide("see [[mail]]", &owners).owner.as_deref(),
+            Some("dossiers/mail")
+        );
+        assert_eq!(
+            decide("an open `mail tick", &owners).owner.as_deref(),
+            Some("dossiers/mail")
+        );
+    }
+
+    #[test]
+    fn heading_skips_code_fences() {
+        let text = "---\na: b\n---\n```\n# not this\n```\n~~~md\n# nor this\n~~~\n# Real title\n# Second\n";
+        assert_eq!(heading(text).as_deref(), Some("Real title"));
+        assert_eq!(heading("```\n# inside\n"), None);
     }
 
     #[test]

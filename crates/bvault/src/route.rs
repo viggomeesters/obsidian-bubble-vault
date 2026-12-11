@@ -60,6 +60,7 @@ pub(crate) fn capture(
         .filter(|e| e.kind == EntryKind::File)
         .map(|e| e.path.as_str())
         .collect();
+    let wikis = wiki_texts(profile, root, &snap);
     let decision = match &into {
         Some(folder) => {
             let name = folder.rsplit('/').next().unwrap_or(folder);
@@ -76,11 +77,24 @@ pub(crate) fn capture(
                 suggested: None,
             }
         }
-        None => decide(profile, root, &snap, request.text),
+        None => decide(profile, root, &snap, &wikis, request.text),
     };
     // `--into` alone is a plain choice; the reason is written when routing
     // decided it or someone is named as placing it.
     let reason = (auto || placed_by.is_some()).then_some(decision.reason.as_str());
+    // A task with an owner takes the task category of the owner's wiki, as
+    // `assign` gives it.
+    let category = decision.owner.as_deref().and_then(|folder| {
+        let name = folder.rsplit('/').next().unwrap_or(folder);
+        capture::owner_category(profile, &format!("{folder}/{name}.md"), |p| {
+            wikis.get(p).map(String::as_str)
+        })
+    });
+    let request = Capture {
+        owner: category.as_deref().or(request.owner),
+        ..*request
+    };
+    let request = &request;
     let placement = Placement {
         owner: decision.owner.as_deref(),
         reason,
@@ -125,12 +139,14 @@ pub(crate) fn capture(
                 }
                 return Ok(());
             }
-            Err(message) => {
-                let package = path.rsplit_once('/').map_or("", |(d, _)| d);
-                if fs::symlink_metadata(root.join(package)).is_ok() {
+            Err(error) => {
+                // Only a package name taken in the meantime is worth a
+                // second plan; anything else is the answer.
+                let message = String::from(error);
+                if message.ends_with("already exists; nothing written") {
                     continue;
                 }
-                return Err(message.to_string());
+                return Err(message);
             }
         }
     }
@@ -143,12 +159,16 @@ fn decide(
     profile: &Profile,
     root: &Path,
     snap: &bubble_vault_core::rules::Snapshot,
+    wikis: &BTreeMap<String, String>,
     text: &str,
 ) -> Decision {
-    let notes: BTreeMap<String, String> = crate::raw::all_notes(root, snap).into_iter().collect();
-    let owners = route::owners(profile, &snap.entries, |p| notes.get(p).map(String::as_str));
+    let owners = route::owners(profile, &snap.entries, |p| wikis.get(p).map(String::as_str));
     let mut decision = route::decide(text, &owners);
-    if decision.owner.is_none() && decision.suggested.is_none() {
+    // Every note is read only for the full-text suggestion, and only when
+    // no name matched.
+    if decision.matches.is_empty() {
+        let notes: BTreeMap<String, String> =
+            crate::raw::all_notes(root, snap).into_iter().collect();
         let templates = profile.folders.templates.trim_matches('/');
         let in_templates = |p: &str| {
             !templates.is_empty()
@@ -166,6 +186,27 @@ fn decide(
         }
     }
     decision
+}
+
+/// The text of every owner's folder note, from the snapshot, else from
+/// disk.
+fn wiki_texts(
+    profile: &Profile,
+    root: &Path,
+    snap: &bubble_vault_core::rules::Snapshot,
+) -> BTreeMap<String, String> {
+    route::owner_folders(profile, &snap.entries)
+        .into_iter()
+        .filter_map(|folder| {
+            let name = folder.rsplit('/').next().unwrap_or(&folder);
+            let note = format!("{folder}/{name}.md");
+            let text = match snap.notes.get(&note) {
+                Some(text) => text.clone(),
+                None => fs::read_to_string(root.join(&note)).ok()?,
+            };
+            Some((note, text))
+        })
+        .collect()
 }
 
 /// With --json, the `bubble-vault.result.v1` object with the placement.
