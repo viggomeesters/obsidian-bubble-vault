@@ -1,0 +1,58 @@
+# Builds and publishes a release when a version tag (1.2.3, no "v") is pushed.
+# The assets come from a clean checkout of the tagged commit, carry a build
+# provenance attestation, and the release is read back with the shared check.
+name: Release
+
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: "false" # a release builds from scratch, never from a restored cache
+      - name: Tag equals the manifest version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(jq -r .version manifest.json)
+          [ "$TAG" = "$version" ] || { echo "tag $TAG differs from manifest.json $version"; exit 1; }
+      - name: Check and build
+        run: ./scripts/check.sh
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            plugin/main.js
+            plugin/manifest.json
+            plugin/styles.css
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          awk -v v="## [$TAG]" 'index($0, v) == 1 {f = 1; next} /^## \[|^\[/ {f = 0} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "CHANGELOG.md has no section for $TAG"; exit 1; }
+          gh release create "$TAG" plugin/main.js plugin/manifest.json plugin/styles.css \
+            --title "$TAG" --notes-file notes.md --verify-tag
+      - name: Read the release back
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/check-obsidian.sh --dir plugin --release

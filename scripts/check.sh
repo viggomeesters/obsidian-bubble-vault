@@ -1,6 +1,6 @@
 #!/bin/sh
 # The one local check: everything a change must pass before it is pushed or released.
-# Run from anywhere: ./scripts/check.sh. The pre-push hook in .githooks runs it too.
+# Run from anywhere: ./scripts/check.sh. The pre-push hook in .githooks and CI run it too.
 # After publishing a release: ./scripts/check.sh --release also checks the GitHub release.
 set -eu
 cd "$(dirname "$0")/.."

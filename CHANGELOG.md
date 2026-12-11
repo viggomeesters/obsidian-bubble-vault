@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- CI on GitHub Actions runs `scripts/check.sh` on every pull request and push to `main`; main requires it to pass. Releases are built by a workflow from the version tag, with a build provenance attestation for `main.js`, `manifest.json` and `styles.css`, and Dependabot keeps actions, npm and cargo current (#241).
+
 ## [2.6.1] - 2026-12-11
 
 ### Changed
