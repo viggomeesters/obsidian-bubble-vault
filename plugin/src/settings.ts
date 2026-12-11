@@ -308,7 +308,7 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 	private queue: Promise<void> = Promise.resolve();
 	/** Cancels a text field's pending save, so a reset is not undone. */
 	private pending = new Map<string, () => void>();
-	/** The definitions are built synchronously from this copy of the profile. */
+	/** The rows are built synchronously from this copy of the profile. */
 	private loaded: Loaded | null = null;
 
 	constructor(app: App, plugin: Plugin) {
@@ -338,8 +338,6 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 						await adapter.mkdir(PROFILE_DIR);
 					await adapter.write(PROFILE_PATH, next);
 				}
-				// Keep the copy current without redrawing a field being typed in.
-				if (!redraw) this.loaded = load(next, true);
 				error?.setText("");
 			} catch (e) {
 				const message = e instanceof Error ? e.message : String(e);
@@ -351,20 +349,27 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 		return this.queue;
 	}
 
-	/** Read the file again and draw the tab when it changed. */
-	private async refresh(): Promise<void> {
-		const { text, exists } = await this.read();
+	/**
+	 * Read the file again and draw the tab when it differs from the copy the
+	 * rows were built from (a typed value saved since then counts too).
+	 */
+	private async refresh(force = false): Promise<void> {
+		let read: { text: string; exists: boolean };
+		try {
+			read = await this.read();
+		} catch {
+			return;
+		}
+		const { text, exists } = read;
 		const was = this.loaded;
-		if (was && was.text === text && was.exists === exists) return;
+		if (!force && was && was.text === text && was.exists === exists) return;
 		this.loaded = load(text, exists);
 		if (requireApiVersion(DECLARATIVE)) this.update();
 	}
 
 	private async redraw(): Promise<void> {
-		if (requireApiVersion(DECLARATIVE)) {
-			this.loaded = null;
-			await this.refresh();
-		} else await this.render();
+		if (requireApiVersion(DECLARATIVE)) await this.refresh(true);
+		else await this.render();
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
