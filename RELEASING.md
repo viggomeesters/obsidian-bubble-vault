@@ -40,7 +40,7 @@ Obsidian downloads `main.js`, `manifest.json` and `styles.css` from the release 
 gh release download "$VERSION" -p main.js -D /tmp/bv && gh attestation verify /tmp/bv/main.js --repo viggomeesters/obsidian-bubble-vault
 ```
 
-A release workflow that fails creates no release: fix the cause on `main` through a pull request, delete the tag (`git push origin :refs/tags/$VERSION` and `git tag -d $VERSION`) and tag again. A published release is never replaced; a fix gets a new version.
+When a step before "Create the release" fails, there is no release yet: fix the cause on `main` through a pull request, delete the tag (`git push origin :refs/tags/$VERSION` and `git tag -d $VERSION`) and tag again. Once the release exists (the read-back step failed, or a problem shows later), it stays as it is: a fix gets a new version.
 
 ## Community plugins
 

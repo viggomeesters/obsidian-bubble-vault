@@ -1,7 +1,12 @@
 # Toolchains for scripts/check.sh: stable Rust with the wasm target, the
-# wasm-bindgen CLI that matches crates/bubble-vault-wasm, and Node with npm cache.
+# wasm-bindgen CLI at the version Cargo.lock pins (so a dependency update keeps
+# both in step), and Node. Caches are off for release builds.
 name: Setup
 description: Rust, wasm-bindgen and Node for the repository check
+inputs:
+  cache:
+    description: Restore Rust and npm caches ("false" for release builds)
+    default: "true"
 runs:
   using: composite
   steps:
@@ -10,12 +15,19 @@ runs:
         toolchain: stable
         targets: wasm32-unknown-unknown
         components: rustfmt, clippy
-    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    - if: inputs.cache == 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    - id: wasm-bindgen
+      shell: bash
+      run: |
+        v=$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
+        [ -n "$v" ] || { echo "wasm-bindgen not found in Cargo.lock"; exit 1; }
+        echo "version=$v" >> "$GITHUB_OUTPUT"
     - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
       with:
-        tool: wasm-bindgen-cli@0.2.130
+        tool: wasm-bindgen-cli@${{ steps.wasm-bindgen.outputs.version }}
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 22
-        cache: npm
+        cache: ${{ inputs.cache == 'true' && 'npm' || '' }}
         cache-dependency-path: plugin/package-lock.json

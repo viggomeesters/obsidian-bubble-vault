@@ -27,6 +27,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache: "false" # a release builds from scratch, never from a restored cache
       - name: Tag equals the manifest version
         env:
           TAG: ${{ github.ref_name }}
