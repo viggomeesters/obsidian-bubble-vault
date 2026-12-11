@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-11
+
 ### Changed
 
 - The plugin description in the manifest is the same promise as the README: "Every topic in one place, with a running log you add to in a second: dossiers, event notes and Activity timelines."
@@ -230,7 +232,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.5.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.5.1...HEAD
+[2.5.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.5.0...2.5.1
 [2.5.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.4.0...2.5.0
 [2.4.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.3.1...2.4.0
 [2.3.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.3.0...2.3.1
