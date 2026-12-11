@@ -1,0 +1,21 @@
+# Toolchains for scripts/check.sh: stable Rust with the wasm target, the
+# wasm-bindgen CLI that matches crates/bubble-vault-wasm, and Node with npm cache.
+name: Setup
+description: Rust, wasm-bindgen and Node for the repository check
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+      with:
+        toolchain: stable
+        targets: wasm32-unknown-unknown
+        components: rustfmt, clippy
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+      with:
+        tool: wasm-bindgen-cli@0.2.130
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: plugin/package-lock.json

@@ -1,6 +1,6 @@
 # Releasing
 
-Releases are made by hand from a clean `main`. There are no GitHub Actions; every check runs locally.
+A release is built by GitHub Actions from a version tag on `main`. The same `scripts/check.sh` runs locally, in CI on every pull request (required to merge) and in the release workflow.
 
 ## Who may release
 
@@ -24,23 +24,23 @@ Add the version to `versions.json` with the lowest Obsidian version it needs (`m
 
 It runs the Rust and plugin checks, the Obsidian lint and checks that the version is the same in every file listed above.
 
-Commit the version change through a pull request and merge it. Then, on `main`:
+Commit the version change through a pull request; CI must pass before it can merge. Then tag the merge commit on `main`:
 
 ```bash
 VERSION=1.0.0   # exactly the manifest version, without a "v"
 git tag -a "$VERSION" -m "$VERSION"
 git push origin "$VERSION"
-gh release create "$VERSION" plugin/main.js plugin/manifest.json plugin/styles.css \
-  --title "$VERSION" --notes-file <(awk -v v="## [$VERSION]" 'index($0, v) == 1 {f = 1; next} /^## \[|^\[/ {f = 0} f' CHANGELOG.md)
 ```
 
-Obsidian downloads `main.js`, `manifest.json` and `styles.css` from the release whose tag equals the version in the root `manifest.json`. The tag has no `v` prefix.
+The tag starts `.github/workflows/release.yml`. From a clean checkout of the tag it checks that the tag equals the version in `manifest.json`, runs `scripts/check.sh`, attests `main.js`, `manifest.json` and `styles.css` (build provenance), creates the release with the `CHANGELOG.md` section of that version as notes, and reads it back with `check-obsidian.sh --release`. Follow it with `gh run watch`.
 
-Read the release back with the same check; it also checks the tag, that the release is no draft, the three assets and the released manifest version:
+Obsidian downloads `main.js`, `manifest.json` and `styles.css` from the release whose tag equals the version in the root `manifest.json`. The tag has no `v` prefix. Anyone can check that an asset was built from this repository:
 
 ```bash
-./scripts/check.sh --release
+gh release download "$VERSION" -p main.js -D /tmp/bv && gh attestation verify /tmp/bv/main.js --repo viggomeesters/obsidian-bubble-vault
 ```
+
+A release workflow that fails creates no release: fix the cause on `main` through a pull request, delete the tag (`git push origin :refs/tags/$VERSION` and `git tag -d $VERSION`) and tag again. A published release is never replaced; a fix gets a new version.
 
 ## Community plugins
 
