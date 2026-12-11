@@ -26,6 +26,7 @@ pub mod processed;
 pub mod profile;
 pub mod prompt;
 pub mod raw;
+pub mod route;
 pub mod rules;
 pub mod settings;
 pub mod slug;

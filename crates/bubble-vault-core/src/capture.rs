@@ -267,6 +267,95 @@ pub(crate) fn plan_with(
     })
 }
 
+/// Source label of the bubble a placed capture gets (see [`Placement`]).
+pub const PLACE_SOURCE: &str = "Capture route";
+
+/// Where a capture is placed and why: an owner chosen up front (`--into`)
+/// or by [`crate::route::decide`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Placement<'a> {
+    /// The owner wiki folder; `None` keeps the capture in the inbox.
+    pub owner: Option<&'a str>,
+    /// Why it goes there, written as `route_reason`.
+    pub reason: Option<&'a str>,
+    /// For a capture left in the inbox: the likeliest owner folder, written
+    /// as `suggested_owner` (ready for `bvault assign --to`).
+    pub suggested: Option<&'a str>,
+    /// Who placed it: written as `placed_by`, with an Activity bubble that
+    /// says where and why.
+    pub placed_by: Option<&'a str>,
+    /// Every vault file, for the shortest unique link to the owner.
+    pub files: &'a [&'a str],
+}
+
+/// Plan a capture placed with an owner (or in the inbox), with the
+/// placement written to the frontmatter and, with `placed_by`, to the
+/// Activity. The owner link is the one Assign to dossier writes.
+pub fn plan_placed(
+    profile: &Profile,
+    capture: &Capture<'_>,
+    placement: &Placement<'_>,
+    taken: impl Fn(&str) -> bool,
+) -> Result<Change, CaptureError> {
+    use crate::frontmatter::yaml_string;
+    let mut extra = Vec::new();
+    if let Some(reason) = placement.reason {
+        extra.push(format!("route_reason: {}", yaml_string(reason)));
+    }
+    if let Some(suggested) = placement.suggested {
+        extra.push(format!("suggested_owner: {}", yaml_string(suggested)));
+    }
+    if let Some(by) = placement.placed_by {
+        extra.push(format!("placed_by: {}", yaml_string(by)));
+    }
+    let source = match capture.kind {
+        Kind::Note => &profile.capture.note_source,
+        Kind::Task => &profile.capture.task_source,
+    };
+    let parent = placement.owner.unwrap_or(&profile.folders.inbox);
+    let extra = Extra {
+        frontmatter: &extra,
+        fallback_slug: None,
+    };
+    let change = plan_with(profile, capture, parent, source, &extra, taken)?;
+    let Change::Create { path, mut content } = change else {
+        unreachable!("plan_with plans a Create");
+    };
+    // The package's owner (wiki or inbox), linked as Assign to dossier does.
+    let package = path.rsplit_once('/').map_or("", |(d, _)| d);
+    let link = template::owner_link(profile, package, Some(placement.files));
+    if placement.owner.is_some() {
+        content = crate::move_note::set_event_owner(&content, &link, None);
+    }
+    if let Some(by) = placement.placed_by {
+        let nl = profile.locale == crate::profile::Locale::Nl;
+        let mut text = if nl {
+            format!("Geplaatst in [[{link}]] door {by}")
+        } else {
+            format!("Placed in [[{link}]] by {by}")
+        };
+        if let Some(reason) = placement.reason {
+            text.push_str(&format!(": {reason}"));
+        }
+        if let Some(suggested) = placement.suggested {
+            text.push_str(&if nl {
+                format!(" (voorstel: {suggested})")
+            } else {
+                format!(" (suggested: {suggested})")
+            });
+        }
+        let bubble = Bubble {
+            at: capture.at,
+            speaker: Speaker::Assistant,
+            author: by,
+            source: PLACE_SOURCE,
+            text: &text,
+        };
+        content = add_bubble(profile, &content, &bubble).map_err(CaptureError::Activity)?;
+    }
+    Ok(Change::Create { path, content })
+}
+
 fn task_status(profile: &Profile) -> Result<(&str, &str), CaptureError> {
     let field = profile.tasks.field.as_str();
     let plain = !field.is_empty()
@@ -507,5 +596,117 @@ mod tests {
         let p = Profile::from_toml("[folders]\ninbox = \"\"").unwrap();
         let (path, _) = create(plan(&p, &capture(Kind::Note, "Root"), |_| false).unwrap());
         assert_eq!(path, "20261202-root/20261202-root.md");
+    }
+
+    #[test]
+    fn placed_capture_goes_to_its_owner_with_reason_and_bubble() {
+        let p = Profile::default();
+        let files = [
+            "dossiers/gardening/gardening.md",
+            "contacts/people/alex-example/alex-example.md",
+        ];
+        for kind in [Kind::Note, Kind::Task] {
+            let mut c = capture(kind, "Buy seeds");
+            c.owner = Some("dossier");
+            let placement = Placement {
+                owner: Some("dossiers/gardening"),
+                reason: Some("the text names dossiers/gardening"),
+                placed_by: Some("Sorter"),
+                files: &files,
+                ..Placement::default()
+            };
+            let (path, content) = create(plan_placed(&p, &c, &placement, |_| false).unwrap());
+            assert_eq!(
+                path,
+                "dossiers/gardening/20261202-buy-seeds/20261202-buy-seeds.md"
+            );
+            assert!(content.contains("> **[[gardening]]**\n"), "{content}");
+            assert!(
+                content.contains("route_reason: \"the text names dossiers/gardening\"\n"),
+                "{content}"
+            );
+            assert!(content.contains("placed_by: \"Sorter\"\n"), "{content}");
+            assert!(!content.contains("suggested_owner"), "{content}");
+            assert!(
+                content.contains(
+                    "> Placed in [[gardening]] by Sorter: the text names dossiers/gardening\n"
+                ),
+                "{content}"
+            );
+            assert!(content.contains("Sorter · Capture route*"), "{content}");
+            let found = crate::rules::findings_for(&p, &[(&path, &content)], None);
+            assert!(found.is_empty(), "{kind:?}: {found:#?}\n{content}");
+        }
+    }
+
+    #[test]
+    fn placed_capture_links_an_ambiguous_owner_by_path() {
+        let p = Profile::default();
+        let files = [
+            "dossiers/garden/garden.md",
+            "contacts/companies/garden/garden.md",
+        ];
+        let placement = Placement {
+            owner: Some("dossiers/garden"),
+            files: &files,
+            ..Placement::default()
+        };
+        let (_, content) =
+            create(plan_placed(&p, &capture(Kind::Note, "Seeds"), &placement, |_| false).unwrap());
+        assert!(
+            content.contains("> **[[dossiers/garden/garden]]**\n"),
+            "{content}"
+        );
+        assert!(!content.contains("placed_by"), "{content}");
+        assert!(!content.contains("route_reason"), "{content}");
+    }
+
+    #[test]
+    fn placed_capture_without_owner_stays_in_the_inbox_with_a_suggestion() {
+        let p = Profile::default();
+        let placement = Placement {
+            reason: Some("the text names several owners"),
+            suggested: Some("dossiers/gardening"),
+            placed_by: Some("Sorter"),
+            files: &[],
+            ..Placement::default()
+        };
+        let (path, content) =
+            create(plan_placed(&p, &capture(Kind::Note, "Seeds"), &placement, |_| false).unwrap());
+        assert_eq!(path, "inbox/20261202-seeds/20261202-seeds.md");
+        assert!(content.contains("> **[[inbox]]**\n"), "{content}");
+        assert!(
+            content.contains("suggested_owner: \"dossiers/gardening\"\n"),
+            "{content}"
+        );
+        assert!(
+            content.contains(
+                "> Placed in [[inbox]] by Sorter: the text names several owners (suggested: dossiers/gardening)\n"
+            ),
+            "{content}"
+        );
+        let found: Vec<_> = crate::rules::findings_for(&p, &[(&path, &content)], None)
+            .into_iter()
+            .filter(|f| f.rule != crate::rules::events::UNASSIGNED)
+            .collect();
+        assert!(found.is_empty(), "{found:#?}\n{content}");
+    }
+
+    #[test]
+    fn placed_bubble_follows_the_locale() {
+        let p = Profile::from_toml("locale = \"nl\"").unwrap();
+        let files = ["dossiers/gardening/gardening.md"];
+        let placement = Placement {
+            owner: Some("dossiers/gardening"),
+            placed_by: Some("Sorter"),
+            files: &files,
+            ..Placement::default()
+        };
+        let (_, content) =
+            create(plan_placed(&p, &capture(Kind::Note, "Zaad"), &placement, |_| false).unwrap());
+        assert!(
+            content.contains("> Geplaatst in [[gardening]] door Sorter\n"),
+            "{content}"
+        );
     }
 }

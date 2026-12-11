@@ -25,7 +25,7 @@ pub fn is_kebab(name: &str) -> bool {
     slugify(name).as_deref() == Some(name)
 }
 
-fn fold(ch: char) -> impl Iterator<Item = char> {
+pub(crate) fn fold(ch: char) -> impl Iterator<Item = char> {
     let folded: &str = match ch {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' => "a",
         'è' | 'é' | 'ê' | 'ë' | 'È' | 'É' | 'Ê' | 'Ë' => "e",
