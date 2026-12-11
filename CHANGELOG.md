@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `bvault check` builds the link index once for the event-owner rule instead of once per event note: a check on a vault with many files and events takes seconds instead of minutes, with the same findings (#225).
 - Fix repairs a bubble footer that names only the author (`> *Codex*`) to `> *— · Codex · —*`, leaving time and source unknown (#217).
 
 ## [2.5.0] - 2026-12-07

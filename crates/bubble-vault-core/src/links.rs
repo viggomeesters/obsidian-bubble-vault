@@ -249,19 +249,38 @@ impl<'a> LinkIndex<'a> {
         }
         (candidates.len() == 1).then(|| candidates[0])
     }
+
+    /// The shortest link target for `dest` as if `dest` were in the index:
+    /// the bare name when that resolves to `dest`, else the full path. `.md`
+    /// is left off. One lookup, so a caller with many links builds the index
+    /// once instead of per link.
+    pub fn link_to(&self, dest: &str) -> String {
+        let short = stem(dest);
+        let unique = !short.is_empty()
+            && match self.resolve(short) {
+                Some(found) => found == dest,
+                // No file or several files by that name: `dest` alone is
+                // unique only when the index has no file of that name.
+                None => !self.has_name(short),
+            };
+        if unique {
+            short.to_string()
+        } else {
+            without_md(dest).to_string()
+        }
+    }
+
+    /// True when a file is named `name` or `name.md`, ignoring case.
+    fn has_name(&self, name: &str) -> bool {
+        let name = name.to_lowercase();
+        self.by_name.contains_key(&name) || self.by_name.contains_key(&format!("{name}.md"))
+    }
 }
 
 /// The shortest link target for `dest` among `files`: the bare name when
 /// that resolves to `dest`, else the full path. `.md` is left off.
 pub fn link_to(files: &[&str], dest: &str) -> String {
-    let extra = (!files.contains(&dest)).then_some(dest);
-    let index = LinkIndex::new(files.iter().copied().chain(extra));
-    let short = stem(dest);
-    if index.resolve(short) == Some(dest) {
-        short.to_string()
-    } else {
-        without_md(dest).to_string()
-    }
+    LinkIndex::new(files.iter().copied()).link_to(dest)
 }
 
 /// The link updates a set of moves needs (`moves` maps old file paths to new
@@ -606,6 +625,40 @@ pub(crate) fn new_target(index: &LinkIndex<'_>, old_target: &str, dest: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn index_link_to_treats_dest_as_indexed() {
+        let files = ["a/note.md", "b/other.md", "c/twin.md", "d/twin.md"];
+        let index = LinkIndex::new(files);
+        // In the index and unique by name.
+        assert_eq!(index.link_to("a/note.md"), "note");
+        // In the index but ambiguous.
+        assert_eq!(index.link_to("c/twin.md"), "c/twin");
+        // Not in the index, name free: unique once added.
+        assert_eq!(index.link_to("e/new.md"), "new");
+        // Not in the index, name taken: ambiguous once added.
+        assert_eq!(index.link_to("e/other.md"), "e/other");
+        for dest in [
+            "a/note.md",
+            "c/twin.md",
+            "e/new.md",
+            "e/other.md",
+            "B/OTHER.md",
+        ] {
+            let extra: Vec<&str> = files
+                .iter()
+                .copied()
+                .chain((!files.contains(&dest)).then_some(dest))
+                .collect();
+            let rebuilt = LinkIndex::new(extra.iter().copied());
+            let old = if rebuilt.resolve(stem(dest)) == Some(dest) {
+                stem(dest).to_string()
+            } else {
+                without_md(dest).to_string()
+            };
+            assert_eq!(index.link_to(dest), old, "{dest}");
+        }
+    }
 
     #[test]
     fn finds_links_outside_code() {

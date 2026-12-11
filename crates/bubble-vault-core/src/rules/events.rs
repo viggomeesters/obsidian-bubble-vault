@@ -149,7 +149,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                 None,
             ));
         }
-        let owner = crate::template::owner_link(profile, folder, Some(&files));
+        let owner = index.link_to(&target_note);
         let message = match crate::move_note::event_owner_link(text) {
             _ if !crate::move_note::has_event_owner(text) => Some(
                 "Event shows no owner: add the `[!event-owner]` block under the buttons."
