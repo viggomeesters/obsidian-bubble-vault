@@ -7,10 +7,12 @@ cd "$(dirname "$0")/.."
 step() { printf '\n== %s\n' "$1"; }
 fail() { printf 'check failed: %s\n' "$1" >&2; exit 1; }
 
+command -v jq >/dev/null || fail "jq is required (brew install jq)"
+
 step "Rust: format, clippy, tests"
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
 
 step "Plugin: clean install, build, tests, Obsidian lint"
 (cd plugin && npm ci && npm run build && npm test && npm run lint)
@@ -29,9 +31,9 @@ echo "version $v everywhere"
 step "No personal data in tracked files"
 # Your own home folder must not leak into code, tests or docs. Made-up paths such as
 # /Users/v/ in tests are fine; this looks for the real one of whoever runs the check.
-if git grep -nIF "$HOME/" --; then
-	fail "tracked file contains your home folder path ($HOME)"
-fi
+status=0
+git grep -nIF "$HOME/" -- || status=$?
+[ "$status" -eq 1 ] || fail "tracked file contains your home folder path ($HOME), or git grep failed"
 # Obsidian keeps plugin settings in data.json; it can hold vault paths and must stay local.
 if git ls-files | grep -E '(^|/)data\.json$'; then
 	fail "a plugin data.json is tracked"
