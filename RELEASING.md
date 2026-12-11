@@ -36,9 +36,15 @@ gh release create "$VERSION" plugin/main.js plugin/manifest.json plugin/styles.c
 
 Obsidian downloads `main.js`, `manifest.json` and `styles.css` from the release whose tag equals the version in the root `manifest.json`. The tag has no `v` prefix.
 
+Read the release back with the same check; it also checks the tag, that the release is no draft, the three assets and the released manifest version:
+
+```bash
+./scripts/check.sh --release
+```
+
 ## Community plugins
 
-The first release is submitted once at [community.obsidian.md](https://community.obsidian.md), signed in with the maintainer's Obsidian account linked to GitHub. Later releases need no submission: Obsidian picks up a new release when the root `manifest.json` changes.
+The first release is submitted once at [community.obsidian.md](https://community.obsidian.md), signed in with the maintainer's Obsidian account linked to GitHub. Before submitting: `./scripts/check.sh --release` is green for the version in the root `manifest.json` on `main`, and the id `bubble-vault` is not taken in `community-plugins.json` of `obsidianmd/obsidian-releases`. After submitting, the automated review shows its findings on the directory page; a fix gets a new version and release, never replaced assets. Later releases need no submission: Obsidian picks up a new release when the root `manifest.json` changes.
 
 ## The `bvault` binary
 

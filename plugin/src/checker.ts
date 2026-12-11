@@ -935,7 +935,7 @@ class ConfirmModal extends Modal {
 			if (!isSubmitKey(event)) return;
 			// Enter on a focused Cancel (or other button) presses that button.
 			const active = activeDocument.activeElement;
-			if (active instanceof HTMLButtonElement && active !== fixButton) return;
+			if (active?.instanceOf(HTMLButtonElement) && active !== fixButton) return;
 			ok();
 			return false;
 		});

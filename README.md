@@ -60,11 +60,11 @@ A small Rust core holds every rule and action. It runs as WebAssembly inside the
 
 ## Status
 
-Version 2.5.1 is the latest release. The plugin is waiting for review for the Community plugins list. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
+Version 2.5.1 is the latest release. The plugin is not yet in the Community plugins list; until it is, install it from the latest release as above. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
 
 ## Privacy
 
-No network access, no telemetry, no background scanning. Checks run when you ask. Fixes are previewed and only written when you apply them.
+No network access, no telemetry, no background scanning. Checks run when you ask. Fixes are previewed and only written when you apply them. The plugin reads one kind of file outside your vault: on desktop, when the text of a bubble you add or paste in Obsidian is only the path of an image file (for example `~/Desktop/shot.png`), it copies that image into the vault's attachment folder. A `bubble.add` link from another app never reads a file.
 
 ## Contributing
 

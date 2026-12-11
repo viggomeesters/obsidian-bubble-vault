@@ -11,6 +11,6 @@ Bubble Vault is at version 2.5.1 ([CHANGELOG.md](../CHANGELOG.md)). Version 1.0.
 | **M4 tasks** | Task from selection, status, plan, today, deadline, move |
 | **M5 release** | settings tab, docs and screenshots, version 1.0.0, Community plugins submission |
 
-Open: the plugin is waiting for review for the Community plugins list; until then it installs from the [latest release](https://github.com/viggomeesters/obsidian-bubble-vault/releases/latest).
+Open: submitting the plugin to the Community plugins list; until then it installs from the [latest release](https://github.com/viggomeesters/obsidian-bubble-vault/releases/latest).
 
 The full design, including open questions, is in [design.md](design.md).

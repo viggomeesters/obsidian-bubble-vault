@@ -292,7 +292,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			// Reading view often leaves the focus on the body.
 			if (!(into instanceof Node) || !(view.containerEl.contains(into) || into === document.body))
 				return;
-			if (into instanceof HTMLElement && into.closest("input, textarea, [contenteditable='true']")) return;
+			if (into.instanceOf(HTMLElement) && into.closest("input, textarea, [contenteditable='true']")) return;
 			const kind = core.noteKind(this.toml, view.file.path);
 			if (kind !== "event" && kind !== "wiki") return;
 			const images = clipboardImages(evt.clipboardData);
@@ -635,7 +635,11 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 	}
 
-	async addBubble(text?: string, path?: string): Promise<void> {
+	/**
+	 * Add a bubble. `readPaths` lets a text that is only the path of a local image
+	 * copy that image into the vault; links from other apps (the URI) never do.
+	 */
+	async addBubble(text?: string, path?: string, readPaths = true): Promise<void> {
 		const target = this.target(path);
 		if (!target) return;
 		const body =
@@ -643,7 +647,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		if (!body?.trim()) return;
 		const profile = await this.profile();
 		if (!profile) return;
-		const embed = await this.embedPath(body, target.file.path);
+		const embed = readPaths ? await this.embedPath(body, target.file.path) : null;
 		await this.rewrite(target, (note) =>
 			core.addBubble(profile.toml, note, stamp(new Date()), embed ?? body, SOURCE_ADD),
 		);
@@ -1158,7 +1162,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		const file = params.file;
 		switch (params.do) {
 			case "bubble.add":
-				return this.addBubble(text, file);
+				return this.addBubble(text, file, false);
 			case "note.to-bubbles":
 				await this.noteToBubbles(file);
 				return;
@@ -1336,7 +1340,7 @@ function clipboardImages(data: DataTransfer | null): ClipboardImage[] {
 /** Node's file reading and home folder on desktop; null on mobile. */
 function nodeModules(): { readFile(path: string): Promise<Uint8Array>; home: string } | null {
 	if (!Platform.isDesktopApp) return null;
-	const load = (globalThis as unknown as { require?: (id: string) => unknown }).require;
+	const load = (window as unknown as { require?: (id: string) => unknown }).require;
 	if (!load) return null;
 	const fs = load("fs") as { promises: { readFile(path: string): Promise<Uint8Array> } };
 	const os = load("os") as { homedir(): string };

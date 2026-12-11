@@ -14,7 +14,7 @@ Thanks for your interest. The most useful contributions are bug reports, ideas, 
 git config core.hooksPath .githooks   # once per clone: runs the check before every push
 ```
 
-`scripts/check.sh` runs every check: Rust format, clippy and tests; a clean plugin install, build and tests; the official Obsidian lint rules (`eslint-plugin-obsidianmd`); matching versions in `Cargo.toml`, both manifests, `plugin/package.json` and `versions.json`; and a scan for your home folder path and plugin settings. All must pass before a pull request is reviewed. There is no CI; the checks run locally. The check needs `jq` and network access for `npm ci`, and it checks your working tree, so commit or stash other edits before you push.
+`scripts/check.sh` runs every check: Rust format, clippy and tests; a clean plugin install, build and tests; the official Obsidian lint rules (`eslint-plugin-obsidianmd`); matching versions in `Cargo.toml`, both manifests, `plugin/package.json` and `versions.json`; a scan of the built `main.js` for dynamic code and lookbehind regexes; and a scan for your home folder path and plugin settings. The plugin part is the shared `scripts/check-obsidian.sh`. All must pass before a pull request is reviewed. There is no CI; the checks run locally. The check needs `jq` and network access for `npm ci`, and it checks your working tree, so commit or stash other edits before you push.
 
 Lint errors fail the check: fix them rather than suppress them. Warnings are printed but do not fail.
 
