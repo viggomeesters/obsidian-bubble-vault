@@ -21,6 +21,13 @@ cargo_v=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Ca
 [ "$cargo_v" = "$v" ] || fail "Cargo.toml has $cargo_v, manifest.json has $v"
 echo "version $v in Cargo.toml and manifest.json"
 
+step "No plugin settings anywhere in git"
+# Obsidian keeps plugin settings in data.json, at any depth (a test vault too).
+if git ls-files | grep -E '(^|/)data\.json$'; then
+	fail "a plugin data.json is tracked"
+fi
+echo "none found"
+
 # The shared Obsidian plugin check (obsidian-plugin skill): root files, manifest
 # rules, versions.json, npm ci, build, tests, the official lint, a bundle scan for
 # dynamic code and lookbehind regexes, and no home path or data.json in git.

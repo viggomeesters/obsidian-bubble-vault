@@ -64,7 +64,7 @@ Version 2.5.1 is the latest release. The plugin is not yet in the Community plug
 
 ## Privacy
 
-No network access, no telemetry, no background scanning. Checks run when you ask. Fixes are previewed and only written when you apply them. The plugin reads one kind of file outside your vault: on desktop, when you paste the path of an image file (for example `~/Desktop/shot.png`) into a bubble, it copies that image into the vault's attachment folder.
+No network access, no telemetry, no background scanning. Checks run when you ask. Fixes are previewed and only written when you apply them. The plugin reads one kind of file outside your vault: on desktop, when the text of a bubble you add or paste in Obsidian is only the path of an image file (for example `~/Desktop/shot.png`), it copies that image into the vault's attachment folder. A `bubble.add` link from another app never reads a file.
 
 ## Contributing
 

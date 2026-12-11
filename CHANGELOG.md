@@ -12,8 +12,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- The paste handler, the fix dialog and the image-path reader use Obsidian's popout-safe `instanceOf` and `window` instead of `instanceof` and `globalThis` (#235).
-- The README says what the plugin reads outside the vault (an image path you paste, on desktop) and no longer says the plugin is waiting for review (#235).
+- A `bubble.add` link from another app no longer copies a local image whose path is the link's text into the vault; only a bubble added or pasted in Obsidian does (#235).
+- The fix dialog, the paste handler and the image-path reader use `instanceOf` and `window` instead of `instanceof` and `globalThis`, as the Obsidian lint asks (#235).
+- The README says what the plugin reads outside the vault (an image whose path is a bubble's text, on desktop) and no longer says the plugin is waiting for review (#235).
 - The task views only touch the Bases API on Obsidian 1.10 or later, task titles strip emphasis without a lookbehind regex (which broke on iOS before 16.4), and an object in `status` or a date field shows the fallback instead of `[object Object]`. The plugin now passes the Obsidian lint without suppressions (#233).
 - A frontmatter flow list with a quoted item holding a comma (`aliases: ["Doe, Jane"]`) reads as one item; a malformed item is dropped (#227).
 
