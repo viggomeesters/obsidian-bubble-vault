@@ -8,6 +8,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `bvault capture note|task --into <folder>` puts a capture straight in a dossier or contact wiki, linked to it as Assign to dossier does; a folder that is no owner is refused (exit 2). `--route auto` routes it to the one owner the text names as whole words (folder slug, title, frontmatter `name`, `aliases` or `route_keywords`; case and accents ignored, a name inside a longer name of another owner does not count) and otherwise keeps it in the inbox with `route_reason` and `suggested_owner`; full-text ranking only suggests. `--placed-by <name>` writes `placed_by` and `route_reason` and an Activity bubble saying where and why. `--json` adds `owner`, `routed`, `reason`, `matches` and `suggested`; `--dry-run` writes nothing. A task placed with an owner takes that wiki's task category, as with Assign. A wiki with `route: false` is only suggested, never routed to; a one-word name needs at least three letters; URLs, mail addresses and inline code spans in the text are ignored. The matcher is a pure core module (`route`) (#227).
 
+### Fixed
+
+- A frontmatter flow list with a quoted item holding a comma (`aliases: ["Doe, Jane"]`) reads as one item; a malformed item is dropped (#227).
+
+## [2.5.1] - 2026-12-11
+
 ### Changed
 
 - The plugin description in the manifest is the same promise as the README: "Every topic in one place, with a running log you add to in a second: dossiers, event notes and Activity timelines."
@@ -17,7 +23,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- A frontmatter flow list with a quoted item holding a comma (`aliases: ["Doe, Jane"]`) reads as one item; a malformed item is dropped (#227).
 - `bvault check` builds the link index once for the event-owner rule instead of once per event note: a check on a vault with many files and events takes seconds instead of minutes, with the same findings (#225).
 - Fix repairs a bubble footer that names only the author (`> *Codex*`) to `> *— · Codex · —*`, leaving time and source unknown (#217).
 
@@ -235,7 +240,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.5.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.5.1...HEAD
+[2.5.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.5.0...2.5.1
 [2.5.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.4.0...2.5.0
 [2.4.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.3.1...2.4.0
 [2.3.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.3.0...2.3.1

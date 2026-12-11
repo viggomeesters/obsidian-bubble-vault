@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-bubble-vault",
-	"version": "2.5.0",
+	"version": "2.5.1",
 	"private": true,
 	"description": "Every topic in one place, with a running log you add to in a second: dossiers, event notes and Activity timelines.",
 	"license": "MIT",
