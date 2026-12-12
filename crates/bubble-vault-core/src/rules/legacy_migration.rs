@@ -68,12 +68,24 @@ fn is_vault_path(path: &str) -> bool {
         && !path.split('/').any(|s| s == ".." || s == ".")
 }
 
+/// A `> <!-- viggobsidian:… -->` line directly inside a callout; deeper
+/// quotes (a cited copy of an old note) keep theirs.
 fn is_comment(line: &str) -> bool {
-    let rest = line.trim_start_matches(['>', ' ']);
-    line.starts_with('>')
-        && rest.starts_with("<!-- viggobsidian:")
-        && rest.trim_end().ends_with("-->")
-        && rest.matches("-->").count() == 1
+    line.strip_prefix("> ").is_some_and(|rest| {
+        let rest = rest.trim_start_matches(' ');
+        rest.starts_with("<!-- viggobsidian:")
+            && rest.trim_end().ends_with("-->")
+            && rest.matches("-->").count() == 1
+    })
+}
+
+/// The first line of the callout that line `i` belongs to.
+fn callout_start<'a>(lines: &[&'a str], i: usize) -> &'a str {
+    let mut k = i;
+    while k > 0 && bare(lines[k - 1]).starts_with('>') {
+        k -= 1;
+    }
+    bare(lines[k])
 }
 
 fn is_previous_version(line: &str) -> bool {
@@ -107,7 +119,9 @@ pub(super) fn clean_lines(body: &str) -> (String, Vec<&'static str>) {
             continue;
         }
         let line = bare(lines[i]);
-        if is_comment(line) {
+        // Only in a bubble: a comment in another callout, such as a quote
+        // of an old note, stays.
+        if is_comment(line) && callout_start(&lines, i).starts_with("> [!activity-message") {
             drop[i] = true;
             // The empty quote line under it goes too, when the comment
             // opened the bubble or sat between two empty lines.
@@ -536,6 +550,8 @@ mod tests {
             "> <!-- viggobsidian:activity:v1 --> en tekst\n",
             "```\n> <!-- viggobsidian:activity:v1 -->\n```\n",
             "<!-- viggobsidian:activity:v1 -->\n",
+            "> [!quote]- Oude kopie\n> <!-- viggobsidian:activity:v1 kind=result -->\n> Tekst.\n",
+            "> [!activity-message|codex] Codex\n> > [!quote]- Kopie\n> > <!-- viggobsidian:activity:v1 -->\n",
         ] {
             let (after, found) = clean_lines(body);
             assert!(found.is_empty(), "{body}");

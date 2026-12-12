@@ -39,6 +39,8 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                 clean(profile, text, &exists)
             } else if super::layout::in_event_package(path)
                 && !super::is_skipped(path, &profile.folders.ignore)
+                // A raw package keeps its source as it was.
+                && super::layers::package_of(profile, path).is_none()
             {
                 // Another note in an event package: only the migration traces.
                 clean_package_note(text)
@@ -341,6 +343,38 @@ mod tests {
         ] {
             assert!(clean(&p, note, &|_| false).is_none(), "{note}");
         }
+    }
+
+    #[test]
+    fn raw_packages_are_left_alone() {
+        use super::super::{Entry, EntryKind};
+        let mut profile = Profile::default();
+        profile.layers.raw = "raw".into();
+        let note = "---\nrequest_sha256: ab\n---\n# S\n";
+        let paths = [
+            "dossiers/x/raw/20261118-src/20261118-src.md",
+            "dossiers/x/raw/20261118-src/other.md",
+        ];
+        let snap = Snapshot {
+            entries: paths
+                .iter()
+                .map(|p| Entry {
+                    path: (*p).into(),
+                    kind: EntryKind::File,
+                })
+                .collect(),
+            notes: paths
+                .iter()
+                .map(|p| (p.to_string(), note.to_string()))
+                .collect(),
+            today: Date::new(2026, 12, 2).unwrap(),
+            time: None,
+            snippets: Default::default(),
+            bases: Default::default(),
+            peers: Default::default(),
+            base: None,
+        };
+        assert!(check(&profile, &snap).is_empty());
     }
 
     #[test]
