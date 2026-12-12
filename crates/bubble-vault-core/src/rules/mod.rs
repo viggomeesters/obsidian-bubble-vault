@@ -8,6 +8,7 @@ pub mod folders;
 pub mod layers;
 pub mod layout;
 pub mod legacy;
+mod legacy_migration;
 pub mod navigation;
 pub mod notes;
 pub mod schema;

@@ -12,9 +12,11 @@
 //! - a `text` code block in a bubble that repeats the bubble's first line;
 //! - the frontmatter keys `task-id`, `capture-id` and `capture`, which
 //!   nothing reads any more, and `name` when it repeats the title and the
-//!   note has no `task-code`.
+//!   note has no `task-code`;
+//! - the traces of the viggobsidian migration (see [`super::legacy_migration`]).
 
 use super::layout::{NoteKind, note_kind};
+use super::legacy_migration;
 use super::{Finding, Snapshot, finding};
 use crate::activity::render_day_header;
 use crate::date::Date;
@@ -29,11 +31,13 @@ const CONTEXT_PREFIX: &str = "> Oorspronkelijke opdracht: ";
 
 pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     let mut out = Vec::new();
+    // Asked only for a note with an old `source_path`, so a plain scan.
+    let exists = |p: &str| snapshot.entries.iter().any(|e| e.path == p);
     for (path, text) in &snapshot.notes {
-        if note_kind(profile, path) != Some(NoteKind::Event) {
+        if note_kind(profile, path) != Some(NoteKind::Event) && !system_event(profile, path) {
             continue;
         }
-        let Some((after, parts)) = clean(profile, text) else {
+        let Some((after, parts)) = clean(profile, text, &exists) else {
             continue;
         };
         let fix = WriteSet::single(Change::Replace {
@@ -53,12 +57,37 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out
 }
 
+/// A dated package note in the system folder (`system/x/20261024-y/20261024-y.md`).
+/// The layout rules leave that folder alone, but its events carry the same
+/// old-format parts.
+fn system_event(profile: &Profile, path: &str) -> bool {
+    let system = profile.folders.system.trim_matches('/');
+    if system.is_empty()
+        || !path.starts_with(&format!("{system}/"))
+        || super::is_skipped(path, &profile.folders.ignore)
+    {
+        return false;
+    }
+    let Some(stem) = path.strip_suffix(".md") else {
+        return false;
+    };
+    let (folder, name) = super::split(stem);
+    super::split(folder).1 == name && super::folders::dated(name).is_some()
+}
+
 /// The note without its old-format parts, and what was found; `None` when
 /// the note has none.
-pub(crate) fn clean(profile: &Profile, text: &str) -> Option<(String, Vec<&'static str>)> {
+pub(crate) fn clean(
+    profile: &Profile,
+    text: &str,
+    exists: &dyn Fn(&str) -> bool,
+) -> Option<(String, Vec<&'static str>)> {
     let title = title(text);
     let mut parts = Vec::new();
-    let mut note = text.to_string();
+    let (mut note, migration_keys) = legacy_migration::clean_keys(text, exists);
+    if migration_keys {
+        parts.push("migration keys");
+    }
     let mut keys = false;
     for key in OLD_KEYS {
         if frontmatter::has(&note, key)
@@ -86,6 +115,18 @@ pub(crate) fn clean(profile: &Profile, text: &str) -> Option<(String, Vec<&'stat
     let (head, body) = note.split_at(body_start);
     let (body, found) = clean_body(profile, body, title.as_deref());
     parts.extend(found);
+    let (body, found) = legacy_migration::clean_lines(&body);
+    parts.extend(found);
+    let fallback = ["created", "event_date"]
+        .iter()
+        .find_map(|k| frontmatter::get(head, k).and_then(|v| Date::parse(v.get(..10)?).ok()));
+    let body = match legacy_migration::move_contributions(profile, &body, fallback) {
+        Some(moved) => {
+            parts.push("contributions outside Activity");
+            moved
+        }
+        None => body,
+    };
     if parts.is_empty() {
         return None;
     }
@@ -231,11 +272,11 @@ mod tests {
 
     #[test]
     fn the_old_capture_format_is_cleaned() {
-        let (after, parts) = clean(&Profile::default(), OLD).unwrap();
+        let (after, parts) = clean(&Profile::default(), OLD, &|_| false).unwrap();
         assert_eq!(after, NEW);
         assert_eq!(parts.len(), 5, "{parts:?}");
         // A clean note has nothing left.
-        assert!(clean(&Profile::default(), &after).is_none());
+        assert!(clean(&Profile::default(), &after, &|_| false).is_none());
     }
 
     #[test]
@@ -243,7 +284,7 @@ mod tests {
         let mut profile = Profile::default();
         profile.locale = crate::profile::Locale::Nl;
         let note = "# X\n\n## Activity\n\n> [!activity-day|2026-12-05] 2026-12-05\n";
-        let (after, _) = clean(&profile, note).unwrap();
+        let (after, _) = clean(&profile, note, &|_| false).unwrap();
         assert!(after.contains("> [!activity-day|2026-12-05] Zaterdag 5 december 2026\n"));
     }
 
@@ -270,7 +311,7 @@ mod tests {
             "---\nname: foo\n---\n```\n# foo\n```\n# Real\n",
             "# X\n\n```\n> [!activity-day|2026-12-05] 2026-12-05\n```\n",
         ] {
-            assert!(clean(&p, note).is_none(), "{note}");
+            assert!(clean(&p, note, &|_| false).is_none(), "{note}");
         }
     }
 
@@ -281,6 +322,8 @@ mod tests {
         let notes = [
             ("dossiers/x/20261118-call/20261118-call.md", OLD),
             ("dossiers/x/x.md", OLD),
+            ("system/tools/20261118-run/20261118-run.md", OLD),
+            ("system/tools/tools.md", OLD),
         ];
         let snap = Snapshot {
             entries: notes
@@ -302,8 +345,9 @@ mod tests {
             base: None,
         };
         let found = check(&Profile::default(), &snap);
-        assert_eq!(found.len(), 1);
+        assert_eq!(found.len(), 2);
         assert_eq!(found[0].path, notes[0].0);
+        assert_eq!(found[1].path, notes[2].0);
         assert!(found[0].fix.is_some());
     }
 }
