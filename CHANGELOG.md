@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - `bvault processed` no longer adds a "Processed [[source]]" bubble to the wiki: it only sets `wiki_status`, `wiki_processed_on` and `wiki_target` on the source. A wiki is the readable knowledge document and gets no Activity bubbles (#246). Bubbles that earlier versions added stay until you remove them.
+- A new wiki whose template has `bases_from` also takes the titles of the reference wiki's events and tasks callouts (such as "Dossiertaken" instead of the built-in "Taken"), so it reads like the reference, not only links like it (#248).
 
 ## [2.6.1] - 2026-12-11
 
