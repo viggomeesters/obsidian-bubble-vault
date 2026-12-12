@@ -81,13 +81,19 @@ pub fn value_start(line: &str, key: &str) -> Option<usize> {
 fn find(lines: &[(usize, &str)], close: usize, key: &str) -> Option<(usize, usize, usize)> {
     let (index, start) =
         (1..close).find_map(|i| value_start(lines[i].1, key).map(|start| (i, start)))?;
-    let more = lines[index + 1..close]
-        .iter()
-        .take_while(|(_, l)| {
-            let l = bare(l);
-            l.starts_with([' ', '\t']) || l == "-" || l.starts_with("- ")
-        })
-        .count();
+    // Blank lines belong to the value only when more of it follows (a
+    // block scalar with an empty line).
+    let rest = &lines[index + 1..close];
+    let part = |l: &str| l.starts_with([' ', '\t']) || l == "-" || l.starts_with("- ");
+    let mut more = 0;
+    for (n, (_, l)) in rest.iter().enumerate() {
+        let l = bare(l);
+        if part(l) && !l.trim().is_empty() {
+            more = n + 1;
+        } else if !l.trim().is_empty() {
+            break;
+        }
+    }
     Some((index, start, more))
 }
 
@@ -445,5 +451,22 @@ mod tests {
             set("--- \na: 1\n---  \nbody\n---\n", "b", Some("2")).unwrap(),
             "--- \na: 1\nb: 2\n---  \nbody\n---\n"
         );
+    }
+}
+
+#[cfg(test)]
+mod block_value_tests {
+    use super::*;
+
+    #[test]
+    fn removing_a_block_value_takes_its_empty_lines() {
+        let note = "---\na: 1\nhistory:\n  x:\n    summary: |\n      one\n\n      two\n\nb: 2\n---\nbody\n";
+        assert_eq!(
+            set(note, "history", None).unwrap(),
+            "---\na: 1\n\nb: 2\n---\nbody\n"
+        );
+        // A blank line before the next key stays.
+        let note = "---\nlist:\n- a\n\nb: 2\n---\n";
+        assert_eq!(set(note, "list", None).unwrap(), "---\n\nb: 2\n---\n");
     }
 }

@@ -316,10 +316,10 @@ pub(super) fn move_contributions(
             continue;
         }
         // The block: up to the next heading, or the first plain line after
-        // its quote.
+        // its quote. Code inside the block belongs to it.
         let mut end = i + 1;
         let mut quoted = false;
-        while end < activity && !code[end] && !is_heading(bare(lines[end])) {
+        while end < activity && (code[end] || !is_heading(bare(lines[end]))) {
             let l = bare(lines[end]);
             if l.starts_with('>') {
                 quoted = true;
@@ -327,6 +327,10 @@ pub(super) fn move_contributions(
                 break;
             }
             end += 1;
+        }
+        // A fence that runs on past the block: leave the note alone.
+        if end < lines.len() && code[end] && end > 0 && code[end - 1] {
+            return None;
         }
         while end > i + 1 && blank(lines[end - 1]) {
             end -= 1;
@@ -340,7 +344,8 @@ pub(super) fn move_contributions(
             .copied()
             .skip_while(|l| blank(l))
             .collect();
-        if rest.is_empty() || (i + 1..end).any(|k| code[k]) {
+        // Without its quote the end of the block is a guess: leave it.
+        if rest.is_empty() || !rest.iter().any(|l| l.starts_with('>')) {
             return None;
         }
         let kind = if by.author.chars().all(|c| c.is_ascii_alphanumeric()) {
@@ -587,13 +592,37 @@ mod tests {
 
     #[test]
     fn contributions_without_a_date_use_the_fallback_and_go_last() {
-        let body = "\n## Broncontext\n\n### Bijdrage\n`23:10 · Codex · vault-task`\n\nKlaar.\n\n## Activity\n\n> [!activity-day|2026-10-01] Thursday 1 October 2026\n\n> [!activity-message|human] Viggo\n> Start.\n>\n> *08:00 · Viggo · Quick Note*\n";
+        let body = "\n## Broncontext\n\n### Bijdrage\n`23:10 · Codex · vault-task`\n\nKlaar.\n\n> [!quote]- Uitwerking · Codex\n> Meer.\n\n## Activity\n\n> [!activity-day|2026-10-01] Thursday 1 October 2026\n\n> [!activity-message|human] Viggo\n> Start.\n>\n> *08:00 · Viggo · Quick Note*\n";
         let after =
             move_contributions(&Profile::default(), body, Date::new(2026, 10, 1).ok()).unwrap();
         assert_eq!(
             after,
-            "\n## Broncontext\n\n## Activity\n\n> [!activity-day|2026-10-01] Thursday 1 October 2026\n\n> [!activity-message|human] Viggo\n> Start.\n>\n> *08:00 · Viggo · Quick Note*\n\n> [!activity-message|codex] Codex\n> Klaar.\n>\n> *23:10 · Codex · vault-task*\n"
+            "\n## Broncontext\n\n## Activity\n\n> [!activity-day|2026-10-01] Thursday 1 October 2026\n\n> [!activity-message|human] Viggo\n> Start.\n>\n> *08:00 · Viggo · Quick Note*\n\n> [!activity-message|codex] Codex\n> Klaar.\n>\n> > [!quote]- Uitwerking · Codex\n> > Meer.\n>\n> *23:10 · Codex · vault-task*\n"
         );
+        // A fence inside the quote moves along with it.
+        let fenced = "\n## Broncontext\n\n### Bijdrage\n`23:10 · Codex · vault-task`\n\nKlaar.\n\n> [!quote]- Uitwerking · Codex\n> Zie:\n> ```sh\n> ls\n> ```\n> Na de code.\n\n## Activity\n";
+        let after =
+            move_contributions(&Profile::default(), fenced, Date::new(2026, 10, 1).ok()).unwrap();
+        assert!(
+            after.starts_with("\n## Broncontext\n\n## Activity\n"),
+            "{after}"
+        );
+        assert!(
+            after.contains("> > ```sh\n> > ls\n> > ```\n> > Na de code.\n"),
+            "{after}"
+        );
+        // A plain fence after the text, or no quote at all: the end of the
+        // block is unclear, so the note is left alone.
+        for body in [
+            "\n### Bijdrage\n`23:10 · Codex · vault-task`\n\nZie:\n\n```sh\nls\n```\n\nNa.\n\n## Activity\n",
+            "\n### Bijdrage\n`23:10 · Codex · vault-task`\n\nKlaar.\n\nEen eigen alinea.\n\n## Activity\n",
+        ] {
+            assert!(
+                move_contributions(&Profile::default(), body, Date::new(2026, 10, 1).ok())
+                    .is_none(),
+                "{body}"
+            );
+        }
         // Without any date, or without Activity as the last section, the
         // note is left alone.
         assert!(move_contributions(&Profile::default(), body, None).is_none());
