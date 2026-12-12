@@ -6,6 +6,7 @@ import {
 	ItemView,
 	Menu,
 	Modal,
+	Notice,
 	Setting,
 	TFile,
 	debounce,
@@ -105,7 +106,8 @@ const TEXT = {
 		modalPlan: "Plan date",
 		modalCreate: "Create",
 		modalCancel: "Cancel",
-		reasonHint: "Why? Required. Paste a screenshot with ⌘V.",
+		reasonHint: "Why? Required. You can paste a screenshot here.",
+		reasonImageFailed: "Bubble Vault: a screenshot could not be saved; nothing changed.",
 		reasonSave: "Save",
 		reasonRemove: "Remove screenshot",
 		unknownDossier: (name: string) => `No dossier named "${name}".`,
@@ -694,7 +696,9 @@ class Cockpit {
 		const path = task.file.path;
 		const busy = (run: () => Promise<unknown>) => {
 			row.addClass("is-busy");
-			void run().finally(() => row.removeClass("is-busy"));
+			void run()
+				.catch((error) => logError("tasks.cockpit", error, path))
+				.finally(() => row.removeClass("is-busy"));
 		};
 		// Every action asks why; the reason, with any pasted screenshot, goes
 		// into the bubble the core writes for the change.
@@ -852,7 +856,7 @@ class Cockpit {
 					.onClick(
 						why(text.menuDeadline, (r, d) => this.plugin.taskDate("deadline", d, path, r), {
 							label: text.deadline,
-							current: task.deadline || today,
+							current: task.deadline,
 						}),
 					),
 			);
@@ -1092,7 +1096,11 @@ class ReasonModal extends Modal {
 				);
 			}
 		} catch (error) {
+			// Without its screenshot the reason would be incomplete: change nothing.
 			void logError("tasks.cockpit", error, this.path);
+			new Notice(this.text.reasonImageFailed);
+			this.resolve(null);
+			return;
 		} finally {
 			for (const image of images) URL.revokeObjectURL(image.url);
 		}
