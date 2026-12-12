@@ -267,6 +267,10 @@ export const core = {
   taskHidden(toml: string, notes: [string, Record<string, unknown>][]): boolean[] {
     return Array.from(init().taskHidden(toml, JSON.stringify(notes)), (b) => b === 1);
   },
+  /** `captureOwner` for many paths with one profile parse. */
+  captureOwners(toml: string, paths: string[]): (string | null)[] {
+    return JSON.parse(init().captureOwners(toml, JSON.stringify(paths))) as (string | null)[];
+  },
   /** The Review group of an open task; null when it is planned later. */
   taskReview(plan: string, assigned: boolean, today: string): ReviewGroup | null {
     return (init().taskReview(plan, assigned, today) || null) as ReviewGroup | null;

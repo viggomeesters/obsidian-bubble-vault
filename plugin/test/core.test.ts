@@ -441,3 +441,11 @@ test("taskHidden applies the profile's folders and hide rules to frontmatter", (
   ];
   assert.deepEqual(Array.from(wasm.taskHidden(toml, JSON.stringify(notes))), [0, 1, 1, 0, 1, 1, 1]);
 });
+
+test("captureOwners matches captureOwner for a batch", () => {
+  const paths = ["dossiers/house/20261201-x/20261201-x.md", "inbox/20261201-y/20261201-y.md"];
+  assert.deepEqual(JSON.parse(wasm.captureOwners("", JSON.stringify(paths))), [
+    wasm.captureOwner("", paths[0]) ?? null,
+    null,
+  ]);
+});

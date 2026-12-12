@@ -402,6 +402,24 @@ pub fn task_hidden(toml: &str, notes_json: &str) -> Result<Vec<u8>, JsError> {
         .collect())
 }
 
+/// `captureOwner` for each path in `paths_json`: one profile parse for the
+/// batch. Each entry is the owning wiki note, or null for the inbox.
+#[wasm_bindgen(js_name = captureOwners)]
+pub fn capture_owners(toml: &str, paths_json: &str) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let paths: Vec<String> = serde_json::from_str(paths_json).map_err(js)?;
+    let owners: Vec<Option<String>> = paths
+        .iter()
+        .map(|from| {
+            capture::owner(&p, from).map(|folder| {
+                let name = folder.rsplit('/').next().unwrap_or(&folder);
+                format!("{folder}/{name}.md")
+            })
+        })
+        .collect();
+    serde_json::to_string(&owners).map_err(js)
+}
+
 /// The wiki note a capture made while `from` is open goes in, or null for
 /// the inbox.
 #[wasm_bindgen(js_name = captureOwner)]

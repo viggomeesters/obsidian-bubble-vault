@@ -30,6 +30,7 @@ import {
 	inTile,
 	needsLook,
 } from "./cockpitlogic.ts";
+import { logError } from "./log.ts";
 import { dayOf } from "./taskdates.ts";
 import { noteTitle, shortDate, todayText } from "./taskviews.ts";
 import type BubbleVaultPlugin from "./main.ts";
@@ -164,6 +165,13 @@ const TEXT = {
 
 type Text = (typeof TEXT)[Locale];
 
+/** A note's frontmatter says it is a task (`type: task`, any case), as the core reads it. */
+function isTask(fm: unknown): boolean {
+	if (!fm || typeof fm !== "object") return false;
+	const type: unknown = (fm as Record<string, unknown>).type;
+	return typeof type === "string" && type.trim().toLowerCase() === "task";
+}
+
 /** One task as the cockpit shows it. */
 interface CockpitTask extends CockpitItem {
 	file: TFile;
@@ -199,11 +207,18 @@ class Cockpit {
 	private folded = new Set<string>(["later", "backlog", "recent"]);
 	private readonly refresh = debounce(() => void this.render(), 250, true);
 	private stopped = false;
+	/** The dossier of the block: its wiki and folder; null for the whole vault. */
+	private scope: { folder: string; owner: string } | null = null;
+	/** The task paths of the last render, to skip changes that do not matter. */
+	private shown = new Set<string>();
+	/** The day of the last render, to redraw after midnight. */
+	private day = "";
 
 	constructor(
 		private readonly plugin: BubbleVaultPlugin,
 		private readonly root: HTMLElement,
-		private readonly scope: { folder: string; owner: string | null } | null,
+		/** The note of a code block (its capture owner is the scope), or null for the whole vault. */
+		private readonly from: string | null,
 		private readonly embedded: boolean,
 	) {}
 
@@ -215,13 +230,25 @@ class Cockpit {
 	start(register: (unhook: () => void) => void): void {
 		const cache = this.app.metadataCache;
 		const vault = this.app.vault;
-		const changed = cache.on("changed", () => this.refresh());
-		const deleted = vault.on("delete", () => this.refresh());
-		const renamed = vault.on("rename", () => this.refresh());
+		// Only a task, or a note that was one at the last render, changes the cockpit.
+		const changed = cache.on("changed", (file, _data, meta) => {
+			if (this.shown.has(file.path) || isTask(meta.frontmatter)) this.refresh();
+		});
+		const deleted = vault.on("delete", (file) => {
+			if (this.shown.has(file.path)) this.refresh();
+		});
+		const renamed = vault.on("rename", (file, old) => {
+			if (this.shown.has(old) || (file instanceof TFile && isTask(cache.getFileCache(file)?.frontmatter)))
+				this.refresh();
+		});
+		const timer = window.setInterval(() => {
+			if (this.day && this.day !== todayText()) this.refresh();
+		}, 60_000);
 		register(() => {
 			cache.offref(changed);
 			vault.offref(deleted);
 			vault.offref(renamed);
+			window.clearInterval(timer);
 		});
 		void this.render();
 	}
@@ -237,8 +264,12 @@ class Cockpit {
 		if (!profile || this.stopped) return;
 		const info = profile.info;
 		const text = TEXT[info.locale];
+		const owner = this.from ? core.captureOwner(profile.toml, this.from) : null;
+		this.scope = owner ? { folder: owner.slice(0, owner.lastIndexOf("/")), owner } : null;
 		const { open, closed } = this.collect(profile.toml, info);
 		const today = todayText();
+		this.day = today;
+		this.shown = new Set([...open, ...closed].map((t) => t.file.path));
 		const roles: Roles = {
 			waiting: info.waitingState,
 			backlog: info.taskStates.find((s) => s.id === "backlog")?.id ?? "",
@@ -255,6 +286,15 @@ class Cockpit {
 		this.root.toggleClass("is-embedded", this.embedded);
 
 		this.head(text, open.length, profile.toml);
+		// A dossier without tasks: one quiet line instead of empty tiles.
+		if (this.embedded && !open.length && !closed.length) {
+			this.root.addClass("is-empty");
+			this.root.querySelector(".bv-ck-head")?.prepend(
+				createSpan({ cls: "bv-ck-empty", text: text.empty }),
+			);
+			if (scroller) scroller.scrollTop = top;
+			return;
+		}
 		this.tiles(text, open, today, roles);
 		if (this.tile) {
 			const items = open.filter(
@@ -322,10 +362,8 @@ class Cockpit {
 			if (prefix && !file.path.startsWith(prefix)) continue;
 			const fm: unknown =
 				this.app.metadataCache.getFileCache(file)?.frontmatter;
-			if (!fm || typeof fm !== "object") continue;
-			const values = fm as Record<string, unknown>;
-			if (values.type !== "task") continue;
-			notes.push([file, values]);
+			if (!isTask(fm)) continue;
+			notes.push([file, fm as Record<string, unknown>]);
 		}
 		let hidden: boolean[];
 		try {
@@ -333,7 +371,9 @@ class Cockpit {
 				toml,
 				notes.map(([f, fm]) => [f.path, fm]),
 			);
-		} catch {
+		} catch (error) {
+			// One bad value must not hide the cockpit; the log keeps the cause.
+			void logError("tasks.cockpit", error);
 			hidden = notes.map(() => false);
 		}
 		const states = info.taskStates;
@@ -364,10 +404,15 @@ class Cockpit {
 		});
 		closed.sort((a, b) => b.changed - a.changed);
 		const recent = closed.slice(0, RECENT);
-		for (const t of [...open, ...recent]) {
-			t.owner = core.captureOwner(toml, t.file.path);
+		const shown = [...open, ...recent];
+		const owners = core.captureOwners(
+			toml,
+			shown.map((t) => t.file.path),
+		);
+		shown.forEach((t, i) => {
+			t.owner = owners[i] ?? null;
 			t.dossier = this.ownerTitle(t.owner);
-		}
+		});
 		return { open, closed: recent };
 	}
 
@@ -777,11 +822,7 @@ export class CockpitBlock extends MarkdownRenderChild {
 	) {
 		super(el);
 		const vault = /^\s*scope\s*:\s*vault\s*$/im.test(source);
-		const folder = ctx.sourcePath.includes("/")
-			? ctx.sourcePath.slice(0, ctx.sourcePath.lastIndexOf("/"))
-			: "";
-		const scope = vault || !folder ? null : { folder, owner: ctx.sourcePath };
-		this.cockpit = new Cockpit(plugin, el.createDiv(), scope, true);
+		this.cockpit = new Cockpit(plugin, el.createDiv(), vault ? null : ctx.sourcePath, true);
 	}
 
 	onload(): void {

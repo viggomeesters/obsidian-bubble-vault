@@ -292,7 +292,7 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
                     Some((k, v)) => (k.trim(), Some(v.trim())),
                     None => (item, None),
                 };
-                if !is_plain_key(name) {
+                if !is_plain_key(name) || value.is_some_and(str::is_empty) {
                     return Err(bad(
                         key,
                         &format!(
@@ -720,6 +720,14 @@ mod tests {
                 "",
                 "tasks.hide_fields",
                 Some(Setting::List(vec!["bad key=x".into()]))
+            ),
+            Err(SettingError::BadValue { .. })
+        ));
+        assert!(matches!(
+            set(
+                "",
+                "tasks.hide_fields",
+                Some(Setting::List(vec!["key=".into()]))
             ),
             Err(SettingError::BadValue { .. })
         ));

@@ -747,11 +747,8 @@ impl Profile {
             ));
         }
         for rule in &self.tasks.hide_fields {
-            let key = rule
-                .split_once('=')
-                .map_or(rule.as_str(), |(k, _)| k)
-                .trim();
-            if !crate::frontmatter::is_plain_key(key) {
+            let (key, value) = rule.split_once('=').unwrap_or((rule.as_str(), "x"));
+            if !crate::frontmatter::is_plain_key(key.trim()) || value.trim().is_empty() {
                 return Err(format!(
                     "tasks.hide_fields: {rule:?} needs a frontmatter key (letters, digits, - and _), optionally =value"
                 ));

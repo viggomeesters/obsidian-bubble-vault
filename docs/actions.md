@@ -53,10 +53,10 @@ The task cockpit shows the open tasks of the whole vault (command or ribbon icon
 ```
 ````
 
-The block shows the tasks in the note's folder and below; `scope: vault` in the block shows the whole vault. Place it outside a callout: a summary callout squeezes it into a narrow column.
+The block shows the tasks of the dossier or contact wiki the note belongs to (its folder and below), and New task puts a task there; `scope: vault` in the block shows the whole vault. Place it outside a callout: a summary callout squeezes it into a narrow column.
 
 - **Tiles**: Today, Overdue, Waiting, No date and Open. Click one to see only its tasks; click again for all.
-- **Focus** groups the open tasks into Overdue (plan date or deadline before today), Today, Next 7 days, Waiting on, No plan date, Later and Backlog. **Status** groups them per profile state; **Dossier** (vault-wide only) per owning wiki, the inbox last. **Recently closed** lists the last ten closed tasks.
+- **Focus** groups the open tasks into Overdue (plan date or deadline before today), Today, Next 7 days, Waiting on, No plan date, Later and Backlog. **Status** groups them per profile state; **Dossier** (vault-wide only) per owning wiki, the inbox last. **Recently closed** lists the ten closed tasks whose notes changed last. A dossier without tasks shows one line with the New task button.
 - **Row buttons**: the round check closes the task with the done state (it asks for an optional reason) or reopens a closed one; Start sets in progress, the arrow plans the next workday, the hourglass is Wait. The ⋯ menu sets any status, plans today, next Monday or a picked date, clears the plan date, sets a deadline, assigns an inbox task to a dossier and opens the note.
 - **New task** asks for the task, a dossier (vault-wide; empty means the inbox) and an optional plan date. In a dossier's block the task goes in that dossier. No bubble is added to the wiki.
 
