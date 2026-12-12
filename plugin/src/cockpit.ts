@@ -6,6 +6,7 @@ import {
 	ItemView,
 	Menu,
 	Modal,
+	Notice,
 	Setting,
 	TFile,
 	debounce,
@@ -28,6 +29,8 @@ import {
 	inTile,
 	needsLook,
 } from "./cockpitlogic.ts";
+import { type ClipboardImage, clipboardImages } from "./images.ts";
+import { submitOnEnter } from "./keys.ts";
 import { logError } from "./log.ts";
 import { dayOf } from "./taskdates.ts";
 import { noteTitle, shortDate, todayText } from "./taskviews.ts";
@@ -103,6 +106,10 @@ const TEXT = {
 		modalPlan: "Plan date",
 		modalCreate: "Create",
 		modalCancel: "Cancel",
+		reasonHint: "Why? Required. You can paste a screenshot here.",
+		reasonImageFailed: "Bubble Vault: a screenshot could not be saved; nothing changed.",
+		reasonSave: "Save",
+		reasonRemove: "Remove screenshot",
 		unknownDossier: (name: string) => `No dossier named "${name}".`,
 		locale: "en-GB",
 	},
@@ -126,6 +133,19 @@ function isEventPackage(file: { path: string }): boolean {
 	const parts = file.path.split("/");
 	const name = parts.pop()?.replace(/\.md$/, "") ?? "";
 	return /^\d{8}-/.test(name) && parts.pop() === name;
+}
+
+/** A date the reason popup also asks for. */
+interface DateAsk {
+	label: string;
+	/** YYYY-MM-DD shown first. */
+	current: string;
+}
+
+/** What the reason popup returns: the reason with screenshot embeds, and the date. */
+interface Answer {
+	reason: string;
+	date: string;
 }
 
 /** An event that waits to be processed into its wiki. */
@@ -497,6 +517,13 @@ class Cockpit {
 		}
 	}
 
+	/** Ask why (and a date when `date` is set); null when cancelled. */
+	private ask(text: Text, title: string, path: string, date: DateAsk | null): Promise<Answer | null> {
+		return new Promise((resolve) =>
+			new ReasonModal(this.app, this.plugin, text, title, path, date, resolve).open(),
+		);
+	}
+
 	private ownerTitle(owner: string | null): string {
 		if (!owner) return "";
 		const slug = owner.replace(/\.md$/, "").split("/").pop() ?? "";
@@ -669,8 +696,19 @@ class Cockpit {
 		const path = task.file.path;
 		const busy = (run: () => Promise<unknown>) => {
 			row.addClass("is-busy");
-			void run().finally(() => row.removeClass("is-busy"));
+			void run()
+				.catch((error) => logError("tasks.cockpit", error, path))
+				.finally(() => row.removeClass("is-busy"));
 		};
+		// Every action asks why; the reason, with any pasted screenshot, goes
+		// into the bubble the core writes for the change.
+		const why =
+			(title: string, run: (reason: string, date: string) => Promise<unknown>, date?: DateAsk) =>
+			() =>
+				busy(async () => {
+					const answer = await this.ask(text, title, path, date ?? null);
+					if (answer) await run(answer.reason, answer.date);
+				});
 
 		// The round check: done for an open task, reopen for a closed one.
 		const check = row.createEl("button", { cls: "bv-ck-check" });
@@ -678,13 +716,12 @@ class Cockpit {
 		setIcon(check, task.closed ? "check" : "circle");
 		setTooltip(check, task.closed ? text.reopen : text.done);
 		check.disabled = !flip;
-		check.addEventListener("click", () => {
-			if (!flip) return;
-			// Closing asks for an optional reason; reopening does not.
-			busy(() =>
-				this.plugin.taskStatus(flip, task.closed ? "" : undefined, path),
-			);
-		});
+		check.addEventListener(
+			"click",
+			why(task.closed ? text.reopen : text.done, (r) =>
+				flip ? this.plugin.taskStatus(flip, r, path) : Promise.resolve(),
+			),
+		);
 
 		const main = row.createDiv({ cls: "bv-ck-main" });
 		const link = main.createEl("a", {
@@ -723,25 +760,25 @@ class Cockpit {
 			meta.createSpan({ cls: "bv-ck-flag", text: text.look });
 
 		const actions = row.createDiv({ cls: "bv-ck-actions" });
-		const act = (icon: string, label: string, run: () => Promise<unknown>) => {
+		const act = (icon: string, label: string, run: (reason: string) => Promise<unknown>) => {
 			const b = actions.createEl("button", {
 				cls: "bv-ck-button clickable-icon",
 			});
 			setIcon(b, icon);
 			setTooltip(b, label);
 			b.setAttr("aria-label", label);
-			b.addEventListener("click", () => busy(run));
+			b.addEventListener("click", why(label, run));
 		};
 		if (!task.closed) {
 			if (targets.start && task.state !== targets.start)
-				act("play", text.start, () =>
-					this.plugin.taskStatus(targets.start ?? "", "", path),
+				act("play", text.start, (r) =>
+					this.plugin.taskStatus(targets.start ?? "", r, path),
 				);
-			act("arrow-right", text.next, () =>
-				this.plugin.taskShift("next-workday", path),
+			act("arrow-right", text.next, (r) =>
+				this.plugin.taskShift("next-workday", path, r),
 			);
 			if (targets.canWait && task.state !== roles.waiting)
-				act("hourglass", text.wait, () => this.plugin.taskWait(path, ""));
+				act("hourglass", text.wait, (r) => this.plugin.taskWait(path, r));
 		}
 		const more = actions.createEl("button", {
 			cls: "bv-ck-button clickable-icon",
@@ -749,14 +786,20 @@ class Cockpit {
 		setIcon(more, "more-horizontal");
 		setTooltip(more, text.more);
 		more.setAttr("aria-label", text.more);
-		more.addEventListener("click", (e) => this.menu(e, task, text, busy));
+		more.addEventListener("click", (e) => this.menu(e, task, text, why, busy, today));
 	}
 
 	private menu(
 		event: MouseEvent,
 		task: CockpitTask,
 		text: Text,
+		why: (
+			title: string,
+			run: (reason: string, date: string) => Promise<unknown>,
+			date?: DateAsk,
+		) => () => void,
 		busy: (run: () => Promise<unknown>) => void,
+		today: string,
 	): void {
 		const path = task.file.path;
 		const menu = new Menu();
@@ -768,11 +811,7 @@ class Cockpit {
 						.setTitle(s.label)
 						.setSection("status")
 						.setChecked(s.id === task.state)
-						.onClick(() =>
-							busy(() =>
-								this.plugin.taskStatus(s.id, s.closed ? undefined : "", path),
-							),
-						),
+						.onClick(why(s.label, (r) => this.plugin.taskStatus(s.id, r, path))),
 				);
 			}
 			menu.addItem((item) =>
@@ -780,24 +819,25 @@ class Cockpit {
 					.setTitle(text.menuToday)
 					.setIcon("sun")
 					.setSection("plan")
-					.onClick(() => busy(() => this.plugin.taskShift("today", path))),
+					.onClick(why(text.menuToday, (r) => this.plugin.taskShift("today", path, r))),
 			);
 			menu.addItem((item) =>
 				item
 					.setTitle(text.menuMonday)
 					.setIcon("calendar-arrow-up")
 					.setSection("plan")
-					.onClick(() =>
-						busy(() => this.plugin.taskShift("next-monday", path)),
-					),
+					.onClick(why(text.menuMonday, (r) => this.plugin.taskShift("next-monday", path, r))),
 			);
 			menu.addItem((item) =>
 				item
 					.setTitle(text.menuPlan)
 					.setIcon("calendar")
 					.setSection("plan")
-					.onClick(() =>
-						busy(() => this.plugin.taskDate("plan", undefined, path, "")),
+					.onClick(
+						why(text.menuPlan, (r, d) => this.plugin.taskDate("plan", d, path, r), {
+							label: text.plan,
+							current: task.plan || today,
+						}),
 					),
 			);
 			if (task.plan)
@@ -806,17 +846,18 @@ class Cockpit {
 						.setTitle(text.menuClearPlan)
 						.setIcon("calendar-x")
 						.setSection("plan")
-						.onClick(() =>
-							busy(() => this.plugin.taskDate("plan", "", path, "")),
-						),
+						.onClick(why(text.menuClearPlan, (r) => this.plugin.taskDate("plan", "", path, r))),
 				);
 			menu.addItem((item) =>
 				item
 					.setTitle(text.menuDeadline)
 					.setIcon("flag")
 					.setSection("plan")
-					.onClick(() =>
-						busy(() => this.plugin.taskDate("deadline", undefined, path, "")),
+					.onClick(
+						why(text.menuDeadline, (r, d) => this.plugin.taskDate("deadline", d, path, r), {
+							label: text.deadline,
+							current: task.deadline,
+						}),
 					),
 			);
 			if (!task.owner)
@@ -968,5 +1009,107 @@ class NewTaskModal extends Modal {
 
 	onClose(): void {
 		this.contentEl.empty();
+	}
+}
+
+/**
+ * The small popup every cockpit action opens: a required reason, pasted
+ * screenshots (saved as attachments next to the task, embedded below the
+ * reason) and, for a date action, the date.
+ */
+class ReasonModal extends Modal {
+	private images: (ClipboardImage & { url: string })[] = [];
+	private settled = false;
+
+	constructor(
+		app: App,
+		private readonly plugin: BubbleVaultPlugin,
+		private readonly text: Text,
+		private readonly title: string,
+		/** The task the screenshots belong to. */
+		private readonly path: string,
+		private readonly date: DateAsk | null,
+		private readonly resolve: (answer: Answer | null) => void,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		this.titleEl.setText(this.title);
+		this.modalEl.addClass("bv-modal", "bv-ck-reason");
+		let day = this.date?.current ?? "";
+		if (this.date) {
+			new Setting(this.contentEl).setName(this.date.label).addText((t) => {
+				t.inputEl.type = "date";
+				t.setValue(day).onChange((v) => (day = v));
+			});
+		}
+		const area = this.contentEl.createEl("textarea", {
+			cls: "bv-input",
+			attr: { placeholder: this.text.reasonHint, rows: "3" },
+		});
+		const shots = this.contentEl.createDiv({ cls: "bv-ck-shots" });
+		const drawShots = () => {
+			shots.empty();
+			this.images.forEach((image, i) => {
+				const shot = shots.createDiv({ cls: "bv-ck-shot" });
+				shot.createEl("img", { attr: { src: image.url, alt: image.file.name } });
+				const remove = shot.createEl("button", { cls: "bv-ck-shot-remove clickable-icon" });
+				setIcon(remove, "x");
+				setTooltip(remove, this.text.reasonRemove);
+				remove.setAttr("aria-label", this.text.reasonRemove);
+				remove.addEventListener("click", () => {
+					URL.revokeObjectURL(image.url);
+					this.images.splice(i, 1);
+					drawShots();
+				});
+			});
+		};
+		area.addEventListener("paste", (event) => {
+			const pasted = clipboardImages(event.clipboardData);
+			if (!pasted.length) return;
+			event.preventDefault();
+			for (const image of pasted)
+				this.images.push({ ...image, url: URL.createObjectURL(image.file) });
+			drawShots();
+		});
+		const submit = () => void this.submit(area.value, day);
+		area.addEventListener("keydown", submitOnEnter(submit));
+		new Setting(this.contentEl)
+			.addButton((b) => b.setButtonText(this.text.modalCancel).onClick(() => this.close()))
+			.addButton((b) => b.setButtonText(this.text.reasonSave).setCta().onClick(submit));
+		window.setTimeout(() => area.focus(), 0);
+	}
+
+	private async submit(typed: string, day: string): Promise<void> {
+		const reason = typed.trim();
+		if (!reason || (this.date && !day)) return;
+		this.settled = true;
+		const images = this.images;
+		this.images = [];
+		this.close();
+		const embeds: string[] = [];
+		try {
+			for (const image of images) {
+				embeds.push(
+					await this.plugin.saveImage(await image.file.arrayBuffer(), image.file.name, image.ext, this.path),
+				);
+			}
+		} catch (error) {
+			// Without its screenshot the reason would be incomplete: change nothing.
+			void logError("tasks.cockpit", error, this.path);
+			new Notice(this.text.reasonImageFailed);
+			this.resolve(null);
+			return;
+		} finally {
+			for (const image of images) URL.revokeObjectURL(image.url);
+		}
+		this.resolve({ reason: [reason, ...embeds].join("\n\n"), date: day });
+	}
+
+	onClose(): void {
+		for (const image of this.images) URL.revokeObjectURL(image.url);
+		this.contentEl.empty();
+		if (!this.settled) this.resolve(null);
 	}
 }
