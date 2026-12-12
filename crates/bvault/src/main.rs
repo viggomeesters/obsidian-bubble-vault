@@ -52,7 +52,7 @@ USAGE:
   bvault profile check --vault <dir> [--json]
   bvault check --vault <dir> [--paths <path>... | --folder <dir> | --changed-since <rev>] [--json] [--today <YYYY-MM-DD>]
   bvault fix <id> --vault <dir> [--with-links] [--dry-run] [--json] [--today <YYYY-MM-DD>]
-  bvault fix --all --vault <dir> [--with-links] [--dry-run] [--json] [--today <YYYY-MM-DD>]
+  bvault fix --all --vault <dir> [--rule <rule>] [--paths <path>… | --folder <dir>] [--with-links] [--dry-run] [--json] [--today <YYYY-MM-DD>]
   bvault fix --stdin --path <note> [--vault <dir>] [--json] [--today <YYYY-MM-DD>]
   bvault write-check --vault <dir> [--json] [--today <YYYY-MM-DD>]   (write set JSON on stdin)
   bvault apply --vault <dir> [--dry-run] [--allow-findings] [--json] [--today <YYYY-MM-DD>]
@@ -215,6 +215,8 @@ prompt prints the AI prompt for a wiki (its unprocessed events) or an event
 ([ai] wiki_prompt / event_prompt); with nothing to process it fails.
 check lists findings as `<id>  <message>`; [fix] marks a fix you can apply
 with `bvault fix <id>`, [auto] a fix that `fix --all` applies (rule mode fix).
+fix --all --rule <rule> applies that rule's fixes whatever its mode;
+--paths or --folder keep fix --all to part of the vault.
 --changed-since <rev> checks only the files git sees as changed or added
 since that revision, uncommitted and untracked ones included.
 A fix that renames a note other notes link to needs --with-links, which also

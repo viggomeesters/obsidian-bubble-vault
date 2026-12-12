@@ -9,6 +9,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Every cockpit button asks for a reason in a small popup, where a screenshot can be pasted; the reason and the screenshot go into the change's bubble (#258); the popup names the task, its dossier and status (#260).
 - Cockpit Events tab: the events not yet processed into their dossier's wiki, per dossier, with buttons to open the wiki and copy the AI prompt, so open work is reviewed in one place instead of on every wiki (#256).
 - Task cockpit: all open tasks as tiles (today, overdue, waiting, no date, open), sections (focus, per status, per dossier) and recently closed, with buttons to close or reopen, start, plan the next workday, wait, and a menu for status, plan date, deadline and assigning. It opens as a tab (command and ribbon icon) and has a New task button. Every button writes through the core, with a bubble per change (#252). Its labels are always English (#254).
+- `event-legacy` also finds and fixes the traces of an older vault tool: dead keys (`legacy_source_anchors`, `request_sha256`, `uitvoerder`, `history`, a `source_path` into the vault that no longer exists), `viggobsidian` comments in bubbles, `[Vorige versie]` links, and `### Bijdrage` blocks, which move into Activity as bubbles. Dated packages in the system folder are checked too (#262).
+- `bvault fix --all --rule <rule>` applies one rule's fixes whatever its mode, and `--paths`/`--folder` keep `fix --all` to part of the vault, so a large cleanup runs in rounds (#262).
 - Profile keys `tasks.hide_paths` and `tasks.hide_fields` leave tasks out of the cockpit and `bvault task list`, for example old source archives or tasks for an agent (#252).
 
 ## [2.6.2] - 2026-12-12

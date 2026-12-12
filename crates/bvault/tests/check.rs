@@ -90,6 +90,42 @@ fn fix_all_works_through_several_fixes_per_note_in_rounds() {
 }
 
 #[test]
+fn fix_all_with_a_rule_and_a_folder_applies_only_those() {
+    let v = vault("rule");
+    let note = "---\ntype: note\nrequest_sha256: ab\n---\n\n# N\n\n## Activity\n";
+    for dir in ["dossiers/a", "dossiers/b"] {
+        for n in ["20261201-x", "20261202-y"] {
+            write(&v, &format!("{dir}/{n}/{n}.md"), note);
+        }
+    }
+    write(&v, "dossiers/a/README.md", "x\n");
+    // A rule in report mode, kept to one folder.
+    let out = bvault(
+        &v,
+        &[
+            "fix",
+            "--all",
+            "--rule",
+            "event-legacy",
+            "--folder",
+            "dossiers/a",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert!(stdout(&out).contains("2 fixed, 0 skipped"), "{out:?}");
+    let read = |p: &str| fs::read_to_string(v.join(p)).unwrap();
+    assert!(!read("dossiers/a/20261201-x/20261201-x.md").contains("request_sha256"));
+    assert!(read("dossiers/b/20261201-x/20261201-x.md").contains("request_sha256"));
+    // Other auto fixes stay out of it.
+    assert!(v.join("dossiers/a/README.md").exists());
+    let bad = bvault(&v, &["fix", "--all", "--rule", "no-such-rule"]);
+    assert!(!bad.status.success());
+    let mixed = bvault(&v, &["fix", "event-legacy:x", "--rule", "event-legacy"]);
+    assert!(!mixed.status.success());
+    fs::remove_dir_all(&v).unwrap();
+}
+
+#[test]
 fn rename_with_links_needs_consent() {
     let v = vault("links");
     write(&v, "dossiers/Plan-B/Plan-B.md", "# P\n");

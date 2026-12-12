@@ -182,12 +182,38 @@ pub(crate) fn fix(flags: &Flags, id: Option<&str>) -> Result<(), String> {
         fixed: Vec::new(),
         skipped: Vec::new(),
     };
+    let rule = flags.get("rule");
+    if let Some(rule) = rule
+        && !bubble_vault_core::settings::RULE_IDS.contains(&rule)
+    {
+        return Err(format!("unknown rule {rule:?}"));
+    }
+    let scope = scope(&root, flags)?;
+    if (rule.is_some() || scope.is_some()) && id.is_some() {
+        return Err("--rule, --paths and --folder go with --all, not with a finding id".into());
+    }
+    // `fix --all` applies the fixes of rules in `fix` mode; with `--rule`
+    // it applies that rule's fixes whatever its mode, and `--paths` or
+    // `--folder` keep it to part of the vault.
+    let select = |f: &Finding| {
+        rule.map_or(f.auto, |r| f.rule == r)
+            && scope.as_ref().is_none_or(|scope| {
+                scope.iter().any(|s| {
+                    f.path == *s
+                        || f.path
+                            .strip_prefix(s.as_str())
+                            .is_some_and(|r| r.starts_with('/'))
+                })
+            })
+    };
     let done = fix_with(
         &root,
         &profile,
         today,
         id,
-        flags.has("all"),
+        flags
+            .has("all")
+            .then_some(&select as &dyn Fn(&Finding) -> bool),
         with_links,
         &mut log,
     );
@@ -208,14 +234,15 @@ fn fix_with(
     profile: &Profile,
     today: Date,
     id: Option<&str>,
-    all: bool,
+    // With `--all`: which findings it fixes.
+    all: Option<&dyn Fn(&Finding) -> bool>,
     with_links: bool,
     log: &mut FixLog,
 ) -> Result<(), String> {
     let dry = log.dry;
     match (id, all) {
-        (Some(_), true) | (None, false) => Err("give one finding id or --all".into()),
-        (Some(id), false) => {
+        (Some(_), Some(_)) | (None, None) => Err("give one finding id or --all".into()),
+        (Some(id), None) => {
             let snapshot = snapshot(root, profile, today)?;
             let found = check_all(profile, &snapshot)
                 .into_iter()
@@ -233,14 +260,23 @@ fn fix_with(
             log.fixed(&found, &plan);
             Ok(())
         }
-        (None, true) => {
+        (None, Some(select)) => {
             if dry {
                 let snapshot = snapshot(root, profile, today)?;
-                for found in check_all(profile, &snapshot).iter().filter(|f| f.auto) {
+                let open: Vec<Finding> = check_all(profile, &snapshot)
+                    .into_iter()
+                    .filter(|f| select(f))
+                    .collect();
+                let guarded = guard_together(profile, &snapshot, &open);
+                for found in &open {
                     if let Some(fix) = &found.fix {
-                        match with_link_updates(&snapshot, fix, with_links)
-                            .and_then(|plan| fix_guard(profile, &snapshot, &plan).map(|()| plan))
-                        {
+                        let key = fix_key(&found.id(), fix);
+                        match with_link_updates(&snapshot, fix, with_links).and_then(|plan| {
+                            if guarded.contains(&key) {
+                                return Ok(plan);
+                            }
+                            fix_guard(profile, &snapshot, &plan).map(|()| plan)
+                        }) {
                             Ok(plan) => log.fixed(found, &plan),
                             Err(e) => log.skipped(found, &e),
                         }
@@ -264,9 +300,10 @@ fn fix_with(
                 let snapshot = snapshot(root, profile, today)?;
                 let open: Vec<Finding> = check_all(profile, &snapshot)
                     .into_iter()
-                    .filter(|f| f.auto && !tried.contains(&(f.path.clone(), f.id())))
+                    .filter(|f| select(f) && !tried.contains(&(f.path.clone(), f.id())))
                     .collect();
                 let budget = *budget.get_or_insert(MAX_FIXES.max(open.len() * 3));
+                let guarded = guard_together(profile, &snapshot, &open);
                 let mut touched = BTreeSet::new();
                 let before = tries;
                 for found in open {
@@ -297,7 +334,12 @@ fn fix_with(
                     }
                     tries += 1;
                     let result = with_link_updates(&snapshot, fix, with_links)
-                        .and_then(|plan| fix_guard(profile, &snapshot, &plan).map(|()| plan))
+                        .and_then(|plan| {
+                            if guarded.contains(&key) {
+                                return Ok(plan);
+                            }
+                            fix_guard(profile, &snapshot, &plan).map(|()| plan)
+                        })
                         .and_then(|plan| apply(root, &plan).map(|()| plan).map_err(String::from));
                     match result {
                         Ok(plan) => {
@@ -403,6 +445,35 @@ impl FixLog {
 }
 
 /// A short fingerprint of a finding's id and its planned fix.
+/// The fixes that pass the guard together: the fixes that only replace
+/// text, each in files no other one touches, guarded as one plan. The guard
+/// rescans the vault's entries, so one pass for a round instead of one per
+/// fix keeps a large cleanup fast. When the joint plan would leave a
+/// finding, none count as guarded and each is guarded on its own as before.
+fn guard_together(profile: &Profile, snapshot: &Snapshot, open: &[Finding]) -> BTreeSet<u64> {
+    let mut touched: BTreeSet<&str> = BTreeSet::new();
+    let mut keys = BTreeSet::new();
+    let mut changes = Vec::new();
+    for found in open {
+        let Some(fix) = &found.fix else { continue };
+        let text_only = fix
+            .changes
+            .iter()
+            .all(|c| matches!(c, Change::Replace { .. }));
+        let targets: Vec<&str> = fix.changes.iter().map(Change::target).collect();
+        if !text_only || targets.iter().any(|t| touched.contains(t)) {
+            continue;
+        }
+        touched.extend(targets);
+        keys.insert(fix_key(&found.id(), fix));
+        changes.extend(fix.changes.iter().cloned());
+    }
+    if keys.len() < 2 || fix_guard(profile, snapshot, &WriteSet { changes }).is_err() {
+        return BTreeSet::new();
+    }
+    keys
+}
+
 fn fix_key(id: &str, fix: &WriteSet) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
