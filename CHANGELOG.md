@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - CI on GitHub Actions runs `scripts/check.sh` on every pull request and push to `main`; main requires it to pass. Releases are built by a workflow from the version tag, with a build provenance attestation for `main.js`, `manifest.json` and `styles.css`, and Dependabot keeps actions, npm and cargo current (#241).
 
+- Local CI and release for as long as GitHub Actions is unavailable: `scripts/ci-local.sh` reports `scripts/check.sh` on a clean clone as the required status `ci/local`, and `scripts/release-local.sh` builds and publishes a release from a clean clone of `main`, with the `bvault` binary and `SHA256SUMS.txt` (#250).
+
 ### Changed
 
 - `bvault processed` no longer adds a "Processed [[source]]" bubble to the wiki: it only sets `wiki_status`, `wiki_processed_on` and `wiki_target` on the source. A wiki is the readable knowledge document and gets no Activity bubbles (#246). Bubbles that earlier versions added stay until you remove them.
