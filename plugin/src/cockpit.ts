@@ -472,6 +472,7 @@ class Cockpit {
 					e.stopPropagation();
 					run();
 				});
+				b.addEventListener("keydown", (e) => e.stopPropagation());
 			};
 			tool("file-text", text.openWiki, () => {
 				const wiki = this.app.vault.getFileByPath(owner);
@@ -911,20 +912,18 @@ class NewTaskModal extends Modal {
 				}
 			});
 		});
-		{
-			const list = this.contentEl.createEl("datalist", {
-				attr: { id: "bv-ck-dossiers" },
+		const list = this.contentEl.createEl("datalist", {
+			attr: { id: "bv-ck-dossiers" },
+		});
+		for (const d of this.dossiers)
+			list.createEl("option", { attr: { value: d.title } });
+		new Setting(this.contentEl)
+			.setName(text.modalDossier)
+			.setDesc(text.modalDossierHint)
+			.addText((t) => {
+				t.inputEl.setAttr("list", "bv-ck-dossiers");
+				t.onChange((v) => (this.dossier = v));
 			});
-			for (const d of this.dossiers)
-				list.createEl("option", { attr: { value: d.title } });
-			new Setting(this.contentEl)
-				.setName(text.modalDossier)
-				.setDesc(text.modalDossierHint)
-				.addText((t) => {
-					t.inputEl.setAttr("list", "bv-ck-dossiers");
-					t.onChange((v) => (this.dossier = v));
-				});
-		}
 		new Setting(this.contentEl).setName(text.modalPlan).addText((t) => {
 			t.inputEl.type = "date";
 			t.onChange((v) => (this.plan = v));

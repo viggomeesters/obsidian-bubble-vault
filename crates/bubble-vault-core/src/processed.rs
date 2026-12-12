@@ -20,7 +20,7 @@ pub fn pending(
         return false;
     }
     let plain = |key: &str| value(key).map(|v| v.trim().trim_matches(['"', '\'']).to_string());
-    if plain("wiki_status").as_deref() != Some("processed") {
+    if !plain("wiki_status").is_some_and(|v| v.eq_ignore_ascii_case("processed")) {
         return true;
     }
     let day = |key: &str| plain(key).map(|v| v.chars().take(10).collect::<String>());

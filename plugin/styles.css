@@ -1046,7 +1046,6 @@
   color: var(--text-accent);
 }
 
-.bv-ck-pill,
 .bv-ck-count {
   padding: 0 var(--size-4-2);
   border-radius: var(--radius-l);
