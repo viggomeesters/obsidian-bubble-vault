@@ -344,7 +344,71 @@ pub fn new_wiki(
     let reference = reference(t)
         .filter(|(f, _)| *f != folder)
         .and_then(|(f, _)| Some((reference_text?, f)));
-    (align_anchors(&note, folder, &names, reference), bases)
+    let note = align_anchors(&note, folder, &names, reference);
+    let note = match reference {
+        Some((ref_text, ref_folder)) => align_titles(&note, folder, ref_text, ref_folder),
+        None => note,
+    };
+    (note, bases)
+}
+
+/// The title of the callout (`> [!kind] Title`) around the first line that
+/// embeds `![[<base>…`: (index of the callout's first line, title).
+fn embed_title<'a>(lines: &[&'a str], folder: &str, base: &str) -> Option<(usize, &'a str)> {
+    let (bare, full) = (format!("![[{base}"), format!("![[{folder}/{base}"));
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with('>') && (l.contains(&bare) || l.contains(&full)))?;
+    let start = (0..=at)
+        .rev()
+        .take_while(|&i| lines[i].starts_with('>'))
+        .find(|&i| lines[i].starts_with("> [!"))?;
+    let head = lines[start];
+    // A fold marker (`]-`, `]+`) belongs to the callout, not to its title.
+    let title = head[head.find(']')? + 1..]
+        .trim_start_matches(['-', '+'])
+        .trim();
+    Some((start, title))
+}
+
+/// The wiki text with the titles of its Base callouts (the events and tasks
+/// summaries) set to the reference wiki's titles for the same Bases, so a
+/// copied wiki reads like its reference. A callout the reference lacks, one
+/// without a title there or one whose title names the reference wiki keeps
+/// its title.
+pub fn align_titles(text: &str, folder: &str, reference_text: &str, ref_folder: &str) -> String {
+    let theirs: Vec<&str> = reference_text.lines().collect();
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    for (own, refs) in [
+        (events_base(folder), events_base(ref_folder)),
+        (tasks_base(folder), tasks_base(ref_folder)),
+    ] {
+        let ref_name = split(ref_folder).1;
+        let Some((_, title)) = embed_title(&theirs, ref_folder, &refs)
+            .filter(|(_, t)| !t.is_empty() && !t.to_lowercase().contains(&ref_name.to_lowercase()))
+        else {
+            continue;
+        };
+        let view: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let Some((at, _)) = embed_title(&view, folder, &own) else {
+            continue;
+        };
+        let head = &lines[at];
+        let Some(close) = head.find(']') else {
+            continue;
+        };
+        // Keep the wiki's own fold marker, if any.
+        let fold: String = head[close + 1..]
+            .chars()
+            .take_while(|c| matches!(c, '-' | '+'))
+            .collect();
+        lines[at] = format!("{}{fold} {title}", &head[..=close]);
+    }
+    let mut out = lines.join("\n");
+    if text.ends_with('\n') {
+        out.push('\n');
+    }
+    out
 }
 
 /// The one view whose name matches `view` loosely; `None` for none or more.
@@ -362,6 +426,39 @@ mod tests {
     use super::*;
 
     const TASKS: &str = "filters:\n  and:\n    - file.ext == \"md\"\nviews:\n  - type: table\n    name: Alle dossiertaken\n    filters:\n      and:\n        - formula.dossiertaak\n    sort:\n      - property: work_date\n        direction: ASC\n  - type: table\n    name: \"Open dossiertaken\"\n  - name: Taaksamenvatting\n    type: table\n";
+
+    #[test]
+    fn titles_follow_the_reference_wiki() {
+        let reference = "# Ref\n\n> [!info|event-summary] Eventnotes\n>\n> ![[ref-events.base#Event notes]]\n\n> [!info|event-summary] Dossiertaken\n>\n> ![[ref-taken.base#Taaksamenvatting]]\n";
+        let note = "# New\n\n> [!info|event-summary] Eventnotes\n>\n> ![[new-events.base#Event notes]]\n\n> [!info|event-summary] Taken\n>\n> ![[new-taken.base#Taaksamenvatting]]\n\n> [!info|event-summary] Taken\n> los\n";
+        let out = align_titles(note, "dossiers/new", reference, "dossiers/ref");
+        assert_eq!(
+            out,
+            note.replacen(
+                "] Taken\n>\n> ![[new-taken",
+                "] Dossiertaken\n>\n> ![[new-taken",
+                1
+            )
+        );
+        // A folded reference callout with a full-path embed: title only.
+        let folded = "> [!info|event-summary]- Dossiertaken\n> ![[dossiers/ref/ref-taken.base#Taaksamenvatting]]\n";
+        let mine = "> [!info|event-summary] Taken\n> ![[new-taken.base#Taaksamenvatting]]\n";
+        assert_eq!(
+            align_titles(mine, "dossiers/new", folded, "dossiers/ref"),
+            "> [!info|event-summary] Dossiertaken\n> ![[new-taken.base#Taaksamenvatting]]\n"
+        );
+        // A title naming the reference wiki is not copied.
+        let named = "> [!info|event-summary] Taken Ref\n> ![[ref-taken.base#Taaksamenvatting]]\n";
+        assert_eq!(
+            align_titles(mine, "dossiers/new", named, "dossiers/ref"),
+            mine
+        );
+        // No reference callout: the title stays.
+        assert_eq!(
+            align_titles(note, "dossiers/new", "# Ref\n", "dossiers/ref"),
+            note
+        );
+    }
 
     #[test]
     fn views_are_read_from_the_views_list() {
