@@ -110,6 +110,13 @@ pub struct Tasks {
     pub id_pattern: String,
     /// The frontmatter key of the project note that holds `{code}`.
     pub code_field: String,
+    /// Folders whose tasks task lists and the task cockpit leave out, such
+    /// as old source archives. Hidden, ignored and templates folders are
+    /// always left out.
+    pub hide_paths: Vec<String>,
+    /// Frontmatter values that leave a task out of task lists: `key` (any
+    /// value) or `key=value` (that value, or that item of a list).
+    pub hide_fields: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -739,6 +746,17 @@ impl Profile {
                 self.tasks.code_field
             ));
         }
+        for rule in &self.tasks.hide_fields {
+            let key = rule
+                .split_once('=')
+                .map_or(rule.as_str(), |(k, _)| k)
+                .trim();
+            if !crate::frontmatter::is_plain_key(key) {
+                return Err(format!(
+                    "tasks.hide_fields: {rule:?} needs a frontmatter key (letters, digits, - and _), optionally =value"
+                ));
+            }
+        }
         self.mail.validate()?;
         for t in &self.templates.wiki {
             let from = t.bases_from.trim_matches('/');
@@ -1052,6 +1070,8 @@ impl Default for Tasks {
             waiting_workdays: 3,
             id_pattern: "{code}-T{nn}".into(),
             code_field: "code".into(),
+            hide_paths: Vec::new(),
+            hide_fields: Vec::new(),
         }
     }
 }

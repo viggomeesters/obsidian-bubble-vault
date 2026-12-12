@@ -421,3 +421,23 @@ test("fix guard plans the link updates of a rename", () => {
   const hidden = [...files, { path: "a/.h", kind: "folder" }];
   assert.match(wasm.fixGuard("", snapshot(hidden), rename) ?? "", /a holds the hidden folder a\/\.h/);
 });
+
+test("taskHidden applies the profile's folders and hide rules to frontmatter", () => {
+  const toml = [
+    "[folders]",
+    'templates = "system/templates"',
+    "[tasks]",
+    'hide_paths = ["old"]',
+    'hide_fields = ["owner=ai", "linked"]',
+  ].join("\n");
+  const notes: [string, Record<string, unknown>][] = [
+    ["dossiers/a/t/t.md", { type: "task" }],
+    ["dossiers/a/t2/t2.md", { type: "task", owner: "ai" }],
+    ["dossiers/a/t3/t3.md", { type: "task", linked: ["X-1"] }],
+    ["dossiers/a/t4/t4.md", { type: "task", linked: [] }],
+    ["dossiers/a/.original/t.md", { type: "task" }],
+    ["system/templates/task.md", { type: "task" }],
+    ["old/t.md", { type: "task" }],
+  ];
+  assert.deepEqual(Array.from(wasm.taskHidden(toml, JSON.stringify(notes))), [0, 1, 1, 0, 1, 1, 1]);
+});

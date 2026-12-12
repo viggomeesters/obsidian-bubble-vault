@@ -260,6 +260,13 @@ export const core = {
   taskShift(toml: string, shift: Shift, today: string): string {
     return init().taskShift(toml, shift, today);
   },
+  /**
+   * Whether task lists leave each task out: hidden, ignored or templates
+   * folders, `tasks.hide_paths` and `tasks.hide_fields` of the profile.
+   */
+  taskHidden(toml: string, notes: [string, Record<string, unknown>][]): boolean[] {
+    return Array.from(init().taskHidden(toml, JSON.stringify(notes)), (b) => b === 1);
+  },
   /** The Review group of an open task; null when it is planned later. */
   taskReview(plan: string, assigned: boolean, today: string): ReviewGroup | null {
     return (init().taskReview(plan, assigned, today) || null) as ReviewGroup | null;

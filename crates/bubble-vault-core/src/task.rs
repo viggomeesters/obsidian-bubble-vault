@@ -879,7 +879,7 @@ pub fn list<'a>(
     let date = |v: &Option<String>| v.as_deref().and_then(|v| Date::parse(v.trim()).ok());
     let mut out: Vec<Listed> = notes
         .into_iter()
-        .filter(|(_, text)| is_task(text))
+        .filter(|(path, text)| is_task(text) && !hidden_note(profile, path, text))
         .filter_map(|(path, text)| {
             let i = info(profile, text);
             let closed = i
@@ -913,6 +913,39 @@ pub fn list<'a>(
         key(a).cmp(&key(b)).then_with(|| a.path.cmp(&b.path))
     });
     out
+}
+
+/// True when task lists leave the task at `path` out: it sits in a hidden,
+/// ignored or templates folder or under `tasks.hide_paths`, or a frontmatter
+/// value matches `tasks.hide_fields`. `values(key)` gives the key's values
+/// (one for a plain value, the items of a list); `None` when it is missing.
+pub fn hidden(profile: &Profile, path: &str, values: impl Fn(&str) -> Option<Vec<String>>) -> bool {
+    let under = |folder: &str| {
+        let folder = folder.trim_matches('/');
+        !folder.is_empty() && (path == folder || path.starts_with(&format!("{folder}/")))
+    };
+    if crate::rules::is_skipped(path, &profile.folders.ignore)
+        || under(&profile.folders.templates)
+        || profile.tasks.hide_paths.iter().any(|f| under(f))
+    {
+        return true;
+    }
+    profile.tasks.hide_fields.iter().any(|rule| {
+        let (key, want) = match rule.split_once('=') {
+            Some((k, v)) => (k.trim(), Some(v.trim())),
+            None => (rule.trim(), None),
+        };
+        let items = values(key).unwrap_or_default();
+        match want {
+            Some(want) => items.iter().any(|v| v.trim() == want),
+            None => items.iter().any(|v| !v.trim().is_empty()),
+        }
+    })
+}
+
+/// [`hidden`] for a note's text.
+pub fn hidden_note(profile: &Profile, path: &str, text: &str) -> bool {
+    hidden(profile, path, |key| frontmatter::list(text, key))
 }
 
 /// The first level-one heading of the body, else the file name without
@@ -1449,6 +1482,40 @@ mod tests {
         assert_eq!(
             bucket(d("2026-12-09"), d("2026-12-03"), today),
             Bucket::Today
+        );
+    }
+
+    #[test]
+    fn list_leaves_out_hidden_tasks() {
+        let mut p = Profile::default();
+        p.folders.templates = "system/templates".into();
+        p.tasks.hide_paths = vec!["old/sources/".into()];
+        p.tasks.hide_fields = vec!["owner=ai".into(), "external_items".into()];
+        let today = Date::parse("2026-12-03").unwrap();
+        let task =
+            |extra: &str| format!("---\ntype: task\nstatus: \"🔴 to-do\"\n{extra}---\n\n# T\n");
+        let notes = [
+            ("a/keep.md", task("")),
+            ("a/keep-other-owner.md", task("owner: me\n")),
+            ("a/keep-empty-list.md", task("external_items: []\n")),
+            ("a/ai.md", task("owner: ai\n")),
+            ("a/linked.md", task("external_items:\n  - ADO-1\n")),
+            ("a/.original/old.md", task("")),
+            ("archive/x/old.md", task("")),
+            ("system/templates/task.md", task("")),
+            ("old/sources/x/x.md", task("")),
+            ("old/sources-not/x.md", task("")),
+        ];
+        let listed = list(&p, notes.iter().map(|(a, b)| (*a, b.as_str())), today, true);
+        let paths: Vec<&str> = listed.iter().map(|l| l.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "a/keep-empty-list.md",
+                "a/keep-other-owner.md",
+                "a/keep.md",
+                "old/sources-not/x.md"
+            ]
         );
     }
 

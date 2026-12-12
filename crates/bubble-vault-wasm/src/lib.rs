@@ -377,6 +377,31 @@ pub fn task_review(plan: &str, assigned: bool, today: &str) -> Result<String, Js
         .to_string())
 }
 
+/// For each `[path, frontmatter]` pair in `notes_json`, whether task lists
+/// leave the task out (`task::hidden`): one profile parse for the batch.
+#[wasm_bindgen(js_name = taskHidden)]
+pub fn task_hidden(toml: &str, notes_json: &str) -> Result<Vec<u8>, JsError> {
+    let p = profile(toml)?;
+    let notes: Vec<(String, serde_json::Map<String, serde_json::Value>)> =
+        serde_json::from_str(notes_json).map_err(js)?;
+    let plain = |v: &serde_json::Value| match v {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(s) => Some(s.clone()),
+        other => Some(other.to_string()),
+    };
+    Ok(notes
+        .iter()
+        .map(|(path, fm)| {
+            u8::from(task::hidden(&p, path, |key| {
+                fm.get(key).map(|v| match v {
+                    serde_json::Value::Array(items) => items.iter().filter_map(plain).collect(),
+                    other => plain(other).into_iter().collect(),
+                })
+            }))
+        })
+        .collect())
+}
+
 /// The wiki note a capture made while `from` is open goes in, or null for
 /// the inbox.
 #[wasm_bindgen(js_name = captureOwner)]

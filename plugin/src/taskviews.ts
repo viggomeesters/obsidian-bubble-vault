@@ -102,7 +102,7 @@ interface Task {
 }
 
 /** A short local date such as "ma 7 dec", or "—". */
-function shortDate(day: string, locale: string): string {
+export function shortDate(day: string, locale: string): string {
 	if (!day) return "—";
 	return new Date(`${day}T00:00:00Z`).toLocaleDateString(locale, {
 		weekday: "short",
@@ -113,7 +113,7 @@ function shortDate(day: string, locale: string): string {
 }
 
 /** A note's title: frontmatter `title`, else its first H1, else the fallback. */
-function noteTitle(cache: CachedMetadata | null, fallback: string): string {
+export function noteTitle(cache: CachedMetadata | null, fallback: string): string {
 	const named: unknown = cache?.frontmatter?.title;
 	const plain = typeof named === "string" ? plainTitle(named) : "";
 	if (plain) return plain;
@@ -122,7 +122,7 @@ function noteTitle(cache: CachedMetadata | null, fallback: string): string {
 }
 
 /** Today in local time, YYYY-MM-DD. */
-function todayText(): string {
+export function todayText(): string {
 	return stamp(new Date()).slice(0, 10);
 }
 

@@ -94,6 +94,8 @@ enum Kind {
     Folders,
     /// A list of frontmatter keys.
     Fields,
+    /// A list of `key` or `key=value` entries.
+    FieldMatches,
     Field,
     Callout,
     Flag,
@@ -116,7 +118,8 @@ fn kind(key: &str) -> Option<Kind> {
         | "folders.system" => Kind::Folder,
         "folders.templates" => Kind::OptionalFolder,
         "layers.raw" | "layers.wiki" => Kind::Layer,
-        "folders.ignore" => Kind::Folders,
+        "folders.ignore" | "tasks.hide_paths" => Kind::Folders,
+        "tasks.hide_fields" => Kind::FieldMatches,
         "templates.project_meta" => Kind::Fields,
         "naming.case" => Kind::Case,
         "links.aliases" => Kind::Aliases,
@@ -190,6 +193,14 @@ pub fn values(p: &Profile) -> Vec<(String, Setting)> {
         ("layers.wiki", text(&p.layers.wiki)),
         ("tasks.id_pattern", text(&p.tasks.id_pattern)),
         ("tasks.code_field", text(&p.tasks.code_field)),
+        (
+            "tasks.hide_paths",
+            Setting::List(p.tasks.hide_paths.clone()),
+        ),
+        (
+            "tasks.hide_fields",
+            Setting::List(p.tasks.hide_fields.clone()),
+        ),
         ("layers.raw_id_pattern", text(&p.layers.raw_id_pattern)),
         ("layers.adopt_bubble", Setting::Flag(p.layers.adopt_bubble)),
         ("ai.wiki_prompt", text(&p.ai.wiki_prompt)),
@@ -274,7 +285,29 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
             }
             Ok(Value::Array(array))
         }
-        (Kind::Flag | Kind::Folders | Kind::Fields, _)
+        (Kind::FieldMatches, Setting::List(items)) => {
+            let mut array = Array::new();
+            for item in items.iter().map(|i| i.trim()).filter(|i| !i.is_empty()) {
+                let (name, value) = match item.split_once('=') {
+                    Some((k, v)) => (k.trim(), Some(v.trim())),
+                    None => (item, None),
+                };
+                if !is_plain_key(name) {
+                    return Err(bad(
+                        key,
+                        &format!(
+                            "{item:?}: use a key of letters, digits, - and _, optionally =value"
+                        ),
+                    ));
+                }
+                array.push(match value {
+                    Some(v) => format!("{name}={v}"),
+                    None => name.to_string(),
+                });
+            }
+            Ok(Value::Array(array))
+        }
+        (Kind::Flag | Kind::Folders | Kind::Fields | Kind::FieldMatches, _)
         | (_, Setting::Flag(_) | Setting::List(_)) => Err(bad(key, "wrong kind of value")),
         (kind, Setting::Text(text)) => {
             // A prompt keeps its line breaks and indentation as typed.
@@ -336,7 +369,7 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
                         profile.tasks.states.iter().map(|s| s.id.as_str()).collect();
                     one_of(text, &ids)
                 }
-                Kind::Flag | Kind::Folders | Kind::Fields => unreachable!(),
+                Kind::Flag | Kind::Folders | Kind::Fields | Kind::FieldMatches => unreachable!(),
             }
         }
     }
@@ -667,9 +700,42 @@ mod tests {
     }
 
     #[test]
+    fn hide_fields_take_keys_and_key_values() {
+        let out = set(
+            "",
+            "tasks.hide_fields",
+            Some(Setting::List(vec![
+                " uitvoerder = ai ".into(),
+                "external".into(),
+                "".into(),
+            ])),
+        )
+        .unwrap();
+        assert!(
+            out.contains(r#"hide_fields = ["uitvoerder=ai", "external"]"#),
+            "{out}"
+        );
+        assert!(matches!(
+            set(
+                "",
+                "tasks.hide_fields",
+                Some(Setting::List(vec!["bad key=x".into()]))
+            ),
+            Err(SettingError::BadValue { .. })
+        ));
+        let out = set(
+            "",
+            "tasks.hide_paths",
+            Some(Setting::List(vec!["old/sources/".into()])),
+        )
+        .unwrap();
+        assert!(out.contains(r#"hide_paths = ["old/sources"]"#), "{out}");
+    }
+
+    #[test]
     fn values_cover_every_setting() {
         let list = values(&Profile::default());
-        assert_eq!(list.len(), 32 + RULE_IDS.len());
+        assert_eq!(list.len(), 34 + RULE_IDS.len());
         for (key, _) in &list {
             assert!(kind(key).is_some(), "{key}");
         }

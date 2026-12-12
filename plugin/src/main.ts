@@ -41,7 +41,14 @@ import {
 	type Shift,
 } from "./core.ts";
 import { registerBlocks } from "./blocks.ts";
-import { registerTaskViews } from "./taskviews.ts";
+import { noteTitle, registerTaskViews } from "./taskviews.ts";
+import {
+	COCKPIT_BLOCK,
+	COCKPIT_VIEW,
+	CockpitBlock,
+	CockpitView,
+	type Dossier,
+} from "./cockpit.ts";
 import { log, logError, startLog } from "./log.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
 import {
@@ -92,6 +99,10 @@ export default class BubbleVaultPlugin extends Plugin {
 		this.register(() => startLog(null));
 		this.registerView(VIEW_TYPE, (leaf) => new ActionsView(leaf, this));
 		registerTaskViews(this);
+		this.registerView(COCKPIT_VIEW, (leaf) => new CockpitView(leaf, this));
+		this.registerMarkdownCodeBlockProcessor(COCKPIT_BLOCK, (source, el, ctx) => {
+			ctx.addChild(new CockpitBlock(this, el, source, ctx));
+		});
 		this.registerView(
 			CHECKER_VIEW,
 			(leaf) =>
@@ -120,6 +131,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			id: "open-sidebar",
 			name: "Open sidebar",
 			callback: () => void this.showSidebar(),
+		});
+		this.addRibbonIcon("list-checks", "Task cockpit", () => void this.showCockpit());
+		this.addCommand({
+			id: "tasks.cockpit",
+			name: "Open task cockpit",
+			callback: () => void this.showCockpit(),
 		});
 		this.addCommand({
 			id: "note.fix",
@@ -816,6 +833,63 @@ export default class BubbleVaultPlugin extends Plugin {
 		return notes;
 	}
 
+	/** Open the task cockpit, or reveal it when it is open already. */
+	async showCockpit(): Promise<void> {
+		const open = this.app.workspace.getLeavesOfType(COCKPIT_VIEW)[0];
+		const leaf = open ?? this.app.workspace.getLeaf("tab");
+		if (!open) await leaf.setViewState({ type: COCKPIT_VIEW, active: true });
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	/** Every dossier and contact wiki (a folder note of kind wiki), by title. */
+	wikis(toml: string): Dossier[] {
+		const out: Dossier[] = [];
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			if (file.basename !== file.parent?.name) continue;
+			if (core.noteKind(toml, file.path) !== "wiki") continue;
+			out.push({
+				title: noteTitle(this.app.metadataCache.getFileCache(file), file.basename),
+				path: file.path,
+			});
+		}
+		return out.sort((a, b) => a.title.localeCompare(b.title));
+	}
+
+	/**
+	 * A new task from the cockpit: in the dossier of the wiki `owner`, or in
+	 * the inbox when it is null, with an optional plan date, logged as a bubble.
+	 */
+	async createTask(title: string, owner: string | null, plan: string): Promise<TFile | null> {
+		const profile = await this.profile();
+		if (!profile) return null;
+		try {
+			const at = stamp(new Date());
+			const planned = core.planCapture(
+				profile.toml,
+				true,
+				title,
+				at,
+				this.vaultPaths(),
+				vaultBase(this.app),
+				owner ?? undefined,
+				owner ? this.ownerCategory(profile.toml, owner) : undefined,
+			);
+			const content = plan
+				? core.taskDate(profile.toml, planned.content, "plan", plan, "", at)
+				: planned.content;
+			const folder = planned.path.slice(0, planned.path.lastIndexOf("/"));
+			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
+				await this.app.vault.createFolder(folder);
+			}
+			const file = await this.app.vault.create(planned.path, content);
+			new Notice(`Task created: ${file.basename}`);
+			return file;
+		} catch (error) {
+			fail(error);
+			return null;
+		}
+	}
+
 	/** Set the status; asks for the state and an optional reason when missing. */
 	async taskStatus(state?: string, reason?: string, path?: string): Promise<void> {
 		const target = this.target(path);
@@ -1192,6 +1266,8 @@ export default class BubbleVaultPlugin extends Plugin {
 				return this.moveNote(params.to, file);
 			case "note.assign":
 				return this.toOwner(true, params.to || undefined, file);
+			case "tasks.cockpit":
+				return this.showCockpit();
 			case "check.note":
 				return this.check("note");
 			case "check.folder":
