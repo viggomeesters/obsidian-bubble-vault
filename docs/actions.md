@@ -46,7 +46,7 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 
 ## Task cockpit
 
-The task cockpit shows the open tasks of the whole vault (command or ribbon icon *Task cockpit*), or of one dossier as a code block in its wiki:
+The task cockpit (always in English) shows the open tasks of the whole vault (command or ribbon icon *Task cockpit*), or of one dossier as a code block in its wiki:
 
 ````markdown
 ```bubble-tasks
