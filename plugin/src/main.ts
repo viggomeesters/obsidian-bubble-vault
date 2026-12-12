@@ -54,7 +54,8 @@ import {
 	imageExtension,
 	imagePath,
 	inActivity,
-	mimeExtension,
+	type ClipboardImage,
+	clipboardImages,
 } from "./images.ts";
 import { hotkeyLabel, submitOnEnter } from "./keys.ts";
 import { checkReport, fixState, looseMessage } from "./state.ts";
@@ -988,7 +989,7 @@ export default class BubbleVaultPlugin extends Plugin {
 	}
 
 	/** Plan the task on a date relative to today, such as next Monday. */
-	async taskShift(shift: Shift, path?: string): Promise<void> {
+	async taskShift(shift: Shift, path?: string, reason = ""): Promise<void> {
 		const profile = await this.profile();
 		if (!profile) return;
 		let date: string;
@@ -998,7 +999,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			fail(error);
 			return;
 		}
-		await this.taskDate("plan", date, path, "");
+		await this.taskDate("plan", date, path, reason);
 	}
 
 	/** Turn the selected lines into a new task with a link back. */
@@ -1387,25 +1388,6 @@ function navigationTiles(block: HTMLElement, icon: string): void {
 		setIcon(span, icon);
 		link.prepend(span);
 	}
-}
-
-interface ClipboardImage {
-	file: File;
-	ext: string;
-}
-
-/**
- * The image files on the clipboard, with their extension. None when the
- * clipboard also holds HTML: Office and Numbers add a picture of copied text.
- */
-function clipboardImages(data: DataTransfer | null): ClipboardImage[] {
-	const images: ClipboardImage[] = [];
-	if (data?.types.includes("text/html")) return images;
-	for (const file of Array.from(data?.files ?? [])) {
-		const ext = mimeExtension(file.type) ?? imageExtension(file.name);
-		if (ext) images.push({ file, ext });
-	}
-	return images;
 }
 
 /** Node's file reading and home folder on desktop; null on mobile. */

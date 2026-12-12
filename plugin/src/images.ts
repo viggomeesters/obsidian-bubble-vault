@@ -112,3 +112,22 @@ export function inActivity(
 	}
 	return last === target;
 }
+
+export interface ClipboardImage {
+	file: File;
+	ext: string;
+}
+
+/**
+ * The image files on the clipboard, with their extension. None when the
+ * clipboard also holds HTML: Office and Numbers add a picture of copied text.
+ */
+export function clipboardImages(data: DataTransfer | null): ClipboardImage[] {
+	const images: ClipboardImage[] = [];
+	if (data?.types.includes("text/html")) return images;
+	for (const file of Array.from(data?.files ?? [])) {
+		const ext = mimeExtension(file.type) ?? imageExtension(file.name);
+		if (ext) images.push({ file, ext });
+	}
+	return images;
+}
