@@ -85,7 +85,7 @@ USAGE:
   bvault wiki new <title> --vault <dir> --in <folder> [--at <YYYY-MM-DDTHH:MM>]
                 [--dry-run] [--allow-findings] [--json]
   bvault processed <note> --vault <dir> --target <wiki>[#Heading] [--on <YYYY-MM-DD>]
-                [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--allow-findings] [--json]
+                [--at <YYYY-MM-DDTHH:MM>] [--dry-run] [--allow-findings] [--json]
   bvault adopt plan --vault <dir> [--include-ignored]
   bvault adopt apply <plan.json> --vault <dir> [--dry-run] [--allow-findings] [--json]
   bvault adopt recover --vault <dir> [--dry-run] [--json]

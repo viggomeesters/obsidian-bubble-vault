@@ -1,10 +1,9 @@
 //! `bvault processed <note> --target <wiki>[#Heading]`: mark a source as
 //! processed into a wiki, through the same check and transaction as `apply`.
 
-use bubble_vault_core::activity::{Bubble, Speaker};
 use bubble_vault_core::date::Date;
 use bubble_vault_core::move_note::owner_wiki;
-use bubble_vault_core::processed::{self, Processed, link_name};
+use bubble_vault_core::processed::{self, Processed};
 use bubble_vault_core::{Change, WriteSet, frontmatter};
 use bubble_vault_fs::{check_relative, inside};
 
@@ -53,29 +52,18 @@ pub(crate) fn processed(flags: &Flags, note: &str) -> Result<Exit, String> {
             _ => stamp.at.date,
         },
     };
-    let wiki_text = snap
-        .notes
-        .get(&wiki)
-        .ok_or_else(|| format!("{wiki} is missing"))?;
-    let invocation = processed::invocation(&crate::expect::sha256(link_name(note)));
+    // The wiki only has to exist; it is not changed.
+    if !snap.notes.contains_key(&wiki) {
+        return Err(format!("{wiki} is missing"));
+    }
     let request = Processed {
         note,
         text,
         wiki: &wiki,
-        wiki_text,
         heading,
         on,
-        bubble: Bubble {
-            at: stamp.at,
-            speaker: Speaker::Human,
-            author: flags.get("author").unwrap_or(&profile.author),
-            source: "Processed",
-            text: "",
-        },
-        time_unknown: !stamp.known,
-        invocation: &invocation,
     };
-    let changes: Vec<Change> = processed::plan(&profile, &request).map_err(|e| e.to_string())?;
+    let changes: Vec<Change> = processed::plan(&request).map_err(|e| e.to_string())?;
     let plan = WriteSet { changes };
     writes::apply_plan(flags, &root, &profile, &plan, &[], Some((note, text)))
 }

@@ -59,7 +59,7 @@ fn run(v: &Path, target: &str, at: &str) -> Output {
 }
 
 #[test]
-fn marks_the_source_and_bubbles_the_wiki_once() {
+fn marks_the_source_and_leaves_the_wiki_alone() {
     let v = vault("once", &[SRC, HOUSE]);
     let out = run(&v, "dossiers/house#Roof", "2026-12-05T10:00");
     assert!(out.status.success(), "{out:?}");
@@ -71,11 +71,8 @@ fn marks_the_source_and_bubbles_the_wiki_once() {
     assert!(src.contains("wiki_processed_on: \"2026-12-05\""), "{src}");
     assert!(src.contains("wiki_target: \"[[house#Roof]]\""), "{src}");
     let wiki = read(&v, HOUSE.0);
-    assert_eq!(
-        wiki.matches("Processed [[20261201-call]]").count(),
-        1,
-        "{wiki}"
-    );
+    assert_eq!(wiki, HOUSE.1, "the wiki gets no bubble");
+    assert_eq!(report["changes"].as_array().unwrap().len(), 1);
 
     // Again, a day later and via the wiki note: nothing changes.
     let out = run(&v, "dossiers/house/house.md#Roof", "2026-12-06T09:00");
@@ -107,7 +104,7 @@ fn on_sets_the_day_and_dry_run_writes_nothing() {
     assert!(out.status.success(), "{out:?}");
     let report = json(&out);
     assert_eq!(report["applied"], false);
-    assert_eq!(report["changes"].as_array().unwrap().len(), 2);
+    assert_eq!(report["changes"].as_array().unwrap().len(), 1);
     assert_eq!(read(&v, SRC.0), SRC.1);
     let out = bvault(
         &v,
@@ -152,7 +149,8 @@ fn refuses_a_target_that_is_no_wiki_and_a_stale_hash() {
 }
 
 #[test]
-fn a_repeat_by_someone_else_adds_nothing_and_a_missing_wiki_is_named() {
+fn a_repeat_adds_nothing_and_a_missing_wiki_is_named() {
+    // --author is still accepted (every command takes any --name value) and has no effect.
     let v = vault("author", &[SRC, HOUSE]);
     assert!(
         run(&v, "dossiers/house", "2026-12-05T10:00")
