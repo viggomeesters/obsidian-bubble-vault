@@ -518,9 +518,14 @@ class Cockpit {
 	}
 
 	/** Ask why (and a date when `date` is set); null when cancelled. */
-	private ask(text: Text, title: string, path: string, date: DateAsk | null): Promise<Answer | null> {
+	private ask(
+		text: Text,
+		title: string,
+		task: CockpitTask,
+		date: DateAsk | null,
+	): Promise<Answer | null> {
 		return new Promise((resolve) =>
-			new ReasonModal(this.app, this.plugin, text, title, path, date, resolve).open(),
+			new ReasonModal(this.app, this.plugin, text, title, task, date, resolve).open(),
 		);
 	}
 
@@ -706,7 +711,7 @@ class Cockpit {
 			(title: string, run: (reason: string, date: string) => Promise<unknown>, date?: DateAsk) =>
 			() =>
 				busy(async () => {
-					const answer = await this.ask(text, title, path, date ?? null);
+					const answer = await this.ask(text, title, task, date ?? null);
 					if (answer) await run(answer.reason, answer.date);
 				});
 
@@ -1026,8 +1031,8 @@ class ReasonModal extends Modal {
 		private readonly plugin: BubbleVaultPlugin,
 		private readonly text: Text,
 		private readonly title: string,
-		/** The task the screenshots belong to. */
-		private readonly path: string,
+		/** The task the action and the screenshots belong to. */
+		private readonly task: CockpitTask,
 		private readonly date: DateAsk | null,
 		private readonly resolve: (answer: Answer | null) => void,
 	) {
@@ -1036,6 +1041,13 @@ class ReasonModal extends Modal {
 
 	onOpen(): void {
 		this.titleEl.setText(this.title);
+		// Which task this is for: the popup covers the cockpit.
+		const about = this.contentEl.createDiv({ cls: "bv-ck-reason-task" });
+		about.createDiv({ cls: "bv-ck-reason-title", text: this.task.title });
+		about.createDiv({
+			cls: "bv-ck-reason-meta",
+			text: [this.task.dossier || this.text.inbox, this.task.status].filter(Boolean).join(" · "),
+		});
 		this.modalEl.addClass("bv-modal", "bv-ck-reason");
 		let day = this.date?.current ?? "";
 		if (this.date) {
@@ -1092,12 +1104,12 @@ class ReasonModal extends Modal {
 		try {
 			for (const image of images) {
 				embeds.push(
-					await this.plugin.saveImage(await image.file.arrayBuffer(), image.file.name, image.ext, this.path),
+					await this.plugin.saveImage(await image.file.arrayBuffer(), image.file.name, image.ext, this.task.file.path),
 				);
 			}
 		} catch (error) {
 			// Without its screenshot the reason would be incomplete: change nothing.
-			void logError("tasks.cockpit", error, this.path);
+			void logError("tasks.cockpit", error, this.task.file.path);
 			new Notice(this.text.reasonImageFailed);
 			this.resolve(null);
 			return;
