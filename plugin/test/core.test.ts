@@ -449,3 +449,13 @@ test("captureOwners matches captureOwner for a batch", () => {
     null,
   ]);
 });
+
+test("pendingEvents lists events not yet processed, or changed since", () => {
+  const notes: [string, Record<string, unknown>][] = [
+    ["dossiers/house/20261201-a/20261201-a.md", { wiki_status: "pending" }],
+    ["dossiers/house/20261202-b/20261202-b.md", { wiki_status: "processed", wiki_processed_on: "2026-12-03" }],
+    ["dossiers/house/20261203-c/20261203-c.md", { wiki_status: "processed", wiki_processed_on: "2026-12-03", updated: "2026-12-05" }],
+    ["dossiers/house/house.md", {}],
+  ];
+  assert.deepEqual(Array.from(wasm.pendingEvents("", JSON.stringify(notes))), [1, 0, 1, 0]);
+});

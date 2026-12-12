@@ -41,24 +41,15 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 | Assign to dossier | `note.assign` | Moves an event or task into a dossier or contact wiki |
 | AI prompt | `note.ai-prompt` | Copies a prompt to process the unprocessed events of a wiki, or one event, into the wiki |
 | Check | `check.note`, `check.folder`, `check.vault` | Runs the rules in the checker panel |
-| Task cockpit | `tasks.cockpit` | Opens the task cockpit in a tab (also the ribbon icon) |
+| Task cockpit | `tasks.cockpit` | Opens the cockpit (tasks and unprocessed events) in a tab, also the ribbon icon |
 | Check report | `report.folder`, `report.vault` | Runs the rules on a folder (and below it) or the whole vault and keeps the findings as a note in the inbox |
 
-## Task cockpit
+## Cockpit
 
-The task cockpit (always in English) shows the open tasks of the whole vault (command or ribbon icon *Task cockpit*), or of one dossier as a code block in its wiki:
+One place to work from (command *Open task cockpit* or the ribbon icon), always in English, with two tabs:
 
-````markdown
-```bubble-tasks
-```
-````
-
-The block shows the tasks of the dossier or contact wiki the note belongs to (its folder and below), and New task puts a task there; `scope: vault` in the block shows the whole vault. Place it outside a callout: a summary callout squeezes it into a narrow column.
-
-- **Tiles**: Today, Overdue, Waiting, No date and Open. Click one to see only its tasks; click again for all.
-- **Focus** groups the open tasks into Overdue (plan date or deadline before today), Today, Next 7 days, Waiting on, No plan date, Later and Backlog. **Status** groups them per profile state; **Dossier** (vault-wide only) per owning wiki, the inbox last. **Recently closed** lists the ten closed tasks whose notes changed last. A dossier without tasks shows one line with the New task button.
-- **Row buttons**: the round check closes the task with the done state (it asks for an optional reason) or reopens a closed one; Start sets in progress, the arrow plans the next workday, the hourglass is Wait. The ⋯ menu sets any status, plans today, next Monday or a picked date, clears the plan date, sets a deadline, assigns an inbox task to a dossier and opens the note.
-- **New task** asks for the task, a dossier (vault-wide; empty means the inbox) and an optional plan date. In a dossier's block the task goes in that dossier. No bubble is added to the wiki.
+- **Tasks**: the open tasks of the vault. Tiles (Today, Overdue, Waiting, No date, Open) filter the list. **Focus** groups the tasks into Overdue (plan date or deadline before today), Today, Next 7 days, Waiting on, No plan date, Later and Backlog; **Status** groups them per profile state; **Dossier** per owning wiki, the inbox last. **Recently closed** lists the ten closed tasks whose notes changed last. The round check closes a task with the done state (optional reason) or reopens it; Start sets in progress, the arrow plans the next workday, the hourglass is Wait; the ⋯ menu sets any status, plans today, next Monday or a picked date, clears the plan date, sets a deadline, assigns an inbox task and opens the note. **New task** asks for the task, a dossier (empty: the inbox) and an optional plan date.
+- **Events**: the events not yet processed into their dossier's wiki (`wiki_status` is not `processed`, or the note changed after `wiki_processed_on`), per dossier, largest first. Each dossier has buttons to open its wiki and to copy the AI prompt that processes these events. Open tasks stay on the Tasks tab; a closed task whose outcome is not in the wiki yet is listed. Events in the inbox are left to the inbox round.
 
 Every button writes through the same core actions as the commands and `bvault task`, so each change is logged as a bubble on the task. The cockpit leaves out tasks in hidden, ignored and templates folders, and those that `tasks.hide_paths` and `tasks.hide_fields` hide (see [profile.md](profile.md)); `bvault task list` leaves out the same tasks.
 
