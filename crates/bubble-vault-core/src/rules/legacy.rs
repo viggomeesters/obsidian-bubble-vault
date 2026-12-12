@@ -34,10 +34,20 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     // Asked only for a note with an old `source_path`, so a plain scan.
     let exists = |p: &str| snapshot.entries.iter().any(|e| e.path == p);
     for (path, text) in &snapshot.notes {
-        if note_kind(profile, path) != Some(NoteKind::Event) && !system_event(profile, path) {
-            continue;
-        }
-        let Some((after, parts)) = clean(profile, text, &exists) else {
+        let found =
+            if note_kind(profile, path) == Some(NoteKind::Event) || system_event(profile, path) {
+                clean(profile, text, &exists)
+            } else if super::layout::in_event_package(path)
+                && !super::is_skipped(path, &profile.folders.ignore)
+                // A raw package keeps its source as it was.
+                && super::layers::package_of(profile, path).is_none()
+            {
+                // Another note in an event package: only the migration traces.
+                clean_package_note(text)
+            } else {
+                None
+            };
+        let Some((after, parts)) = found else {
             continue;
         };
         let fix = WriteSet::single(Change::Replace {
@@ -84,7 +94,7 @@ pub(crate) fn clean(
 ) -> Option<(String, Vec<&'static str>)> {
     let title = title(text);
     let mut parts = Vec::new();
-    let (mut note, migration_keys) = legacy_migration::clean_keys(text, exists);
+    let (mut note, migration_keys) = legacy_migration::clean_keys(text, Some(exists));
     if migration_keys {
         parts.push("migration keys");
     }
@@ -131,6 +141,26 @@ pub(crate) fn clean(
         return None;
     }
     Some((format!("{head}{body}"), parts))
+}
+
+/// A note inside an event package that is not its event note: its dead
+/// migration keys, comments and previous-version links go. Its
+/// `source_path` stays (such notes often keep a source from an outside
+/// archive), and the rest of `clean` is about the event note itself.
+fn clean_package_note(text: &str) -> Option<(String, Vec<&'static str>)> {
+    let mut parts = Vec::new();
+    let (note, keys) = legacy_migration::clean_keys(text, None);
+    if keys {
+        parts.push("migration keys");
+    }
+    let body_start = match frontmatter::body(&note) {
+        Some(body) if note.ends_with(body) => note.len() - body.len(),
+        _ => 0,
+    };
+    let (head, body) = note.split_at(body_start);
+    let (body, found) = legacy_migration::clean_lines(body);
+    parts.extend(found);
+    (!parts.is_empty()).then(|| (format!("{head}{body}"), parts))
 }
 
 /// The text of the first `# ` heading.
@@ -316,6 +346,38 @@ mod tests {
     }
 
     #[test]
+    fn raw_packages_are_left_alone() {
+        use super::super::{Entry, EntryKind};
+        let mut profile = Profile::default();
+        profile.layers.raw = "raw".into();
+        let note = "---\nrequest_sha256: ab\n---\n# S\n";
+        let paths = [
+            "dossiers/x/raw/20261118-src/20261118-src.md",
+            "dossiers/x/raw/20261118-src/other.md",
+        ];
+        let snap = Snapshot {
+            entries: paths
+                .iter()
+                .map(|p| Entry {
+                    path: (*p).into(),
+                    kind: EntryKind::File,
+                })
+                .collect(),
+            notes: paths
+                .iter()
+                .map(|p| (p.to_string(), note.to_string()))
+                .collect(),
+            today: Date::new(2026, 12, 2).unwrap(),
+            time: None,
+            snippets: Default::default(),
+            bases: Default::default(),
+            peers: Default::default(),
+            base: None,
+        };
+        assert!(check(&profile, &snap).is_empty());
+    }
+
+    #[test]
     fn only_events_are_reported() {
         use super::super::{Entry, EntryKind};
         use std::collections::BTreeMap;
@@ -324,6 +386,10 @@ mod tests {
             ("dossiers/x/x.md", OLD),
             ("system/tools/20261118-run/20261118-run.md", OLD),
             ("system/tools/tools.md", OLD),
+            (
+                "dossiers/x/20261118-call/notes.md",
+                "---\nrequest_sha256: ab\nsource_path: Documentatie/x.md\n---\n# Notes\n\n### Bijdrage\n`07:39 · Codex · x`\n\nTekst.\n\n> [!quote]- Uitwerking\n> Meer.\n\n## Activity\n\n> [!activity-message|codex] Codex\n> <!-- viggobsidian:activity:v1 kind=result -->\n>\n> Klaar.\n>\n> *— · Codex · x*\n",
+            ),
         ];
         let snap = Snapshot {
             entries: notes
@@ -345,9 +411,20 @@ mod tests {
             base: None,
         };
         let found = check(&Profile::default(), &snap);
-        assert_eq!(found.len(), 2);
+        assert_eq!(found.len(), 3);
         assert_eq!(found[0].path, notes[0].0);
-        assert_eq!(found[1].path, notes[2].0);
+        assert_eq!(found[1].path, notes[4].0);
+        assert_eq!(found[2].path, notes[2].0);
+        // Another note in the package: keys and comments go, the Bijdrage
+        // block stays where it is.
+        let Some(Change::Replace { after, .. }) = found[1].fix.as_ref().map(|f| &f.changes[0])
+        else {
+            panic!("no replace");
+        };
+        assert_eq!(
+            after,
+            "---\nsource_path: Documentatie/x.md\n---\n# Notes\n\n### Bijdrage\n`07:39 · Codex · x`\n\nTekst.\n\n> [!quote]- Uitwerking\n> Meer.\n\n## Activity\n\n> [!activity-message|codex] Codex\n> Klaar.\n>\n> *— · Codex · x*\n"
+        );
         assert!(found[0].fix.is_some());
     }
 }

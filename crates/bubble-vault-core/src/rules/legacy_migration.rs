@@ -27,8 +27,10 @@ const DEAD_KEYS: [&str; 4] = [
 ];
 const CONTRIBUTION: &str = "### Bijdrage";
 
-/// Drop the dead migration keys. `exists` says whether a vault path exists.
-pub(super) fn clean_keys(note: &str, exists: &dyn Fn(&str) -> bool) -> (String, bool) {
+/// Drop the dead migration keys. `exists` says whether a vault path exists;
+/// `None` leaves `source_path` alone (in a note that keeps a source, the path
+/// often names an outside archive).
+pub(super) fn clean_keys(note: &str, exists: Option<&dyn Fn(&str) -> bool>) -> (String, bool) {
     let mut note = note.to_string();
     let mut changed = false;
     for key in DEAD_KEYS {
@@ -43,6 +45,7 @@ pub(super) fn clean_keys(note: &str, exists: &dyn Fn(&str) -> bool) -> (String, 
         .iter()
         .any(|k| frontmatter::has(&note, k));
     if !archived
+        && let Some(exists) = exists
         && let Some(path) = frontmatter::get(&note, "source_path")
         && is_vault_path(&path)
         && !exists(path.trim_end_matches('/'))
@@ -65,12 +68,24 @@ fn is_vault_path(path: &str) -> bool {
         && !path.split('/').any(|s| s == ".." || s == ".")
 }
 
+/// A `> <!-- viggobsidian:… -->` line directly inside a callout; deeper
+/// quotes (a cited copy of an old note) keep theirs.
 fn is_comment(line: &str) -> bool {
-    let rest = line.trim_start_matches(['>', ' ']);
-    line.starts_with('>')
-        && rest.starts_with("<!-- viggobsidian:")
-        && rest.trim_end().ends_with("-->")
-        && rest.matches("-->").count() == 1
+    line.strip_prefix("> ").is_some_and(|rest| {
+        let rest = rest.trim_start_matches(' ');
+        rest.starts_with("<!-- viggobsidian:")
+            && rest.trim_end().ends_with("-->")
+            && rest.matches("-->").count() == 1
+    })
+}
+
+/// The first line of the callout that line `i` belongs to.
+fn callout_start<'a>(lines: &[&'a str], i: usize) -> &'a str {
+    let mut k = i;
+    while k > 0 && bare(lines[k - 1]).starts_with('>') {
+        k -= 1;
+    }
+    bare(lines[k])
 }
 
 fn is_previous_version(line: &str) -> bool {
@@ -104,7 +119,9 @@ pub(super) fn clean_lines(body: &str) -> (String, Vec<&'static str>) {
             continue;
         }
         let line = bare(lines[i]);
-        if is_comment(line) {
+        // Only in a bubble: a comment in another callout, such as a quote
+        // of an old note, stays.
+        if is_comment(line) && callout_start(&lines, i).starts_with("> [!activity-message") {
             drop[i] = true;
             // The empty quote line under it goes too, when the comment
             // opened the bubble or sat between two empty lines.
@@ -497,7 +514,7 @@ mod tests {
     fn dead_keys_go_and_archive_provenance_stays() {
         let none = |_: &str| false;
         let note = "---\ntype: task\nrequest_sha256: ab\nuitvoerder: ai\nsource_path: 15-projects/x/x.md\nsource_observed_sha256: cd\nsource_note: '[[x]]'\nhistory:\n  native-change:a:\n    summary: hi\n    kind: update\nlegacy_source_anchors:\n- Broncontext\nsource: \"vault-process\"\n---\n# X\n";
-        let (after, changed) = clean_keys(note, &none);
+        let (after, changed) = clean_keys(note, Some(&none));
         assert!(changed);
         assert_eq!(
             after,
@@ -511,7 +528,7 @@ mod tests {
             "---\nsource_path: /Users/me/x.md\n---\n",
             "---\nsource_path: C:\\x.md\n---\n",
         ] {
-            let (after, changed) = clean_keys(note, &|p| p == "dossiers/x/x.md");
+            let (after, changed) = clean_keys(note, Some(&|p: &str| p == "dossiers/x/x.md"));
             assert!(!changed, "{note}");
             assert_eq!(after, note);
         }
@@ -533,6 +550,8 @@ mod tests {
             "> <!-- viggobsidian:activity:v1 --> en tekst\n",
             "```\n> <!-- viggobsidian:activity:v1 -->\n```\n",
             "<!-- viggobsidian:activity:v1 -->\n",
+            "> [!quote]- Oude kopie\n> <!-- viggobsidian:activity:v1 kind=result -->\n> Tekst.\n",
+            "> [!activity-message|codex] Codex\n> > [!quote]- Kopie\n> > <!-- viggobsidian:activity:v1 -->\n",
         ] {
             let (after, found) = clean_lines(body);
             assert!(found.is_empty(), "{body}");
