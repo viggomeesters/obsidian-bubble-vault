@@ -4,7 +4,6 @@
 // is logged as a bubble, exactly like the commands and `bvault task`.
 import {
 	ItemView,
-	MarkdownRenderChild,
 	Menu,
 	Modal,
 	Setting,
@@ -13,7 +12,6 @@ import {
 	setIcon,
 	setTooltip,
 	type App,
-	type MarkdownPostProcessorContext,
 	type WorkspaceLeaf,
 } from "obsidian";
 import { core, type ProfileInfo } from "./core.ts";
@@ -36,16 +34,22 @@ import { noteTitle, shortDate, todayText } from "./taskviews.ts";
 import type BubbleVaultPlugin from "./main.ts";
 
 export const COCKPIT_VIEW = "bubble-vault-cockpit";
-export const COCKPIT_BLOCK = "bubble-tasks";
 
 /** Closed tasks shown under Recently closed. */
 const RECENT = 10;
 
 type Mode = "focus" | "status" | "dossier";
+type Area = "tasks" | "events";
 
 const TEXT = {
 	en: {
-		title: "Tasks",
+		title: "Cockpit",
+		areas: { tasks: "Tasks", events: "Events" } satisfies Record<Area, string>,
+		eventsEmpty: "Every event is processed into its wiki.",
+		eventsHint: "Events not yet processed into their dossier's wiki.",
+		aiPrompt: "Copy the AI prompt to process these events",
+		openWiki: "Open the wiki",
+		changedAfter: "Changed after processing",
 		newTask: "New task",
 		tiles: {
 			today: "Today",
@@ -114,6 +118,29 @@ function isTask(fm: unknown): boolean {
 	return typeof type === "string" && type.trim().toLowerCase() === "task";
 }
 
+/**
+ * An event package note: `YYYYMMDD-…/YYYYMMDD-….md`. A cheap first filter;
+ * the core decides whether it is an event that waits to be processed.
+ */
+function isEventPackage(file: { path: string }): boolean {
+	const parts = file.path.split("/");
+	const name = parts.pop()?.replace(/\.md$/, "") ?? "";
+	return /^\d{8}-/.test(name) && parts.pop() === name;
+}
+
+/** An event that waits to be processed into its wiki. */
+interface CockpitEvent {
+	file: TFile;
+	title: string;
+	/** YYYY-MM-DD from `event_date` or the name. */
+	day: string;
+	/** Processed once, changed since. */
+	changed: boolean;
+	/** The owning wiki note. */
+	owner: string;
+	dossier: string;
+}
+
 /** One task as the cockpit shows it. */
 interface CockpitTask extends CockpitItem {
 	file: TFile;
@@ -138,10 +165,7 @@ export interface Dossier {
 	path: string;
 }
 
-/**
- * The cockpit in an element: the whole vault, or only the tasks under
- * `scope` (a folder) with the new task going to `owner`.
- */
+/** The cockpit in an element: the open tasks and the unprocessed events of the vault. */
 class Cockpit {
 	private mode: Mode = "focus";
 	private tile: Tile | null = null;
@@ -149,8 +173,7 @@ class Cockpit {
 	private folded = new Set<string>(["later", "backlog", "recent"]);
 	private readonly refresh = debounce(() => void this.render(), 250, true);
 	private stopped = false;
-	/** The dossier of the block: its wiki and folder; null for the whole vault. */
-	private scope: { folder: string; owner: string } | null = null;
+	private area: Area = "tasks";
 	/** The task paths of the last render, to skip changes that do not matter. */
 	private shown = new Set<string>();
 	/** The day of the last render, to redraw after midnight. */
@@ -159,9 +182,6 @@ class Cockpit {
 	constructor(
 		private readonly plugin: BubbleVaultPlugin,
 		private readonly root: HTMLElement,
-		/** The note of a code block (its capture owner is the scope), or null for the whole vault. */
-		private readonly from: string | null,
-		private readonly embedded: boolean,
 	) {}
 
 	get app(): App {
@@ -174,13 +194,18 @@ class Cockpit {
 		const vault = this.app.vault;
 		// Only a task, or a note that was one at the last render, changes the cockpit.
 		const changed = cache.on("changed", (file, _data, meta) => {
-			if (this.shown.has(file.path) || isTask(meta.frontmatter)) this.refresh();
+			if (this.shown.has(file.path) || isTask(meta.frontmatter) || isEventPackage(file))
+				this.refresh();
 		});
 		const deleted = vault.on("delete", (file) => {
 			if (this.shown.has(file.path)) this.refresh();
 		});
 		const renamed = vault.on("rename", (file, old) => {
-			if (this.shown.has(old) || (file instanceof TFile && isTask(cache.getFileCache(file)?.frontmatter)))
+			if (
+				this.shown.has(old) ||
+				(file instanceof TFile &&
+					(isEventPackage(file) || isTask(cache.getFileCache(file)?.frontmatter)))
+			)
 				this.refresh();
 		});
 		const timer = window.setInterval(() => {
@@ -206,12 +231,11 @@ class Cockpit {
 		if (!profile || this.stopped) return;
 		const info = profile.info;
 		const text = TEXT.en;
-		const owner = this.from ? core.captureOwner(profile.toml, this.from) : null;
-		this.scope = owner ? { folder: owner.slice(0, owner.lastIndexOf("/")), owner } : null;
 		const { open, closed } = this.collect(profile.toml, info);
+		const events = this.events(profile.toml, info);
 		const today = todayText();
 		this.day = today;
-		this.shown = new Set([...open, ...closed].map((t) => t.file.path));
+		this.shown = new Set([...open, ...closed, ...events].map((t) => t.file.path));
 		const roles: Roles = {
 			waiting: info.waitingState,
 			backlog: info.taskStates.find((s) => s.id === "backlog")?.id ?? "",
@@ -225,15 +249,11 @@ class Cockpit {
 		const top = scroller?.scrollTop ?? 0;
 		this.root.empty();
 		this.root.addClass("bv-cockpit");
-		this.root.toggleClass("is-embedded", this.embedded);
 
-		this.head(text, open.length, profile.toml);
-		// A dossier without tasks: one quiet line instead of empty tiles.
-		if (this.embedded && !open.length && !closed.length) {
-			this.root.addClass("is-empty");
-			this.root.querySelector(".bv-ck-head")?.prepend(
-				createSpan({ cls: "bv-ck-empty", text: text.empty }),
-			);
+		this.head(text, profile.toml);
+		this.areas(text, open.length, events.length);
+		if (this.area === "events") {
+			this.drawEvents(text, events);
 			if (scroller) scroller.scrollTop = top;
 			return;
 		}
@@ -293,15 +313,13 @@ class Cockpit {
 		if (scroller) scroller.scrollTop = top;
 	}
 
-	/** The open tasks in scope, and the most recently changed closed ones. */
+	/** The open tasks, and the most recently changed closed ones. */
 	private collect(
 		toml: string,
 		info: ProfileInfo,
 	): { open: CockpitTask[]; closed: CockpitTask[] } {
-		const prefix = this.scope ? `${this.scope.folder}/` : "";
 		const notes: [TFile, Record<string, unknown>][] = [];
 		for (const file of this.app.vault.getMarkdownFiles()) {
-			if (prefix && !file.path.startsWith(prefix)) continue;
 			const fm: unknown =
 				this.app.metadataCache.getFileCache(file)?.frontmatter;
 			if (!isTask(fm)) continue;
@@ -358,6 +376,127 @@ class Cockpit {
 		return { open, closed: recent };
 	}
 
+	/**
+	 * The events that wait to be processed, with an owning wiki; the inbox
+	 * has its own round. An open task is left to the Tasks side; a closed one
+	 * whose outcome is not in the wiki yet is listed.
+	 */
+	private events(toml: string, info: ProfileInfo): CockpitEvent[] {
+		const closed = new Set(
+			info.taskStates.filter((s) => s.closed).flatMap((s) => [s.id, s.label]),
+		);
+		const notes: [TFile, Record<string, unknown>][] = [];
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			if (!isEventPackage(file)) continue;
+			const fm: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter;
+			if (isTask(fm)) {
+				const status: unknown = (fm as Record<string, unknown>)[info.taskField];
+				if (!(typeof status === "string" && closed.has(status.trim()))) continue;
+			}
+			notes.push([file, fm && typeof fm === "object" ? (fm as Record<string, unknown>) : {}]);
+		}
+		let pending: boolean[];
+		try {
+			pending = core.pendingEvents(
+				toml,
+				notes.map(([f, fm]) => [f.path, fm]),
+			);
+		} catch (error) {
+			void logError("tasks.cockpit", error);
+			return [];
+		}
+		const waiting = notes.filter((_, i) => pending[i]);
+		const owners = core.captureOwners(
+			toml,
+			waiting.map(([f]) => f.path),
+		);
+		const out: CockpitEvent[] = [];
+		waiting.forEach(([file, fm], i) => {
+			const owner = owners[i];
+			if (!owner) return;
+			const status = typeof fm.wiki_status === "string" ? fm.wiki_status.trim() : "";
+			out.push({
+				file,
+				title: noteTitle(this.app.metadataCache.getFileCache(file), file.basename),
+				day:
+					dayOf(fm.event_date) ||
+					`${file.basename.slice(0, 4)}-${file.basename.slice(4, 6)}-${file.basename.slice(6, 8)}`,
+				changed: status === "processed",
+				owner,
+				dossier: this.ownerTitle(owner),
+			});
+		});
+		return out;
+	}
+
+	/** The switch between tasks and events, with their counts. */
+	private areas(text: Text, tasks: number, events: number): void {
+		const bar = this.root.createDiv({ cls: "bv-ck-areas" });
+		for (const [area, count] of [
+			["tasks", tasks],
+			["events", events],
+		] as const) {
+			const b = bar.createEl("button", { cls: "bv-ck-area" });
+			b.toggleClass("is-active", this.area === area);
+			b.createSpan({ text: text.areas[area] });
+			b.createSpan({ cls: "bv-ck-count", text: String(count) });
+			b.addEventListener("click", () => {
+				this.area = area;
+				void this.render();
+			});
+		}
+	}
+
+	/** Unprocessed events per dossier: largest first, newest event first. */
+	private drawEvents(text: Text, events: CockpitEvent[]): void {
+		if (!events.length) {
+			this.root.createDiv({ cls: "bv-ck-empty", text: text.eventsEmpty });
+			return;
+		}
+		this.root.createDiv({ cls: "bv-ck-hint", text: text.eventsHint });
+		const groups = new Map<string, CockpitEvent[]>();
+		for (const e of events) groups.set(e.owner, [...(groups.get(e.owner) ?? []), e]);
+		const ordered = [...groups.entries()].sort(
+			([, a], [, b]) => b.length - a.length || a[0].dossier.localeCompare(b[0].dossier),
+		);
+		for (const [owner, items] of ordered) {
+			const section = this.section(`events-${owner}`, items[0].dossier, items.length, null, true);
+			const tools = section.head.createDiv({ cls: "bv-ck-section-tools" });
+			const tool = (icon: string, label: string, run: () => void) => {
+				const b = tools.createEl("button", { cls: "bv-ck-button clickable-icon" });
+				setIcon(b, icon);
+				setTooltip(b, label);
+				b.setAttr("aria-label", label);
+				b.addEventListener("click", (e) => {
+					// The head folds the section; a tool must not.
+					e.stopPropagation();
+					run();
+				});
+				b.addEventListener("keydown", (e) => e.stopPropagation());
+			};
+			tool("file-text", text.openWiki, () => {
+				const wiki = this.app.vault.getFileByPath(owner);
+				if (wiki) void this.app.workspace.getLeaf("tab").openFile(wiki);
+			});
+			tool("sparkles", text.aiPrompt, () => void this.plugin.aiPrompt(owner));
+			items.sort((a, b) => b.day.localeCompare(a.day) || a.title.localeCompare(b.title));
+			for (const e of items) {
+				const row = section.body.createDiv({ cls: "bv-ck-row" });
+				const main = row.createDiv({ cls: "bv-ck-main" });
+				const link = main.createEl("a", { cls: "bv-ck-task", text: e.title, href: "#" });
+				link.addEventListener("click", (ev) => {
+					ev.preventDefault();
+					void this.app.workspace.getLeaf(ev.metaKey || ev.ctrlKey).openFile(e.file);
+				});
+				const meta = main.createDiv({ cls: "bv-ck-meta" });
+				const date = meta.createSpan({ cls: "bv-ck-date" });
+				setIcon(date.createSpan({ cls: "bv-ck-date-icon" }), "calendar");
+				date.createSpan({ text: shortDate(e.day, text.locale) });
+				if (e.changed) meta.createSpan({ cls: "bv-ck-flag", text: text.changedAfter });
+			}
+		}
+	}
+
 	private ownerTitle(owner: string | null): string {
 		if (!owner) return "";
 		const slug = owner.replace(/\.md$/, "").split("/").pop() ?? "";
@@ -380,14 +519,11 @@ class Cockpit {
 		};
 	}
 
-	private head(text: Text, count: number, toml: string): void {
+	private head(text: Text, toml: string): void {
 		const head = this.root.createDiv({ cls: "bv-ck-head" });
-		if (!this.embedded) {
-			const title = head.createDiv({ cls: "bv-ck-title" });
-			setIcon(title.createSpan({ cls: "bv-ck-title-icon" }), "list-checks");
-			title.createSpan({ text: text.title });
-			title.createSpan({ cls: "bv-ck-pill", text: String(count) });
-		}
+		const title = head.createDiv({ cls: "bv-ck-title" });
+		setIcon(title.createSpan({ cls: "bv-ck-title-icon" }), "list-checks");
+		title.createSpan({ text: text.title });
 		const add = head.createEl("button", { cls: "bv-ck-new mod-cta" });
 		setIcon(add.createSpan({ cls: "bv-ck-new-icon" }), "plus");
 		add.createSpan({ text: text.newTask });
@@ -395,13 +531,8 @@ class Cockpit {
 			new NewTaskModal(
 				this.app,
 				text,
-				this.scope ? null : this.plugin.wikis(toml),
-				(name, dossier, plan) =>
-					this.plugin.createTask(
-						name,
-						this.scope ? this.scope.owner : dossier,
-						plan,
-					),
+				this.plugin.wikis(toml),
+				(name, dossier, plan) => this.plugin.createTask(name, dossier, plan),
 			).open();
 		});
 	}
@@ -431,9 +562,7 @@ class Cockpit {
 
 	private modes(text: Text): void {
 		const bar = this.root.createDiv({ cls: "bv-ck-modes" });
-		const modes: Mode[] = this.scope
-			? ["focus", "status"]
-			: ["focus", "status", "dossier"];
+		const modes: Mode[] = ["focus", "status", "dossier"];
 		for (const mode of modes) {
 			const b = bar.createEl("button", {
 				cls: "bv-ck-mode",
@@ -469,7 +598,7 @@ class Cockpit {
 				items: g.items,
 			}));
 		}
-		if (this.mode === "dossier" && !this.scope) {
+		if (this.mode === "dossier") {
 			return byDossier(open).map((g) => ({
 				id: `dossier-${g.key}`,
 				title: g.key || text.inbox,
@@ -570,7 +699,7 @@ class Cockpit {
 				.openFile(task.file);
 		});
 		const meta = main.createDiv({ cls: "bv-ck-meta" });
-		if (!this.scope && this.mode !== "dossier")
+		if (this.mode !== "dossier")
 			meta.createSpan({ cls: "bv-ck-dossier", text: task.dossier || text.inbox });
 		if (this.mode !== "status")
 			meta.createSpan({ cls: "bv-ck-status", text: task.status || "—" });
@@ -730,7 +859,7 @@ export class CockpitView extends ItemView {
 	}
 
 	getDisplayText(): string {
-		return "Task cockpit";
+		return "Cockpit";
 	}
 
 	getIcon(): string {
@@ -740,7 +869,7 @@ export class CockpitView extends ItemView {
 	async onOpen(): Promise<void> {
 		this.contentEl.empty();
 		const root = this.contentEl.createDiv();
-		this.cockpit = new Cockpit(this.plugin, root, null, false);
+		this.cockpit = new Cockpit(this.plugin, root);
 		this.cockpit.start((unhook) => this.register(unhook));
 	}
 
@@ -749,34 +878,7 @@ export class CockpitView extends ItemView {
 	}
 }
 
-/**
- * A `bubble-tasks` code block: the tasks of the dossier the note is in (its
- * folder and below), or of the whole vault with `scope: vault`.
- */
-export class CockpitBlock extends MarkdownRenderChild {
-	private cockpit: Cockpit;
-
-	constructor(
-		plugin: BubbleVaultPlugin,
-		el: HTMLElement,
-		source: string,
-		ctx: MarkdownPostProcessorContext,
-	) {
-		super(el);
-		const vault = /^\s*scope\s*:\s*vault\s*$/im.test(source);
-		this.cockpit = new Cockpit(plugin, el.createDiv(), vault ? null : ctx.sourcePath, true);
-	}
-
-	onload(): void {
-		this.cockpit.start((unhook) => this.register(unhook));
-	}
-
-	onunload(): void {
-		this.cockpit.stop();
-	}
-}
-
-/** Title, dossier (vault-wide only) and an optional plan date. */
+/** Title, dossier and an optional plan date. */
 class NewTaskModal extends Modal {
 	private name = "";
 	private dossier = "";
@@ -786,8 +888,7 @@ class NewTaskModal extends Modal {
 	constructor(
 		app: App,
 		private readonly text: Text,
-		/** null when the cockpit already belongs to one dossier. */
-		private readonly dossiers: Dossier[] | null,
+		private readonly dossiers: Dossier[],
 		private readonly create: (
 			name: string,
 			dossier: string | null,
@@ -811,20 +912,18 @@ class NewTaskModal extends Modal {
 				}
 			});
 		});
-		if (this.dossiers) {
-			const list = this.contentEl.createEl("datalist", {
-				attr: { id: "bv-ck-dossiers" },
+		const list = this.contentEl.createEl("datalist", {
+			attr: { id: "bv-ck-dossiers" },
+		});
+		for (const d of this.dossiers)
+			list.createEl("option", { attr: { value: d.title } });
+		new Setting(this.contentEl)
+			.setName(text.modalDossier)
+			.setDesc(text.modalDossierHint)
+			.addText((t) => {
+				t.inputEl.setAttr("list", "bv-ck-dossiers");
+				t.onChange((v) => (this.dossier = v));
 			});
-			for (const d of this.dossiers)
-				list.createEl("option", { attr: { value: d.title } });
-			new Setting(this.contentEl)
-				.setName(text.modalDossier)
-				.setDesc(text.modalDossierHint)
-				.addText((t) => {
-					t.inputEl.setAttr("list", "bv-ck-dossiers");
-					t.onChange((v) => (this.dossier = v));
-				});
-		}
 		new Setting(this.contentEl).setName(text.modalPlan).addText((t) => {
 			t.inputEl.type = "date";
 			t.onChange((v) => (this.plan = v));
@@ -847,7 +946,7 @@ class NewTaskModal extends Modal {
 		if (!name) return;
 		let owner: string | null = null;
 		const wanted = this.dossier.trim().toLowerCase();
-		if (this.dossiers && wanted) {
+		if (wanted) {
 			const match = this.dossiers.find(
 				(d) =>
 					d.title.toLowerCase() === wanted ||

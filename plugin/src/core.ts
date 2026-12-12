@@ -267,6 +267,10 @@ export const core = {
   taskHidden(toml: string, notes: [string, Record<string, unknown>][]): boolean[] {
     return Array.from(init().taskHidden(toml, JSON.stringify(notes)), (b) => b === 1);
   },
+  /** Whether each note is an event that still waits to be processed into its wiki. */
+  pendingEvents(toml: string, notes: [string, Record<string, unknown>][]): boolean[] {
+    return Array.from(init().pendingEvents(toml, JSON.stringify(notes)), (b) => b === 1);
+  },
   /** `captureOwner` for many paths with one profile parse. */
   captureOwners(toml: string, paths: string[]): (string | null)[] {
     return JSON.parse(init().captureOwners(toml, JSON.stringify(paths))) as (string | null)[];

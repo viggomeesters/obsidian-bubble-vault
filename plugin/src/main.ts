@@ -43,9 +43,7 @@ import {
 import { registerBlocks } from "./blocks.ts";
 import { noteTitle, registerTaskViews } from "./taskviews.ts";
 import {
-	COCKPIT_BLOCK,
 	COCKPIT_VIEW,
-	CockpitBlock,
 	CockpitView,
 	type Dossier,
 } from "./cockpit.ts";
@@ -100,9 +98,6 @@ export default class BubbleVaultPlugin extends Plugin {
 		this.registerView(VIEW_TYPE, (leaf) => new ActionsView(leaf, this));
 		registerTaskViews(this);
 		this.registerView(COCKPIT_VIEW, (leaf) => new CockpitView(leaf, this));
-		this.registerMarkdownCodeBlockProcessor(COCKPIT_BLOCK, (source, el, ctx) => {
-			ctx.addChild(new CockpitBlock(this, el, source, ctx));
-		});
 		this.registerView(
 			CHECKER_VIEW,
 			(leaf) =>

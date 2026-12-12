@@ -402,6 +402,27 @@ pub fn task_hidden(toml: &str, notes_json: &str) -> Result<Vec<u8>, JsError> {
         .collect())
 }
 
+/// For each `[path, frontmatter]` pair in `notes_json`, whether it is an
+/// event that still waits to be processed (`processed::pending`).
+#[wasm_bindgen(js_name = pendingEvents)]
+pub fn pending_events(toml: &str, notes_json: &str) -> Result<Vec<u8>, JsError> {
+    let p = profile(toml)?;
+    let notes: Vec<(String, serde_json::Map<String, serde_json::Value>)> =
+        serde_json::from_str(notes_json).map_err(js)?;
+    Ok(notes
+        .iter()
+        .map(|(path, fm)| {
+            u8::from(bubble_vault_core::processed::pending(&p, path, |key| {
+                fm.get(key).and_then(|v| match v {
+                    serde_json::Value::Null => None,
+                    serde_json::Value::String(s) => Some(s.clone()),
+                    other => Some(other.to_string()),
+                })
+            }))
+        })
+        .collect())
+}
+
 /// `captureOwner` for each path in `paths_json`: one profile parse for the
 /// batch. Each entry is the owning wiki note, or null for the inbox.
 #[wasm_bindgen(js_name = captureOwners)]

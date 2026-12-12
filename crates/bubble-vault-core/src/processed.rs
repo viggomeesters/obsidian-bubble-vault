@@ -6,6 +6,27 @@ use crate::date::Date;
 use crate::frontmatter::{self, yaml_string};
 use crate::writeset::Change;
 
+/// True when the event at `path` still waits to be processed into its
+/// wiki: its `wiki_status` is not `processed`, or it changed (`updated`)
+/// after `wiki_processed_on`. False for a note that is no event.
+/// `value(key)` gives a frontmatter value as plain text.
+pub fn pending(
+    profile: &crate::profile::Profile,
+    path: &str,
+    value: impl Fn(&str) -> Option<String>,
+) -> bool {
+    use crate::rules::layout::{NoteKind, note_kind};
+    if note_kind(profile, path) != Some(NoteKind::Event) {
+        return false;
+    }
+    let plain = |key: &str| value(key).map(|v| v.trim().trim_matches(['"', '\'']).to_string());
+    if !plain("wiki_status").is_some_and(|v| v.eq_ignore_ascii_case("processed")) {
+        return true;
+    }
+    let day = |key: &str| plain(key).map(|v| v.chars().take(10).collect::<String>());
+    matches!((day("updated"), day("wiki_processed_on")), (Some(u), Some(p)) if u > p)
+}
+
 /// One `processed` request. Paths are vault-relative.
 #[derive(Debug)]
 pub struct Processed<'a> {
@@ -91,6 +112,43 @@ pub fn plan(p: &Processed<'_>) -> Result<Vec<Change>, ProcessedError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pending_events_follow_status_and_later_changes() {
+        let p = crate::profile::Profile::default();
+        let ev = "dossiers/house/20261201-call/20261201-call.md";
+        let fm = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| {
+                pairs
+                    .iter()
+                    .find(|(a, _)| *a == k)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        assert!(pending(&p, ev, fm(&[])));
+        assert!(pending(&p, ev, fm(&[("wiki_status", "pending")])));
+        assert!(!pending(&p, ev, fm(&[("wiki_status", "processed")])));
+        assert!(!pending(
+            &p,
+            ev,
+            fm(&[
+                ("wiki_status", "processed"),
+                ("updated", "'2026-12-01'"),
+                ("wiki_processed_on", "2026-12-02")
+            ])
+        ));
+        assert!(pending(
+            &p,
+            ev,
+            fm(&[
+                ("wiki_status", "processed"),
+                ("updated", "2026-12-05"),
+                ("wiki_processed_on", "2026-12-02")
+            ])
+        ));
+        assert!(!pending(&p, "dossiers/house/house.md", fm(&[])));
+        assert!(!pending(&p, "archive/20261201-x/20261201-x.md", fm(&[])));
+    }
+
     use super::*;
 
     const SRC: &str = "---\ntype: event\nwiki_status: pending\n---\n\n# Call\n";

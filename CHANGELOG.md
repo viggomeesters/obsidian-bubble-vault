@@ -6,7 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- Task cockpit: all open tasks as tiles (today, overdue, waiting, no date, open), sections (focus, per status, per dossier) and recently closed, with buttons to close or reopen, start, plan the next workday, wait, and a menu for status, plan date, deadline and assigning. It opens as a tab (command and ribbon icon) or as a `bubble-tasks` code block in a dossier wiki, scoped to that dossier, and has a New task button. Every button writes through the core, with a bubble per change (#252). Its labels are always English (#254).
+- Cockpit Events tab: the events not yet processed into their dossier's wiki, per dossier, with buttons to open the wiki and copy the AI prompt, so open work is reviewed in one place instead of on every wiki (#256).
+- Task cockpit: all open tasks as tiles (today, overdue, waiting, no date, open), sections (focus, per status, per dossier) and recently closed, with buttons to close or reopen, start, plan the next workday, wait, and a menu for status, plan date, deadline and assigning. It opens as a tab (command and ribbon icon) and has a New task button. Every button writes through the core, with a bubble per change (#252). Its labels are always English (#254).
 - Profile keys `tasks.hide_paths` and `tasks.hide_fields` leave tasks out of the cockpit and `bvault task list`, for example old source archives or tasks for an agent (#252).
 
 ## [2.6.2] - 2026-12-12
