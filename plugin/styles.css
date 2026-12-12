@@ -1420,3 +1420,21 @@
   padding: 2px;
   background-color: var(--background-primary);
 }
+
+.bv-ck-reason-task {
+  margin-bottom: var(--size-4-3);
+  padding: var(--size-4-2) var(--size-4-3);
+  border-left: 3px solid var(--interactive-accent);
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+}
+
+.bv-ck-reason-title {
+  font-weight: var(--font-semibold);
+  overflow-wrap: anywhere;
+}
+
+.bv-ck-reason-meta {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
