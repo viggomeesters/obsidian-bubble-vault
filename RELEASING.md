@@ -2,6 +2,15 @@
 
 A release is built by GitHub Actions from a version tag on `main`. The same `scripts/check.sh` runs locally, in CI on every pull request (required to merge) and in the release workflow.
 
+## While GitHub Actions is unavailable
+
+GitHub Actions is switched off on this account for now. Until it is back, CI and releases run locally with the same `scripts/check.sh`, and the workflows in `.github/workflows` stay as they are:
+
+- **CI:** after pushing a branch, run `./scripts/ci-local.sh`. It runs `scripts/check.sh` on a clean clone of the pushed branch head and reports the result as the commit status `ci/local`, which `main` requires before a pull request can merge. Logs go to `~/.cache/obsidian-bubble-vault/ci/`.
+- **Release:** instead of pushing a tag, run `./scripts/release-local.sh <version> --dry-run` and then `./scripts/release-local.sh <version>` on a Mac with Apple silicon. From a clean clone of `origin/main` it checks the version and the `CHANGELOG.md` section, runs `scripts/check.sh`, builds the `bvault` binary (`scripts/release-bvault.sh`), tags, creates the release with `main.js`, `manifest.json`, `styles.css`, the binary, its `.sha256` and `SHA256SUMS.txt`, and reads it back (`check-obsidian.sh --release` and the checksums). If publishing fails after the tag was pushed, it removes the tag and any draft, so the same command can run again. Once the release exists, a failed read-back leaves it as it is (see below).
+
+A local release has no build provenance attestation; `SHA256SUMS.txt` and the commit in the release notes say what was built. When Actions is back, the steps below apply again and `ci/local` can give way to the CI check in branch protection.
+
 ## Who may release
 
 The maintainer, or an agent the maintainer has asked to release. A release is part of a milestone that says so (for example M5); other changes wait in `CHANGELOG.md` under `[Unreleased]`.
@@ -54,7 +63,7 @@ For tools that call `bvault`, a release can also ship the CLI as one binary with
 scripts/release-bvault.sh                 # dist/bvault-<version>-aarch64-apple-darwin and .sha256
 ```
 
-The script refuses a working tree with uncommitted changes, builds with `--locked`, and checks that the binary reports the version and commit it was built from. It does not tag or upload anything: attach both files to the release yourself, for example with `gh release upload "$VERSION" dist/bvault-*`.
+The script refuses a working tree with uncommitted changes, builds with `--locked`, and checks that the binary reports the version and commit it was built from. It does not tag or upload anything: attach both files to the release yourself, for example with `gh release upload "$VERSION" dist/bvault-*`. `scripts/release-local.sh` does this for you.
 
 ### Pinning a version
 
