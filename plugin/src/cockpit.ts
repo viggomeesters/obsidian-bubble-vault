@@ -42,7 +42,6 @@ export const COCKPIT_BLOCK = "bubble-tasks";
 const RECENT = 10;
 
 type Mode = "focus" | "status" | "dossier";
-type Locale = "en" | "nl";
 
 const TEXT = {
 	en: {
@@ -103,67 +102,10 @@ const TEXT = {
 		unknownDossier: (name: string) => `No dossier named "${name}".`,
 		locale: "en-GB",
 	},
-	nl: {
-		title: "Taken",
-		newTask: "Nieuwe taak",
-		tiles: {
-			today: "Vandaag",
-			overdue: "Achterstallig",
-			waiting: "Wachten",
-			unplanned: "Zonder datum",
-			open: "Open",
-		} satisfies Record<Tile, string>,
-		focus: {
-			overdue: "Achterstallig",
-			today: "Vandaag",
-			week: "Komende 7 dagen",
-			waiting: "Wachten op",
-			unplanned: "Zonder actiedatum",
-			later: "Later",
-			backlog: "Backlog",
-		} satisfies Record<Focus, string>,
-		modes: {
-			focus: "Focus",
-			status: "Status",
-			dossier: "Dossier",
-		} satisfies Record<Mode, string>,
-		recent: "Recent afgerond",
-		inbox: "Inbox",
-		other: "Andere status",
-		clear: "Alles tonen",
-		empty: "Geen open taken.",
-		emptyTile: "Hier staan geen taken.",
-		look: "Opnieuw bekijken",
-		done: "Afronden",
-		reopen: "Heropenen",
-		start: "Starten: in progress",
-		next: "Plan op de volgende werkdag",
-		wait: "Wachten: status waiting en later plannen",
-		more: "Meer acties",
-		menuStatus: "Status",
-		menuToday: "Plan op vandaag",
-		menuMonday: "Plan op volgende maandag",
-		menuPlan: "Kies een actiedatum…",
-		menuClearPlan: "Actiedatum wissen",
-		menuDeadline: "Deadline kiezen…",
-		menuAssign: "Aan een dossier toewijzen…",
-		menuOpen: "Openen in een nieuw tabblad",
-		plan: "Actiedatum",
-		deadline: "Deadline",
-		modalTitle: "Nieuwe taak",
-		modalName: "Taak",
-		modalNameHint: "Wat moet er gebeuren?",
-		modalDossier: "Dossier",
-		modalDossierHint: "Leeg: de inbox",
-		modalPlan: "Actiedatum",
-		modalCreate: "Aanmaken",
-		modalCancel: "Annuleren",
-		unknownDossier: (name: string) => `Geen dossier met de naam "${name}".`,
-		locale: "nl-NL",
-	},
 } as const;
 
-type Text = (typeof TEXT)[Locale];
+/** The cockpit is always in English, whatever the profile locale. */
+type Text = (typeof TEXT)["en"];
 
 /** A note's frontmatter says it is a task (`type: task`, any case), as the core reads it. */
 function isTask(fm: unknown): boolean {
@@ -263,7 +205,7 @@ class Cockpit {
 		const profile = await this.plugin.profile();
 		if (!profile || this.stopped) return;
 		const info = profile.info;
-		const text = TEXT[info.locale];
+		const text = TEXT.en;
 		const owner = this.from ? core.captureOwner(profile.toml, this.from) : null;
 		this.scope = owner ? { folder: owner.slice(0, owner.lastIndexOf("/")), owner } : null;
 		const { open, closed } = this.collect(profile.toml, info);
