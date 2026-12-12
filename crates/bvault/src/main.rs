@@ -101,7 +101,7 @@ USAGE:
                 actions: bubble.add, note.to-bubbles, capture.note, capture.task,
                 capture.bookmark, open,
                 task.status, task.plan, task.today, task.deadline, task.wait,
-                task.from-selection, note.move, note.assign
+                task.from-selection, note.move, note.assign, tasks.cockpit
 
 Paths given to --note and --parent are relative to the vault root.
 capture prints the vault-relative path of the new note.

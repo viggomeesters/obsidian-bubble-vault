@@ -44,6 +44,8 @@ waiting_state = "waiting"         # state id that Wait sets
 waiting_workdays = 3              # Wait plans the task this many workdays (Mon–Fri) ahead
 id_pattern = "{code}-T{nn}"       # id of `bvault task stage`; {code} from the project note
 code_field = "code"               # key of the project note that holds {code}
+hide_paths = []                   # folders whose tasks the task lists and the cockpit leave out
+hide_fields = []                  # frontmatter values that hide a task: "key" or "key=value"
 
 [capture]                         # Quick Note, Quick Task and Quick Bookmark
 task_state = "todo"               # state id a new Quick Task starts in

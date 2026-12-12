@@ -4,7 +4,7 @@
 //! The parameter is `do`, not `action`: Obsidian fills `action` itself.
 
 /// Actions the plugin accepts through the URI.
-pub const ACTIONS: [&str; 13] = [
+pub const ACTIONS: [&str; 14] = [
     "bubble.add",
     "note.to-bubbles",
     "capture.note",
@@ -18,6 +18,7 @@ pub const ACTIONS: [&str; 13] = [
     "task.from-selection",
     "note.move",
     "note.assign",
+    "tasks.cockpit",
 ];
 
 /// Build the URI. `params` are added in order; empty values are skipped.

@@ -198,6 +198,18 @@ function sections(settings: ProfileSettings): Section[] {
 					"Project code field",
 					"Frontmatter key of the project or topic note that holds {code} (task and raw ids).",
 				),
+				{
+					kind: "lines",
+					key: "tasks.hide_paths",
+					name: "Hidden task folders",
+					desc: "The task cockpit and bvault task list leave out tasks in these folders. One folder per line.",
+				},
+				{
+					kind: "lines",
+					key: "tasks.hide_fields",
+					name: "Hidden task values",
+					desc: "Leave out tasks with this frontmatter: key (any value) or key=value. One per line.",
+				},
 			],
 		},
 		{
