@@ -278,7 +278,7 @@ abstract class TaskView extends Base {
 		const act = (
 			icon: string,
 			label: string,
-			run: () => Promise<void>,
+			run: () => Promise<unknown>,
 		): void => {
 			const b = actions.createEl("button", { cls: "bv-task-button" });
 			setIcon(b, icon);

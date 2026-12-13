@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Cockpit: every action confirms with a toast naming the action and the task once the change is written (#273).
 - `navigation-content`: the home note, area-root folder notes and `layout.navigation` pages hold only navigation. An Activity section there moves to the inbox, one event per bubble, verbatim; other content is reported (#269).
 - Cockpit: an AI button on every task copies a prompt to pick the task up with an agent, with the absolute paths of the task and its dossier; the text is the new profile key `ai.task_prompt` (#268).
 - Cockpit: Marquee-style header with Tasks, Events and Dossiers as pills with counts and the views Today, Focus, Status, Dossier and Calendar; the tiles are gone. Today shows overdue and today. Calendar shows a week or month, with drag-and-drop planning (asking a reason) and a No date tray. The Dossiers area lists dossiers with open/all tasks and unprocessed/all events, with buttons for a new task, a new note and the AI prompt (#266).
