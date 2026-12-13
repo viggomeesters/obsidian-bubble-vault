@@ -356,6 +356,11 @@ export const core = {
       events: string[];
     };
   },
+  /** The AI prompt for one task; `wiki` is its owner, "" for the inbox. */
+  taskPrompt(toml: string, base: string, path: string, wiki: string, today: string): string {
+    return init().taskPrompt(toml, base, path, wiki, today);
+  },
+
   profileSettings(toml: string): ProfileSettings {
     return JSON.parse(init().profileSettings(toml)) as ProfileSettings;
   },

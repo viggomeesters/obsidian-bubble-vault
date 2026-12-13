@@ -25,6 +25,15 @@ Wiki: {wiki}
 Process this note and add new information to the wiki. Cite it with a link to this event. Set `processed: {today}`.
 ";
 
+/// The default prompt for one task, copied from the task cockpit.
+pub const TASK_PROMPT: &str = "Let's pick up this task together.
+
+Task: {note}
+Dossier: {wiki}
+
+Read the task note and the dossier wiki, including the bubbles under Activity and the notes they link to. Find out whether the situation is still current: what is done, what is still open and what has changed since. Then propose the next concrete steps and ask which one to start with. Change nothing until I agree.
+";
+
 const PLACEHOLDERS: [&str; 4] = ["note", "wiki", "events", "today"];
 
 /// The `{name}` placeholders in `template`, with their byte ranges. Braces
@@ -192,6 +201,28 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
     Ok(Prompt { text, wiki, events })
 }
 
+/// The prompt for the task `note` in the wiki `wiki` (`None`: the inbox),
+/// with absolute paths under `base` when given.
+pub fn task(
+    profile: &Profile,
+    base: Option<&str>,
+    note: &str,
+    wiki: Option<&str>,
+    today: &str,
+) -> String {
+    let full = |path: &str| match base {
+        Some(base) if !base.is_empty() => format!("{}/{path}", base.trim_end_matches(['/', '\\'])),
+        _ => path.to_string(),
+    };
+    render(&profile.ai.task_prompt, |name| match name {
+        "note" => full(note),
+        "wiki" => wiki.map_or_else(|| "none (inbox)".to_string(), full),
+        "today" => today.to_string(),
+        "events" => String::new(),
+        other => format!("{{{other}}}"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,6 +380,27 @@ mod tests {
         assert_eq!(
             build(&p, &s, E1).unwrap().text,
             "/vault/dossiers/house/20261201-offer/20261201-offer.md for /vault/dossiers/house/house.md on 2026-12-02"
+        );
+    }
+
+    #[test]
+    fn task_prompt_names_the_task_and_its_dossier_by_absolute_path() {
+        let p = Profile::default();
+        let text = task(
+            &p,
+            Some("/v/"),
+            "dossiers/house/20261201-fix/20261201-fix.md",
+            Some(WIKI),
+            "2026-12-13",
+        );
+        assert!(text.contains("Task: /v/dossiers/house/20261201-fix/20261201-fix.md"));
+        assert!(text.contains("Dossier: /v/dossiers/house/house.md"));
+        let inbox = task(&p, None, "inbox/x/x.md", None, "2026-12-13");
+        assert!(inbox.contains("Task: inbox/x/x.md") && inbox.contains("Dossier: none (inbox)"));
+        let own = Profile::from_toml("[ai]\ntask_prompt = \"Do {note} by {today}\"\n").unwrap();
+        assert_eq!(
+            task(&own, None, "a.md", None, "2026-12-13"),
+            "Do a.md by 2026-12-13"
         );
     }
 }

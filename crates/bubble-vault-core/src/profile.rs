@@ -420,6 +420,8 @@ pub struct Ai {
     pub wiki_prompt: String,
     /// The prompt for one event.
     pub event_prompt: String,
+    /// The prompt for one task, from the task cockpit.
+    pub task_prompt: String,
 }
 
 impl Default for Ai {
@@ -427,6 +429,7 @@ impl Default for Ai {
         Self {
             wiki_prompt: crate::prompt::WIKI_PROMPT.into(),
             event_prompt: crate::prompt::EVENT_PROMPT.into(),
+            task_prompt: crate::prompt::TASK_PROMPT.into(),
         }
     }
 }
@@ -823,6 +826,8 @@ impl Profile {
             .map_err(|e| format!("ai.wiki_prompt: {e}"))?;
         crate::prompt::check_template(&self.ai.event_prompt)
             .map_err(|e| format!("ai.event_prompt: {e}"))?;
+        crate::prompt::check_template(&self.ai.task_prompt)
+            .map_err(|e| format!("ai.task_prompt: {e}"))?;
         Ok(())
     }
 

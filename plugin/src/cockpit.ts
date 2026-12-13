@@ -35,6 +35,7 @@ import {
 	groupBy,
 	needsLook,
 } from "./cockpitlogic.ts";
+import { vaultBase } from "./checker.ts";
 import { type ClipboardImage, clipboardImages } from "./images.ts";
 import { submitOnEnter } from "./keys.ts";
 import { logError } from "./log.ts";
@@ -88,6 +89,8 @@ const TEXT = {
 		eventsEmpty: "Every event is processed into its wiki.",
 		eventsHint: "Events not yet processed into their dossier's wiki.",
 		aiPrompt: "Copy the AI prompt to process these events",
+		taskPrompt: "Copy the AI prompt to pick up this task",
+		taskPromptCopied: "Prompt copied",
 		openWiki: "Open the wiki",
 		changedAfter: "Changed after processing",
 		newTask: "New task",
@@ -916,6 +919,25 @@ class Cockpit {
 		}
 	}
 
+	/** Copy the task's AI prompt, with absolute paths, to the clipboard. */
+	private async copyTaskPrompt(task: CockpitTask, text: Text): Promise<void> {
+		const profile = await this.plugin.profile();
+		if (!profile) return;
+		try {
+			const prompt = core.taskPrompt(
+				profile.toml,
+				vaultBase(this.app) ?? "",
+				task.file.path,
+				task.owner ?? "",
+				todayText(),
+			);
+			await navigator.clipboard.writeText(prompt);
+			new Notice(text.taskPromptCopied);
+		} catch (error) {
+			void logError("tasks.cockpit", error, task.file.path);
+		}
+	}
+
 	/** Ask why (and a date when `date` is set); null when cancelled. */
 	private ask(
 		text: Text,
@@ -1131,6 +1153,12 @@ class Cockpit {
 			if (targets.canWait && task.state !== roles.waiting)
 				act("hourglass", text.wait, (r) => this.plugin.taskWait(path, r));
 		}
+		// Copying the prompt changes no note, so it asks no reason.
+		const ai = actions.createEl("button", { cls: "bv-ck-button clickable-icon" });
+		setIcon(ai, "bot");
+		setTooltip(ai, text.taskPrompt);
+		ai.setAttr("aria-label", text.taskPrompt);
+		ai.addEventListener("click", () => void this.copyTaskPrompt(task, text));
 		const more = actions.createEl("button", {
 			cls: "bv-ck-button clickable-icon",
 		});

@@ -258,7 +258,7 @@ function sections(settings: ProfileSettings): Section[] {
 		},
 		{
 			heading: "AI prompt",
-			desc: "Text copied by AI prompt. Placeholders: {note}, {wiki}, {events}, {today}. Nothing is sent anywhere.",
+			desc: "Text copied by AI prompt and the cockpit's task button. Placeholders: {note}, {wiki}, {events}, {today}. Nothing is sent anywhere.",
 			controls: [
 				{
 					kind: "area",
@@ -272,6 +272,13 @@ function sections(settings: ProfileSettings): Section[] {
 					key: "ai.event_prompt",
 					name: "Event prompt",
 					desc: "Copied on an event: process this event into its wiki.",
+					rows: 6,
+				},
+				{
+					kind: "area",
+					key: "ai.task_prompt",
+					name: "Task prompt",
+					desc: "Copied by the AI button of a task in the cockpit: pick the task up together. {wiki} is its dossier.",
 					rows: 6,
 				},
 			],
