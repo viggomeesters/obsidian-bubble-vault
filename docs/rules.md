@@ -36,6 +36,7 @@ This page describes `main`. Features not yet in a release are listed under `[Unr
 | `index-dead-link` | a navigation page linking to a note that does not exist (off by default) | remove the dead rows from the tile block |
 | `index-orphan` | a wiki or navigation page no folder note links to (off by default; needs every note) | report only |
 | `wiki-missing-child` | a wiki without a link to the folder note of a direct, undated subfolder (off by default; event packages are left to the Bases) | report only |
+| `navigation-content` | an Activity section or other content on a navigation page: the home note (`layout.home`), an area-root folder note or a `layout.navigation` folder note; a page with `layer: wiki` keeps its text | each bubble moves verbatim, with its day header, into its own event package in the inbox (date, time and source from its day header and footer) and the section leaves the page; text outside dated bubbles and other content: report only |
 | `navigation-tile-style` | a CSS rule in an active snippet that styles one navigation tile (`a[data-href…]` under `.vault-dashboard`/`.vault-navigation`), on the page with the tile; rules for notes that no longer exist on the snippet | back up the snippet and remove only those rules |
 | `raw-package` | with `[layers] raw`: a loose file in a raw folder, or a raw package without its folder note | move the file into its own package; create the folder note |
 | `wiki-raw-link` | with `[layers]`: a wiki-layer note linking to a file inside a raw package | link to the package note |
