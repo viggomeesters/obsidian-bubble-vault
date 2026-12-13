@@ -16,6 +16,8 @@ git config core.hooksPath .githooks   # once per clone: runs the check before ev
 
 `scripts/check.sh` runs every check: Rust format, clippy and tests; a clean plugin install, build and tests; the official Obsidian lint rules (`eslint-plugin-obsidianmd`); matching versions in `Cargo.toml`, both manifests, `plugin/package.json` and `versions.json`; a scan of the built `main.js` for dynamic code and lookbehind regexes; and a scan for your home folder path and plugin settings. The plugin part is the shared `scripts/check-obsidian.sh`. All must pass before a pull request is reviewed; CI runs the same script on every pull request and a pull request merges only when it passes. While GitHub Actions is unavailable, the maintainer runs it as `./scripts/ci-local.sh` on a clean clone of your pushed branch and reports it as the status `ci/local` (see [RELEASING.md](RELEASING.md)). The check needs `jq` and network access for `npm ci`, and it checks your working tree, so commit or stash other edits before you push.
 
+The Rust toolchain is pinned in `rust-toolchain.toml`; rustup installs that version the first time you run `cargo` here. To move to a newer one, raise the version in its own pull request and fix what the newer clippy reports.
+
 Lint errors fail the check: fix them rather than suppress them. Warnings are printed but do not fail.
 
 House rules:

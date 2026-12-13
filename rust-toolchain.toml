@@ -1,0 +1,7 @@
+# One toolchain for every machine and for CI, so scripts/check.sh (clippy with
+# -D warnings) gives the same result everywhere. Raise the version in its own
+# pull request and fix what the newer clippy reports there.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+targets = ["wasm32-unknown-unknown"]
