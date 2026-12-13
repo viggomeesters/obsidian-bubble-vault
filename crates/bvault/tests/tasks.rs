@@ -597,7 +597,7 @@ fn move_note_on_another_note_keeps_the_folder_move() {
 }
 
 #[test]
-fn wait_sets_waiting_and_a_plan_three_workdays_ahead() {
+fn wait_sets_waiting_and_a_plan_three_days_ahead() {
     let v = vault("wait", &[(TASK_PATH, TASK)]);
     ok(&bvault(
         &v,
@@ -616,7 +616,7 @@ fn wait_sets_waiting_and_a_plan_three_workdays_ahead() {
     ));
     let note = read(&v, TASK_PATH);
     assert!(note.contains("status: \"🔵 waiting\"\n"), "{note}");
-    assert!(note.contains("work_date: 2026-12-09\n"), "{note}");
+    assert!(note.contains("work_date: 2026-12-07\n"), "{note}");
     assert!(note.contains("> Asked the roofer\n"), "{note}");
 }
 

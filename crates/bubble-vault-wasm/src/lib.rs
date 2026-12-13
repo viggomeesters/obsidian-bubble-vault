@@ -66,7 +66,8 @@ pub fn load_profile(toml: &str) -> Result<String, JsError> {
         "planField": p.tasks.plan_field,
         "deadlineField": p.tasks.deadline_field,
         "waitingState": p.tasks.waiting_state,
-        "waitingWorkdays": p.tasks.waiting_workdays,
+        "waitingDays": p.tasks.waiting_days,
+        "workdays": p.tasks.workdays,
         "navigationTileIcon": p.layout.navigation_tile_icon,
         "referenceFiles": reference_files(&p),
     })
@@ -337,8 +338,8 @@ pub fn task_date(
         .map_err(js)
 }
 
-/// The note set to waiting with a plan date `tasks.waiting_workdays`
-/// workdays after `today` (`YYYY-MM-DD`), each change logged as a bubble.
+/// The note set to waiting with a plan date `tasks.waiting_days`
+/// days after `today` (`YYYY-MM-DD`), each change logged as a bubble.
 #[wasm_bindgen(js_name = taskWait)]
 pub fn task_wait(
     toml: &str,
@@ -354,7 +355,8 @@ pub fn task_wait(
 }
 
 /// The plan date (`YYYY-MM-DD`) of a shift from `today`: "today",
-/// "next-workday", "next-monday" or "wait".
+/// "next-workday", "next-monday", "tomorrow", "+N", "weekend",
+/// "next-week" or "wait".
 #[wasm_bindgen(js_name = taskShift)]
 pub fn task_shift(toml: &str, shift: &str, today: &str) -> Result<String, JsError> {
     let p = profile(toml)?;

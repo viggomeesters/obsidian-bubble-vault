@@ -367,17 +367,22 @@ test("a check on one wiki with reduced peers finds the same as on the vault", ()
 test("wait, shift and review", () => {
   const info = JSON.parse(wasm.loadProfile(""));
   assert.equal(info.waitingState, "waiting");
-  assert.equal(info.waitingWorkdays, 3);
+  assert.equal(info.waitingDays, 3);
+  assert.equal(info.workdays, false);
   const task = '---\ntype: task\nstatus: "🔴 to-do"\n---\n\n# Call back\n';
-  // Friday 4 December 2026 + 3 workdays = Wednesday 9 December.
+  // Friday 4 December 2026 + 3 days = Monday 7 December.
   const waiting = wasm.taskWait("", task, "2026-12-04", "", "2026-12-04T10:00");
   assert.match(waiting, /status: .*waiting/);
-  assert.match(waiting, /2026-12-09/);
+  assert.match(waiting, /work_date: 2026-12-07/);
   assert.throws(() => wasm.taskWait("", "# Not a task\n", "2026-12-04", "", "2026-12-04T10:00"));
   assert.equal(wasm.taskShift("", "next-workday", "2026-12-04"), "2026-12-07");
   assert.equal(wasm.taskShift("", "next-monday", "2026-12-07"), "2026-12-14");
+  assert.equal(wasm.taskShift("", "tomorrow", "2026-12-04"), "2026-12-05");
+  assert.equal(wasm.taskShift("", "+3", "2026-12-04"), "2026-12-07");
+  assert.equal(wasm.taskShift("", "weekend", "2026-12-04"), "2026-12-05");
+  assert.equal(wasm.taskShift("", "next-week", "2026-12-04"), "2026-12-11");
   assert.equal(wasm.taskShift("", "today", "2026-12-07"), "2026-12-07");
-  assert.equal(wasm.taskShift("", "wait", "2026-12-04"), "2026-12-09");
+  assert.equal(wasm.taskShift("", "wait", "2026-12-04"), "2026-12-07");
   assert.throws(() => wasm.taskShift("", "someday", "2026-12-07"), /someday/);
   assert.equal(wasm.taskReview("", true, "2026-12-07"), "incomplete");
   assert.equal(wasm.taskReview("2026-12-07", false, "2026-12-07"), "incomplete");

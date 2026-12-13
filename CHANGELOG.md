@@ -21,6 +21,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Cockpit task buttons: ▶ Start also plans an undated task for today, ☀ plans today, the calendar button opens the plan menu (+1 day, +3 days, weekend, next Monday, +1 week, date, clear, deadline); the → button is gone and ⋯ keeps status, assign and open. +1, +3 and Wait count calendar days; `tasks.workdays = true` keeps workdays. `tasks.waiting_workdays` is now `tasks.waiting_days` (the old name still loads). New `--date` keywords `tomorrow`, `+N`, `weekend` and `next-week` (#278).
 - Cockpit: the AI button of a task also sets it in progress, with the bubble "Picked up with AI." (#276).
 
 ## [2.6.2] - 2026-12-12

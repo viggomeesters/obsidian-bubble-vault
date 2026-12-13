@@ -975,8 +975,8 @@ export default class BubbleVaultPlugin extends Plugin {
 	}
 
 	/**
-	 * Set the waiting state and plan the task `waiting_workdays` workdays
-	 * ahead; both changes are logged as bubbles.
+	 * Set the waiting state and plan the task `waiting_days` days (workdays
+	 * with `tasks.workdays`) ahead; both changes are logged as bubbles.
 	 */
 	async taskWait(path?: string, reason = ""): Promise<boolean> {
 		const target = this.target(path);
