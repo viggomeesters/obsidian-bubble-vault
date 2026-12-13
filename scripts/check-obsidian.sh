@@ -1,5 +1,5 @@
 #!/bin/sh
-# check-obsidian.sh v2 — shared Obsidian plugin check from the obsidian-plugin skill.
+# check-obsidian.sh v3 — shared Obsidian plugin check from the obsidian-plugin skill.
 # Copy to scripts/check-obsidian.sh in a plugin repository and call it from
 # scripts/check.sh (the repository's single check entry). Update by copying a
 # newer version over it; the version on the first line tells which one you have.
@@ -32,6 +32,18 @@ warnings=0
 step() { printf '\n==> %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 warn() { printf 'WARN: %s\n' "$1" >&2; warnings=$((warnings + 1)); }
+
+# Development-machine guard. A machine whose owner does plugin work on one host
+# only names that host in ~/.config/obsidian-plugin/dev-host; everywhere else
+# the check (and so the pre-push hook) stops. Without the file nothing changes.
+devhost_file="${XDG_CONFIG_HOME:-$HOME/.config}/obsidian-plugin/dev-host"
+if [ -f "$devhost_file" ]; then
+	devhost=$(tr -d '[:space:]' <"$devhost_file")
+	here=$(hostname)
+	if [ -n "$devhost" ] && [ "$here" != "$devhost" ]; then
+		fail "plugin work belongs on '$devhost', not on '$here' ($devhost_file); run it there"
+	fi
+fi
 
 command -v jq >/dev/null || fail "jq is required"
 command -v npm >/dev/null || fail "npm is required"
