@@ -1,5 +1,5 @@
 #!/bin/sh
-# check-obsidian.sh v6 — shared Obsidian plugin check from the obsidian-plugin skill.
+# check-obsidian.sh v7 — shared Obsidian plugin check from the obsidian-plugin skill.
 # Copy to scripts/check-obsidian.sh in a plugin repository and call it from
 # scripts/check.sh (the repository's single check entry). Update by copying a
 # newer version over it; the version on the first line tells which one you have.
@@ -41,7 +41,7 @@ warn() { printf 'WARN: %s\n' "$1" >&2; warnings=$((warnings + 1)); }
 devhost_file="${XDG_CONFIG_HOME:-$HOME/.config}/obsidian-plugin/dev-host"
 if [ -f "$devhost_file" ]; then
 	short() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/\..*//'; }
-	devhost=$(tr -d '[:space:]' <"$devhost_file") || fail "cannot read $devhost_file"
+	devhost=$(sed -n '/[^[:space:]]/{p;q;}' "$devhost_file" | tr -d '[:space:]') || fail "cannot read $devhost_file"
 	[ -n "$devhost" ] || fail "$devhost_file is empty; write the development host's name in it"
 	here=$(uname -n) || fail "cannot read this machine's host name (uname -n)"
 	if [ "$(short "$here")" != "$(short "$devhost")" ]; then
@@ -166,30 +166,60 @@ fi
 if [ -f "$dir/styles.css" ] && grep -n '!important' "$dir/styles.css"; then
 	warn "styles.css uses !important; themes and users cannot override it"
 fi
+# Fixed colours ignore the theme and light/dark; Obsidian's variables follow both.
+if [ -f "$dir/styles.css" ]; then
+	colours=$(node -e '
+const css = require("fs").readFileSync(process.argv[1], "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const re = /([\w-]+)\s*:\s*([^;{}]+)[;}]/g;
+let m, n = 0;
+while ((m = re.exec(css))) {
+	const value = m[2].replace(/var\(\s*--[\w-]+\s*,[^()]*\)/g, "var()");
+	if (!/#[0-9a-fA-F]{3,8}\b|\b(rgb|hsl)a?\(\s*[0-9.]/.test(value)) continue;
+	if (n++ < 3) console.log("  " + m[1] + ": " + m[2].trim().replace(/\s+/g, " ").slice(0, 70));
+}
+console.log(n);
+' "$dir/styles.css")
+	count=$(printf '%s\n' "$colours" | tail -n 1)
+	if [ "$count" -gt 0 ]; then
+		printf '%s\n' "$colours" | sed '$d'
+		warn "styles.css sets $count fixed colour(s); use Obsidian's variables (--text-*, --background-*, --color-red and friends, --code-* for syntax) so themes and light/dark apply"
+	fi
+fi
+# The build under check is the release build: minified, no sourcemap.
+grep -q 'sourceMappingURL=' "$dir/main.js" && warn "$dir/main.js carries a sourcemap; npm run build must be the production build"
+lines=$(wc -l <"$dir/main.js" | tr -d ' ')
+[ $(( $(wc -c <"$dir/main.js") / (lines + 1) )) -ge 150 ] || warn "$dir/main.js is not minified; set minify for the production build"
 
 step "Footprint"
 # Light by default: Obsidian API, plain DOM and CSS. A UI framework fails, a
 # shell-out needs isDesktopOnly, and the size line belongs in the report.
 fw=$(jq -r '((.dependencies // {}) + (.devDependencies // {})) | keys[]' "$pkg" |
-	grep -E '^(react|react-dom|preact|vue|svelte|solid-js|lit|lit-html|jquery|alpinejs|mithril|@angular/core|tailwindcss|bootstrap)$' | tr '\n' ' ' || true)
+	grep -E '^(react|react-dom|preact|vue|svelte|solid-js|lit|lit-html|jquery|alpinejs|mithril|@angular/core|tailwindcss|bootstrap)$' | tr '\n' ' ' | sed 's/ $//' || true)
 [ -z "$fw" ] || fail "$pkg lists a UI framework or CSS toolkit ($fw); build the UI with the Obsidian API, plain DOM and CSS"
 if grep -q 'child_process' "$dir/main.js" && [ "$(jq -r .isDesktopOnly "$m")" != true ]; then
 	fail "$dir/main.js uses child_process but isDesktopOnly is not true; mobile has no Node"
 fi
 # Packages the source imports that Obsidian does not provide end up inside main.js,
 # whether package.json lists them under dependencies or devDependencies.
-bundled=$(git ls-files -- "$dir" | grep -E '(^|/)(src/.*\.(ts|tsx|js|jsx|mjs)|main\.tsx?)$' |
-	grep -vE '\.d\.ts$|\.(test|spec)\.|(^|/)(tests?|__tests__)/' | node -e '
+srcfiles=$(git -c core.quotePath=false ls-files -- "$dir" | grep -E '(^|/)(src/.*\.(ts|tsx|js|jsx|mjs)|main\.tsx?)$' |
+	grep -vE '\.d\.ts$|\.(test|spec)\.|(^|/)(tests?|__tests__)/' || true)
+bundled=$(printf '%s\n' "$srcfiles" | node -e '
 const fs = require("fs");
 const builtin = new Set(require("module").builtinModules);
 const found = new Set();
 for (const f of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) {
-	const s = fs.readFileSync(f, "utf8").replace(/\b(import|export)\s+type\b[^;]*;/g, "");
+	// Left out of the scan: whole-line comments, and type-only imports and
+	// re-exports (erased at build time), matched as one statement so code
+	// without semicolons does not lose the import that follows.
+	let s;
+	try { s = fs.readFileSync(f, "utf8"); } catch { continue; }
+	s = s.replace(/^[ \t]*(\/\/|\/\*|\*).*$/gm, "")
+		.replace(/\b(?:import|export)\s+type\s+(?:[\w$]+\s*,?\s*)?(?:\{[^}]*\}|\*(?:\s*as\s+[\w$]+)?)?\s*from\s*["\x27][^"\x27]+["\x27]/g, "");
 	const re = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["\x27]([@A-Za-z0-9][A-Za-z0-9@._\/:-]*)["\x27]/g;
 	let m;
 	while ((m = re.exec(s))) {
 		const spec = m[1];
-		if (/^[./]/.test(spec) || spec.startsWith("node:")) continue;
+		if (/^[./]/.test(spec) || spec.startsWith("node:") || spec.startsWith("@/")) continue;
 		const name = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
 		if (builtin.has(name) || /^(obsidian|electron|@codemirror\/.*|@lezer\/.*)$/.test(name)) continue;
 		found.add(name);
@@ -233,6 +263,31 @@ for p in $(printf '%s' "$bundled" | tr -d ','); do
 	[ -z "$have" ] || warn "bundles $p while Obsidian or the browser already has $have; drop it or say in the report why that is not enough"
 done
 
+step "Cleanup on unload"
+# A timer or a listener on the window or document outlives the plugin unless
+# Obsidian owns it (registerInterval, registerDomEvent) or the code removes it.
+leaks=$(printf '%s\n' "$srcfiles" | node -e '
+const fs = require("fs");
+for (const f of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+	const s = fs.readFileSync(f, "utf8");
+	const at = (i) => f + ":" + s.slice(0, i).split("\n").length;
+	let m;
+	const timer = /\bsetInterval\s*\(/g;
+	while ((m = timer.exec(s))) {
+		if (/registerInterval\s*\(\s*(window\.|activeWindow\.)?$/.test(s.slice(Math.max(0, m.index - 60), m.index))) continue;
+		if (!/\bclearInterval\s*\(/.test(s)) console.log(at(m.index) + " setInterval without registerInterval or clearInterval");
+	}
+	const listener = /\b(document|window|activeDocument|activeWindow|body|doc|win)\.addEventListener\s*\(/g;
+	while ((m = listener.exec(s))) {
+		if (!/\bremoveEventListener\s*\(/.test(s)) console.log(at(m.index) + " listener on " + m[1] + " without registerDomEvent or removeEventListener");
+	}
+}
+')
+if [ -n "$leaks" ]; then
+	printf '%s\n' "$leaks"
+	warn "timers or global listeners may survive unload; use registerInterval/registerDomEvent"
+fi
+
 step "Privacy"
 set +e
 git grep -nIF "${HOME:?HOME must be set}/" -- .
@@ -272,7 +327,7 @@ if [ "$release" = 1 ]; then
 		printf 'Released main.js: %s bytes; %s had %s (%+d%%)\n' "$now" "$prev" "$was" "$pct"
 		[ "$pct" -le 10 ] || warn "main.js grew $pct% since $prev; name the cause in the report"
 	else
-		printf 'Released main.js: %s bytes (first release)\n' "$now"
+		printf 'Released main.js: %s bytes (no earlier release with a main.js to compare)\n' "$now"
 	fi
 fi
 
