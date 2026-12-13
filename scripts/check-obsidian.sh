@@ -1,5 +1,5 @@
 #!/bin/sh
-# check-obsidian.sh v3 — shared Obsidian plugin check from the obsidian-plugin skill.
+# check-obsidian.sh v6 — shared Obsidian plugin check from the obsidian-plugin skill.
 # Copy to scripts/check-obsidian.sh in a plugin repository and call it from
 # scripts/check.sh (the repository's single check entry). Update by copying a
 # newer version over it; the version on the first line tells which one you have.
@@ -34,13 +34,17 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 warn() { printf 'WARN: %s\n' "$1" >&2; warnings=$((warnings + 1)); }
 
 # Development-machine guard. A machine whose owner does plugin work on one host
-# only names that host in ~/.config/obsidian-plugin/dev-host; everywhere else
-# the check (and so the pre-push hook) stops. Without the file nothing changes.
+# only names that host in ~/.config/obsidian-plugin/dev-host (under
+# XDG_CONFIG_HOME when set); everywhere else the check (and so the pre-push
+# hook) stops. Without the file nothing changes. Names compare without case and
+# without a domain part, so "Host.local" and "host" are the same machine.
 devhost_file="${XDG_CONFIG_HOME:-$HOME/.config}/obsidian-plugin/dev-host"
 if [ -f "$devhost_file" ]; then
-	devhost=$(tr -d '[:space:]' <"$devhost_file")
-	here=$(hostname)
-	if [ -n "$devhost" ] && [ "$here" != "$devhost" ]; then
+	short() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/\..*//'; }
+	devhost=$(tr -d '[:space:]' <"$devhost_file") || fail "cannot read $devhost_file"
+	[ -n "$devhost" ] || fail "$devhost_file is empty; write the development host's name in it"
+	here=$(uname -n) || fail "cannot read this machine's host name (uname -n)"
+	if [ "$(short "$here")" != "$(short "$devhost")" ]; then
 		fail "plugin work belongs on '$devhost', not on '$here' ($devhost_file); run it there"
 	fi
 fi
@@ -163,6 +167,72 @@ if [ -f "$dir/styles.css" ] && grep -n '!important' "$dir/styles.css"; then
 	warn "styles.css uses !important; themes and users cannot override it"
 fi
 
+step "Footprint"
+# Light by default: Obsidian API, plain DOM and CSS. A UI framework fails, a
+# shell-out needs isDesktopOnly, and the size line belongs in the report.
+fw=$(jq -r '((.dependencies // {}) + (.devDependencies // {})) | keys[]' "$pkg" |
+	grep -E '^(react|react-dom|preact|vue|svelte|solid-js|lit|lit-html|jquery|alpinejs|mithril|@angular/core|tailwindcss|bootstrap)$' | tr '\n' ' ' || true)
+[ -z "$fw" ] || fail "$pkg lists a UI framework or CSS toolkit ($fw); build the UI with the Obsidian API, plain DOM and CSS"
+if grep -q 'child_process' "$dir/main.js" && [ "$(jq -r .isDesktopOnly "$m")" != true ]; then
+	fail "$dir/main.js uses child_process but isDesktopOnly is not true; mobile has no Node"
+fi
+# Packages the source imports that Obsidian does not provide end up inside main.js,
+# whether package.json lists them under dependencies or devDependencies.
+bundled=$(git ls-files -- "$dir" | grep -E '(^|/)(src/.*\.(ts|tsx|js|jsx|mjs)|main\.tsx?)$' |
+	grep -vE '\.d\.ts$|\.(test|spec)\.|(^|/)(tests?|__tests__)/' | node -e '
+const fs = require("fs");
+const builtin = new Set(require("module").builtinModules);
+const found = new Set();
+for (const f of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+	const s = fs.readFileSync(f, "utf8").replace(/\b(import|export)\s+type\b[^;]*;/g, "");
+	const re = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["\x27]([@A-Za-z0-9][A-Za-z0-9@._\/:-]*)["\x27]/g;
+	let m;
+	while ((m = re.exec(s))) {
+		const spec = m[1];
+		if (/^[./]/.test(spec) || spec.startsWith("node:")) continue;
+		const name = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
+		if (builtin.has(name) || /^(obsidian|electron|@codemirror\/.*|@lezer\/.*)$/.test(name)) continue;
+		found.add(name);
+	}
+}
+process.stdout.write([...found].sort().join(", "));
+')
+size=$(wc -c <"$dir/main.js" | tr -d ' ')
+line="main.js $(awk -v b="$size" 'BEGIN { printf "%.1f kB", b / 1000 }')"
+[ -f "$dir/styles.css" ] && line="$line, styles.css $(wc -c <"$dir/styles.css" | awk '{ printf "%.1f kB", $1 / 1000 }')"
+printf 'Footprint: %s; bundled packages: %s\n' "$line" "${bundled:-none}"
+grep -q 'AGFzbQ' "$dir/main.js" && warn "$dir/main.js carries inlined WebAssembly; name what needs it in the report"
+# Does a bundled package repeat what Obsidian or the browser already ships? A
+# warning, not a failure: the function decides, but the report says why the
+# built-in is not enough.
+for p in $(printf '%s' "$bundled" | tr -d ','); do
+	have=""
+	case "$p" in
+		yaml | js-yaml | yamljs) have="parseYaml/stringifyYaml" ;;
+		gray-matter | front-matter) have="getFrontMatterInfo, parseYaml and fileManager.processFrontMatter" ;;
+		moment | dayjs | date-fns | luxon) have="moment (import it from obsidian) and Intl" ;;
+		axios | node-fetch | got | ky | superagent | cross-fetch) have="requestUrl" ;;
+		lodash | lodash-es | lodash.* | underscore | debounce | throttle-debounce) have="debounce and plain JavaScript" ;;
+		lucide | lucide-static | feather-icons | @fortawesome/* | @tabler/icons*) have="setIcon with the built-in Lucide icons (addIcon for one of your own)" ;;
+		marked | markdown-it | showdown | remark | micromark) have="MarkdownRenderer.render" ;;
+		turndown) have="htmlToMarkdown" ;;
+		dompurify | sanitize-html | xss) have="sanitizeHTMLToDom" ;;
+		fuse.js | fuzzysort | fuzzy | minisearch) have="prepareFuzzySearch/prepareSimpleSearch" ;;
+		highlight.js | prismjs | shiki) have="loadPrism" ;;
+		mermaid) have="loadMermaid" ;;
+		pdfjs-dist) have="loadPdfJs" ;;
+		katex | mathjax | mathjax-full) have="loadMathJax/renderMath" ;;
+		@xmldom/xmldom | xmldom | fast-xml-parser | xml2js | jsdom | cheerio | node-html-parser | htmlparser2) have="DOMParser" ;;
+		uuid | nanoid | crypto-js | js-sha256 | md5) have="crypto.randomUUID and crypto.subtle" ;;
+		buffer | base64-js | js-base64) have="arrayBufferToBase64/base64ToArrayBuffer, TextEncoder/TextDecoder" ;;
+		path-browserify | upath) have="normalizePath" ;;
+		classnames | clsx) have="toggleClass/addClass" ;;
+		tippy.js | @popperjs/core | @floating-ui/*) have="setTooltip, Menu and HoverPopover" ;;
+		pako | zlib | browserify-zlib) have="DecompressionStream/CompressionStream" ;;
+	esac
+	[ -z "$have" ] || warn "bundles $p while Obsidian or the browser already has $have; drop it or say in the report why that is not enough"
+done
+
 step "Privacy"
 set +e
 git grep -nIF "${HOME:?HOME must be set}/" -- .
@@ -193,6 +263,17 @@ if [ "$release" = 1 ]; then
 	gh release download "$version" -p manifest.json -D "$tmp"
 	[ "$(jq -r .version "$tmp/manifest.json")" = "$version" ] || fail "released manifest.json has another version"
 	rm -rf "$tmp"
+	# Size against the previous release: a goal to hold, not a limit.
+	asset_size() { gh release view "$1" --json assets -q '.assets[] | select(.name == "main.js") | .size'; }
+	now=$(asset_size "$version")
+	prev=$(gh release list --limit 30 --json tagName,isDraft -q "[.[] | select(.isDraft | not) | .tagName | select(. != \"$version\")][0] // \"\"")
+	if [ -n "$prev" ] && was=$(asset_size "$prev") && [ -n "$was" ] && [ "$was" -gt 0 ]; then
+		pct=$(( (now - was) * 100 / was ))
+		printf 'Released main.js: %s bytes; %s had %s (%+d%%)\n' "$now" "$prev" "$was" "$pct"
+		[ "$pct" -le 10 ] || warn "main.js grew $pct% since $prev; name the cause in the report"
+	else
+		printf 'Released main.js: %s bytes (first release)\n' "$now"
+	fi
 fi
 
 printf '\nObsidian plugin check passed (%s warning(s)).\n' "$warnings"
