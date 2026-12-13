@@ -8,24 +8,34 @@ export interface FixState {
 	icon: string;
 	/** True when nothing is left to do: the sidebar shows it green. */
 	inOrder: boolean;
+	/** False while the note has not been checked: the sidebar stays neutral. */
+	checked: boolean;
 }
 
 /**
- * The state of the Fix button: red with a label while the note has checks,
- * green ("In order") without. It never decides whether the button can be
- * clicked: a click always runs a full round.
+ * The state of the Fix button. `checks` is what the last click on Fix left
+ * for this note, or null when the note has not been checked: the sidebar
+ * runs no check by itself. Red with a label while the note has checks,
+ * green ("In order") after a check without any, neutral ("Fix") before a
+ * check. It never decides whether the button can be clicked: a click
+ * always runs a full round.
  */
-export function fixState(checks: Finding[], loose: number): FixState {
-	const count = checks.filter((f) => f.fix).length + (loose > 0 ? 1 : 0);
-	if (count > 0) return { count, label: `Fix (${count})`, icon: "wand-sparkles", inOrder: false };
-	if (checks.length === 0) return { count, label: "In order", icon: "check", inOrder: true };
+export function fixState(checks: Finding[] | null, loose: number): FixState {
+	const checked = checks !== null;
+	const list = checks ?? [];
+	const count = list.filter((f) => f.fix).length + (loose > 0 ? 1 : 0);
+	if (count > 0)
+		return { count, label: `Fix (${count})`, icon: "wand-sparkles", inOrder: false, checked };
+	if (!checked) return { count, label: "Fix", icon: "wand-sparkles", inOrder: false, checked };
+	if (list.length === 0) return { count, label: "In order", icon: "check", inOrder: true, checked };
 	// Nothing a click can fix: say how many checks need a hand instead.
-	const n = checks.length;
+	const n = list.length;
 	return {
 		count,
 		label: `${n} ${n === 1 ? "check" : "checks"} · see Details`,
 		icon: "triangle-alert",
 		inOrder: false,
+		checked,
 	};
 }
 

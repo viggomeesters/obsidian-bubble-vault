@@ -18,7 +18,7 @@ function finding(fix: boolean): Finding {
 }
 
 test("fix state counts fixable checks and loose text", () => {
-	assert.deepEqual(fixState([], 0), { count: 0, label: "In order", icon: "check", inOrder: true });
+	assert.deepEqual(fixState([], 0), { count: 0, label: "In order", icon: "check", inOrder: true, checked: true });
 	assert.equal(fixState([], 3).label, "Fix (1)");
 	assert.equal(fixState([finding(true), finding(false)], 2).label, "Fix (2)");
 	const reportOnly = fixState([finding(false)], 0);
@@ -26,6 +26,29 @@ test("fix state counts fixable checks and loose text", () => {
 	assert.equal(reportOnly.count, 0);
 	assert.equal(reportOnly.label, "1 check · see Details");
 	assert.equal(fixState([finding(false), finding(false)], 0).label, "2 checks · see Details");
+});
+
+test("an unchecked note is neutral, never in order", () => {
+	assert.deepEqual(fixState(null, 0), { count: 0, label: "Fix", icon: "wand-sparkles", inOrder: false, checked: false });
+	// Loose text is read from the note itself, so it counts without a check.
+	assert.equal(fixState(null, 2).label, "Fix (1)");
+});
+
+test("the sidebar checks a note only after a click, never while drawing", () => {
+	const source = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+	const render = source.slice(source.indexOf("\tasync render(): Promise<void> {", source.indexOf("class ActionsView")));
+	const body = render.slice(0, render.indexOf("\n\t}\n"));
+	assert.ok(body.length > 1000);
+	assert.doesNotMatch(body, /findings\(/);
+	// In the panel, `check` is the one place that runs it, and only the two
+	// click handlers (Fix and "Fix this one") call that.
+	const start = source.indexOf("class ActionsView");
+	const panel = source.slice(start, source.indexOf("\nclass ", start + 1));
+	assert.equal(panel.split("findings(").length - 1, 1);
+	assert.equal(panel.split("this.check(").length - 1, 2);
+	const onOpen = panel.slice(panel.indexOf("\tasync onOpen()"), panel.indexOf("\tprivate generation"));
+	assert.ok(onOpen.length > 100);
+	assert.doesNotMatch(onOpen, /check\(|findings\(/);
 });
 
 test("the sidebar never disables a button", () => {
