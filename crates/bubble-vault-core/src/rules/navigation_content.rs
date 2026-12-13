@@ -401,6 +401,8 @@ mod tests {
         let inbox = "---\ntype: collection\n---\n\n# Inbox\n\n> [!navigation|shortcuts]\n> - [[HOME|Back]]\n";
         let s = snap(&[("HOME.md", &home), ("inbox/inbox.md", inbox)], &["inbox"]);
         let ws = check(&p, &s).remove(0).fix.unwrap();
+        // The new inbox events wait for Assign to dossier; the guard lets them.
+        assert_eq!(crate::guard::fix_guard(&p, &s, &ws), Ok(()));
         let after = apply_to_snapshot(&p, &s, &ws).unwrap();
         assert!(check(&p, &after).is_empty());
         let rest: Vec<_> = crate::rules::check_all(&p, &after)

@@ -72,7 +72,7 @@ pub fn fix_guard(profile: &Profile, snapshot: &Snapshot, plan: &WriteSet) -> Res
     };
     let stuck: Vec<Finding> = added(profile, &narrow, plan)?
         .into_iter()
-        .filter(|f| f.fix.is_none())
+        .filter(|f| f.fix.is_none() && !new_in_inbox(profile, plan, f))
         .collect();
     match stuck.as_slice() {
         [] => Ok(()),
@@ -89,6 +89,18 @@ pub fn fix_guard(profile: &Profile, snapshot: &Snapshot, plan: &WriteSet) -> Res
             ))
         }
     }
+}
+
+/// An event the fix creates in the inbox waits there for Assign to dossier,
+/// a choice no fix makes: its `event-unassigned` finding may stay.
+fn new_in_inbox(profile: &Profile, plan: &WriteSet, f: &Finding) -> bool {
+    let inbox = format!("{}/", profile.folders.inbox.trim_matches('/'));
+    f.rule == crate::rules::events::UNASSIGNED
+        && f.path.starts_with(&inbox)
+        && plan
+            .changes
+            .iter()
+            .any(|c| matches!(c, Change::Create { path, .. } if *path == f.path))
 }
 
 /// Where `path` ends up after the renames in `plan`.
