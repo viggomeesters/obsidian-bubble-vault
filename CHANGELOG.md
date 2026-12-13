@@ -19,6 +19,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `bvault fix --all --rule <rule>` applies one rule's fixes whatever its mode, and `--paths`/`--folder` keep `fix --all` to part of the vault, so a large cleanup runs in rounds (#262).
 - Profile keys `tasks.hide_paths` and `tasks.hide_fields` leave tasks out of the cockpit and `bvault task list`, for example old source archives or tasks for an agent (#252).
 
+### Changed
+
+- Cockpit: the AI button of a task also sets it in progress, with the bubble "Picked up with AI." (#276).
+
 ## [2.6.2] - 2026-12-12
 
 ### Added
