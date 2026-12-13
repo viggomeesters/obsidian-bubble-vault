@@ -10,6 +10,7 @@ pub mod layout;
 pub mod legacy;
 mod legacy_migration;
 pub mod navigation;
+pub mod navigation_content;
 pub mod notes;
 pub mod schema;
 pub mod tiles;
@@ -96,6 +97,7 @@ pub fn check_all(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     out.extend(legacy::check(profile, snapshot));
     out.extend(wikis::check(profile, snapshot));
     out.extend(navigation::check(profile, snapshot));
+    out.extend(navigation_content::check(profile, snapshot));
     out.extend(tiles::check(profile, snapshot));
     out.extend(layers::check(profile, snapshot));
     out.extend(schema::check(profile, snapshot));

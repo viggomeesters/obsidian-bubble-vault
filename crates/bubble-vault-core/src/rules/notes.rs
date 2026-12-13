@@ -147,7 +147,7 @@ pub(super) fn is_section_heading(line: &str) -> bool {
     (hashes == 1 || hashes == 2) && line.as_bytes().get(hashes) == Some(&b' ')
 }
 
-fn is_footer(line: &str) -> bool {
+pub(super) fn is_footer(line: &str) -> bool {
     line.trim_end()
         .strip_prefix("> *")
         .and_then(|rest| rest.strip_suffix('*'))
