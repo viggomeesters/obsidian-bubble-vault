@@ -861,7 +861,7 @@ class Cockpit {
 			});
 			cell.addEventListener("dragleave", (e) => {
 				// Moving over a chip inside the day is not leaving it.
-				if (!(e.relatedTarget instanceof Node && cell.contains(e.relatedTarget)))
+				if (!cell.contains(e.relatedTarget as Node | null))
 					cell.removeClass("is-over");
 			});
 			cell.addEventListener("drop", (e) => {
