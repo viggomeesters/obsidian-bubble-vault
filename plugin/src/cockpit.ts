@@ -90,7 +90,10 @@ const TEXT = {
 		eventsHint: "Events not yet processed into their dossier's wiki.",
 		aiPrompt: "Copy the AI prompt to process these events",
 		taskPrompt: "Copy the AI prompt to pick up this task",
+		taskPromptStart: "Copy the AI prompt and start this task",
 		taskPromptCopied: "Prompt copied",
+		taskPromptStarted: "Prompt copied, in progress",
+		taskPromptReason: "Picked up with AI.",
 		openWiki: "Open the wiki",
 		changedAfter: "Changed after processing",
 		newTask: "New task",
@@ -924,8 +927,16 @@ class Cockpit {
 		}
 	}
 
-	/** Copy the task's AI prompt, with absolute paths, to the clipboard. */
-	private async copyTaskPrompt(task: CockpitTask, text: Text): Promise<void> {
+	/**
+	 * Copy the task's AI prompt, with absolute paths, to the clipboard. With
+	 * `start`, a task not yet in that state moves to it with a bubble that
+	 * says AI picked it up.
+	 */
+	private async copyTaskPrompt(
+		task: CockpitTask,
+		text: Text,
+		start: string | null,
+	): Promise<void> {
 		const profile = await this.plugin.profile();
 		if (!profile) return;
 		try {
@@ -937,7 +948,18 @@ class Cockpit {
 				todayText(),
 			);
 			await navigator.clipboard.writeText(prompt);
-			new Notice(text.taskPromptCopied);
+			if (!start) {
+				new Notice(text.taskPromptCopied);
+				return;
+			}
+			const done = await this.plugin.taskStatus(
+				start,
+				text.taskPromptReason,
+				task.file.path,
+			);
+			new Notice(
+				done ? text.saved(text.taskPromptStarted, task.title) : text.taskPromptCopied,
+			);
 		} catch (error) {
 			void logError("tasks.cockpit", error, task.file.path);
 		}
@@ -1158,12 +1180,24 @@ class Cockpit {
 			if (targets.canWait && task.state !== roles.waiting)
 				act("hourglass", text.wait, (r) => this.plugin.taskWait(path, r));
 		}
-		// Copying the prompt changes no note, so it asks no reason.
+		// The AI button writes its own reason, so it asks none.
+		// Only an open task not yet started moves to the start state.
+		const start =
+			targets.start && !task.closed && task.state !== targets.start
+				? targets.start
+				: null;
+		const aiLabel = start ? text.taskPromptStart : text.taskPrompt;
 		const ai = actions.createEl("button", { cls: "bv-ck-button clickable-icon" });
 		setIcon(ai, "bot");
-		setTooltip(ai, text.taskPrompt);
-		ai.setAttr("aria-label", text.taskPrompt);
-		ai.addEventListener("click", () => void this.copyTaskPrompt(task, text));
+		setTooltip(ai, aiLabel);
+		ai.setAttr("aria-label", aiLabel);
+		ai.addEventListener("click", () => {
+			if (ai.hasClass("is-busy")) return;
+			ai.addClass("is-busy");
+			void this.copyTaskPrompt(task, text, start).finally(() =>
+				ai.removeClass("is-busy"),
+			);
+		});
 		const more = actions.createEl("button", {
 			cls: "bv-ck-button clickable-icon",
 		});
