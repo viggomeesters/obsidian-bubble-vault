@@ -1070,75 +1070,42 @@
   height: var(--icon-s);
 }
 
-.bv-ck-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
-  gap: var(--size-4-2);
-}
-
-.bv-cockpit button.bv-ck-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  height: auto;
-  padding: var(--size-4-2) var(--size-4-3);
-  border-radius: var(--radius-l);
-  border: 1px solid var(--background-modifier-border);
-  border-left: 3px solid var(--bv-ck-ink);
-  background-color: rgba(var(--bv-ck-tone), 0.08);
-  box-shadow: none;
-  cursor: pointer;
-  text-align: left;
-}
-
-.bv-cockpit button.bv-ck-tile:hover {
-  background-color: rgba(var(--bv-ck-tone), 0.16);
-}
-
-.bv-cockpit button.bv-ck-tile.is-active {
-  border-color: var(--bv-ck-ink);
-  background-color: rgba(var(--bv-ck-tone), 0.2);
-}
-
-.bv-cockpit button.bv-ck-tile.is-zero {
-  opacity: 0.6;
-}
-
-.bv-ck-tile-count {
-  font-size: var(--font-ui-large);
-  font-weight: var(--font-bold);
-  color: var(--text-normal);
-}
-
-.bv-ck-tile-label {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
-}
-
-.bv-ck-modes {
-  display: flex;
-  gap: 2px;
+/* Views of the Tasks area: a segmented switch, as in Marquee. */
+.bv-ck-views {
+  display: inline-flex;
+  flex-wrap: wrap;
   align-self: flex-start;
   padding: 2px;
   border-radius: var(--radius-m);
-  background-color: var(--background-modifier-hover);
+  background-color: var(--background-secondary);
 }
 
-.bv-cockpit button.bv-ck-mode {
+.bv-cockpit button.bv-ck-view {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
   height: auto;
-  padding: 2px var(--size-4-3);
-  background: none;
+  padding: var(--size-4-1) var(--size-4-3);
+  background: transparent;
   box-shadow: none;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
   cursor: pointer;
 }
 
-.bv-cockpit button.bv-ck-mode.is-active {
+.bv-cockpit button.bv-ck-view:hover {
+  color: var(--text-normal);
+}
+
+.bv-cockpit button.bv-ck-view.is-active {
   background-color: var(--background-primary);
   color: var(--text-normal);
-  font-weight: var(--font-semibold);
+  box-shadow: var(--shadow-s);
+}
+
+.bv-ck-view svg {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
 }
 
 .bv-ck-section {
@@ -1357,30 +1324,51 @@
   }
 }
 
+/* Areas: pills with an icon and a count, as in Marquee. */
 .bv-ck-areas {
   display: flex;
-  gap: var(--size-4-1);
-  border-bottom: 1px solid var(--background-modifier-border);
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
 }
 
 .bv-cockpit button.bv-ck-area {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--size-4-2);
   height: auto;
-  padding: var(--size-4-1) var(--size-4-3);
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
+  padding: var(--size-4-2) var(--size-4-3);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background-color: var(--background-secondary);
   box-shadow: none;
   color: var(--text-muted);
-  font-weight: var(--font-semibold);
+  font-weight: var(--font-medium);
   cursor: pointer;
 }
 
-.bv-cockpit button.bv-ck-area.is-active {
-  border-bottom-color: var(--interactive-accent);
+.bv-cockpit button.bv-ck-area:hover {
+  background-color: var(--background-modifier-hover);
   color: var(--text-normal);
+}
+
+.bv-cockpit button.bv-ck-area.is-active {
+  border-color: var(--background-modifier-border-hover);
+  background-color: var(--background-primary-alt);
+  color: var(--text-normal);
+}
+
+.bv-ck-area-icon {
+  display: inline-flex;
+}
+
+.bv-ck-area-icon svg {
+  width: var(--icon-s);
+  height: var(--icon-s);
+}
+
+.bv-ck-area .bv-ck-count {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
 }
 
 .bv-ck-hint {
@@ -1437,4 +1425,217 @@
 .bv-ck-reason-meta {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
+}
+
+/* Toolbar above the calendar and the dossiers. */
+.bv-ck-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.bv-ck-period {
+  font-weight: var(--font-semibold);
+  margin-right: auto;
+}
+
+.bv-ck-toolbar .bv-ck-link {
+  height: auto;
+  padding: var(--size-4-1) var(--size-4-2);
+  background: none;
+  box-shadow: none;
+  color: var(--text-accent);
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+
+.bv-ck-filter {
+  flex: 1;
+  min-width: 160px;
+}
+
+.bv-ck-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+/* Dossiers: one row per dossier. */
+.bv-ck-dossiers {
+  display: flex;
+  flex-direction: column;
+}
+
+.bv-ck-drow.is-filtered {
+  display: none;
+}
+
+.bv-cockpit button.bv-ck-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: auto;
+  padding: 1px var(--size-4-2);
+  border-radius: 999px;
+  background-color: var(--background-secondary);
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}
+
+.bv-cockpit button.bv-ck-stat.is-hot {
+  background-color: rgba(var(--color-orange-rgb), 0.15);
+  color: var(--color-orange);
+}
+
+.bv-cockpit button.bv-ck-stat:hover {
+  color: var(--text-normal);
+}
+
+/* Calendar: a week of columns or a month grid. */
+.bv-cockpit.is-wide {
+  max-width: 1280px;
+}
+
+.bv-ck-cal {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background-color: var(--background-modifier-border);
+}
+
+.bv-ck-cal-weekday {
+  padding: var(--size-4-1) var(--size-4-2);
+  background-color: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-ck-cal-day {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: var(--size-4-1);
+  background-color: var(--background-primary);
+}
+
+.bv-ck-cal.is-week .bv-ck-cal-day {
+  min-height: 240px;
+}
+
+.bv-ck-cal.is-month .bv-ck-cal-day {
+  min-height: 96px;
+}
+
+.bv-ck-cal-day.is-past,
+.bv-ck-cal-day.is-other {
+  background-color: var(--background-primary-alt);
+}
+
+.bv-ck-cal-day.is-other .bv-ck-cal-num {
+  color: var(--text-faint);
+}
+
+.bv-ck-cal-day.is-over {
+  outline: 2px dashed var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.bv-ck-cal-day.is-busy {
+  opacity: 0.6;
+}
+
+.bv-ck-cal-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--size-4-1);
+  padding: 0 2px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-ck-cal-day.is-today .bv-ck-cal-num {
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-weight: var(--font-semibold);
+}
+
+.bv-ck-cal-more {
+  align-self: flex-start;
+}
+
+.bv-ck-chip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 2px var(--size-4-1);
+  border-left: 3px solid var(--bv-ck-ink);
+  border-radius: var(--radius-s);
+  background-color: rgba(var(--bv-ck-tone), 0.1);
+  font-size: var(--font-ui-smaller);
+  cursor: grab;
+}
+
+.bv-ck-chip:hover {
+  background-color: rgba(var(--bv-ck-tone), 0.2);
+}
+
+.bv-ck-chip.is-dragging,
+.bv-ck-chip.is-busy {
+  opacity: 0.5;
+}
+
+.bv-ck-chip.is-late {
+  border-left-color: var(--color-red);
+}
+
+.bv-ck-chip-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bv-ck-chip-icon {
+  display: inline-flex;
+  color: var(--color-red);
+}
+
+.bv-ck-chip-icon svg {
+  width: 11px;
+  height: 11px;
+}
+
+.bv-ck-tray {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--size-4-1);
+}
+
+.bv-ck-tray .bv-ck-hint {
+  flex-basis: 100%;
+}
+
+.bv-ck-tray .bv-ck-chip {
+  max-width: 260px;
+}
+
+@container (max-width: 560px) {
+  .bv-ck-cal.is-week {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bv-ck-cal.is-week .bv-ck-cal-day {
+    min-height: 0;
+  }
 }

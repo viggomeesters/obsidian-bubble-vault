@@ -6,7 +6,10 @@ import {
 	byDossier,
 	focusOf,
 	groupBy,
-	inTile,
+	calendarDay,
+	calendarDays,
+	dossierRows,
+	weekStart,
 	needsLook,
 } from "../src/cockpitlogic.ts";
 
@@ -55,24 +58,6 @@ test("a waiting task needs another look once its date has come", () => {
 	assert.equal(needsLook(item({}), today), false);
 });
 
-test("tiles count the matching focus sections; open counts all", () => {
-	const items = [
-		item({ plan: today }),
-		item({ plan: "2026-12-01" }),
-		item({ state: "waiting" }),
-		item({}),
-		item({ state: "backlog" }),
-	];
-	const count = (tile: Parameters<typeof inTile>[1]) =>
-		items.filter((i) => inTile(i, tile, today, roles)).length;
-	assert.deepEqual(
-		["today", "overdue", "waiting", "unplanned", "open"].map((t) =>
-			count(t as never),
-		),
-		[1, 1, 1, 1, 5],
-	);
-});
-
 test("groupBy keeps the given order, drops empty groups and sorts by date", () => {
 	const groups = groupBy(
 		[
@@ -109,4 +94,57 @@ test("byDossier puts the largest dossier first and the inbox last", () => {
 			["", 3],
 		],
 	);
+});
+
+test("weekStart goes back to Monday", () => {
+	assert.equal(weekStart("2026-12-13"), "2026-12-07"); // Sunday
+	assert.equal(weekStart("2026-12-14"), "2026-12-14"); // Monday
+	assert.equal(weekStart("2027-01-01"), "2026-12-28");
+});
+
+test("calendarDays gives a week, or the whole weeks of a month", () => {
+	assert.deepEqual(calendarDays("2026-12-13", "week"), [
+		"2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10",
+		"2026-12-11", "2026-12-12", "2026-12-13",
+	]);
+	const month = calendarDays("2026-12-13", "month");
+	assert.equal(month.length, 35);
+	assert.equal(month[0], "2026-11-30");
+	assert.equal(month.at(-1), "2027-01-03");
+	// February 2027 starts on a Monday and fills exactly four weeks.
+	assert.equal(calendarDays("2027-02-10", "month").length, 28);
+});
+
+test("calendarDay puts a task on its earliest date, or today when that passed", () => {
+	assert.equal(calendarDay(item({ plan: "2026-12-20", deadline: "2026-12-15" }), today), "2026-12-15");
+	assert.equal(calendarDay(item({ plan: "2026-12-01" }), today), today);
+	assert.equal(calendarDay(item({}), today), "");
+});
+
+test("dossierRows counts per wiki, shows the active ones, busiest first", () => {
+	const wikis = [
+		{ path: "a/a.md", title: "Alpha" },
+		{ path: "b/b.md", title: "Beta" },
+		{ path: "c/c.md", title: "Gamma" },
+	];
+	const tasks = [
+		{ owner: "a/a.md", closed: false },
+		{ owner: "a/a.md", closed: true },
+		{ owner: "b/b.md", closed: false },
+		{ owner: null, closed: false },
+	];
+	const events = [
+		{ owner: "b/b.md", pending: true },
+		{ owner: "b/b.md", pending: false },
+		{ owner: "c/c.md", pending: false },
+	];
+	const active = dossierRows(wikis, tasks, events, false);
+	assert.deepEqual(
+		active.map((r) => [r.title, r.openTasks, r.tasks, r.pendingEvents, r.events]),
+		[
+			["Beta", 1, 1, 1, 2],
+			["Alpha", 1, 2, 0, 0],
+		],
+	);
+	assert.equal(dossierRows(wikis, tasks, events, true).length, 3);
 });

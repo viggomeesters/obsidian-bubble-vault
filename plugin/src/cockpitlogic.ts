@@ -25,15 +25,12 @@ export const FOCUS = [
 ] as const;
 export type Focus = (typeof FOCUS)[number];
 
-/** The stat tiles; each filters the list to its tasks. */
-export const TILES = [
-	"today",
-	"overdue",
-	"waiting",
-	"unplanned",
-	"open",
-] as const;
-export type Tile = (typeof TILES)[number];
+/** The views of the Tasks area, in display order. */
+export const VIEWS = ["today", "focus", "status", "dossier", "calendar"] as const;
+export type View = (typeof VIEWS)[number];
+
+/** The focus sections the Today view shows. */
+export const TODAY: readonly Focus[] = ["overdue", "today"];
 
 /** The states the cockpit treats in their own way. */
 export interface Roles {
@@ -68,28 +65,6 @@ export function focusOf(item: CockpitItem, today: string, roles: Roles): Focus {
 /** Whether a waiting task is due for another look: its date has come. */
 export function needsLook(item: CockpitItem, today: string): boolean {
 	return [item.plan, item.deadline].some((d) => d !== "" && d <= today);
-}
-
-/** Whether an open task belongs to a tile. */
-export function inTile(
-	item: CockpitItem,
-	tile: Tile,
-	today: string,
-	roles: Roles,
-): boolean {
-	const focus = focusOf(item, today, roles);
-	switch (tile) {
-		case "today":
-			return focus === "today";
-		case "overdue":
-			return focus === "overdue";
-		case "waiting":
-			return focus === "waiting";
-		case "unplanned":
-			return focus === "unplanned";
-		case "open":
-			return true;
-	}
 }
 
 /** By plan date (none last), then deadline (none last), then title. */
@@ -131,4 +106,88 @@ export function byDossier<T extends CockpitItem>(
 			b.items.length - a.items.length ||
 			a.key.localeCompare(b.key),
 	);
+}
+
+/** The Monday on or before `day`. */
+export function weekStart(day: string): string {
+	const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+	return addDays(day, -((weekday + 6) % 7));
+}
+
+/**
+ * The days a calendar shows around `anchor`: its week (Monday to Sunday), or
+ * the whole weeks that cover its month.
+ */
+export function calendarDays(anchor: string, span: "week" | "month"): string[] {
+	if (span === "week") {
+		const first = weekStart(anchor);
+		return Array.from({ length: 7 }, (_, i) => addDays(first, i));
+	}
+	const month = anchor.slice(0, 7);
+	const first = weekStart(`${month}-01`);
+	const days: string[] = [];
+	for (let day = first; days.length < 42; day = addDays(day, 1)) {
+		if (days.length % 7 === 0 && day.slice(0, 7) > month) break;
+		days.push(day);
+	}
+	return days;
+}
+
+/**
+ * The day an open task sits on in the calendar: the earliest of its plan date
+ * and deadline, or today when that has passed; "" without a date.
+ */
+export function calendarDay(item: CockpitItem, today: string): string {
+	const first = [item.plan, item.deadline].filter(Boolean).sort()[0] ?? "";
+	return first && first < today ? today : first;
+}
+
+/** The counts of one dossier. */
+export interface DossierRow {
+	/** The wiki note. */
+	path: string;
+	title: string;
+	openTasks: number;
+	tasks: number;
+	pendingEvents: number;
+	events: number;
+}
+
+/**
+ * One row per dossier: with `all` every wiki, else only those with an open
+ * task or an unprocessed event. Most unprocessed events first, then most open
+ * tasks, then by title.
+ */
+export function dossierRows(
+	wikis: { path: string; title: string }[],
+	tasks: { owner: string | null; closed: boolean }[],
+	events: { owner: string | null; pending: boolean }[],
+	all: boolean,
+): DossierRow[] {
+	const rows = new Map<string, DossierRow>(
+		wikis.map((w) => [
+			w.path,
+			{ path: w.path, title: w.title, openTasks: 0, tasks: 0, pendingEvents: 0, events: 0 },
+		]),
+	);
+	for (const t of tasks) {
+		const row = t.owner ? rows.get(t.owner) : undefined;
+		if (!row) continue;
+		row.tasks++;
+		if (!t.closed) row.openTasks++;
+	}
+	for (const e of events) {
+		const row = e.owner ? rows.get(e.owner) : undefined;
+		if (!row) continue;
+		row.events++;
+		if (e.pending) row.pendingEvents++;
+	}
+	return [...rows.values()]
+		.filter((r) => all || r.openTasks > 0 || r.pendingEvents > 0)
+		.sort(
+			(a, b) =>
+				b.pendingEvents - a.pendingEvents ||
+				b.openTasks - a.openTasks ||
+				a.title.localeCompare(b.title),
+		);
 }

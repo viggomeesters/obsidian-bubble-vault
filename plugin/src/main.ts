@@ -742,7 +742,8 @@ export default class BubbleVaultPlugin extends Plugin {
 		return done;
 	}
 
-	async capture(task: boolean, text?: string): Promise<void> {
+	/** A quick note or task in the inbox, or in the wiki `owner` when given. */
+	async capture(task: boolean, text?: string, owner?: string): Promise<void> {
 		const title = task ? "Quick task" : "Quick note";
 		const body =
 			text ??
@@ -755,8 +756,8 @@ export default class BubbleVaultPlugin extends Plugin {
 		const profile = await this.profile();
 		if (!profile) return;
 		try {
-			// A quick capture always lands in the inbox, whatever note is open;
-			// Assign to dossier gives it an owner afterwards.
+			// A quick capture lands in the inbox, whatever note is open, unless
+			// the cockpit names the wiki; Assign to dossier gives it one afterwards.
 			const plan = core.planCapture(
 				profile.toml,
 				task,
@@ -764,8 +765,8 @@ export default class BubbleVaultPlugin extends Plugin {
 				stamp(new Date()),
 				this.vaultPaths(),
 				vaultBase(this.app),
-				undefined,
-				undefined,
+				owner,
+				owner ? this.ownerCategory(profile.toml, owner) : undefined,
 			);
 			const folder = plan.path.slice(0, plan.path.lastIndexOf("/"));
 			if (folder && !this.app.vault.getAbstractFileByPath(folder)) {

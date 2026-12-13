@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Cockpit: Marquee-style header with Tasks, Events and Dossiers as pills with counts and the views Today, Focus, Status, Dossier and Calendar; the tiles are gone. Today shows overdue and today. Calendar shows a week or month, with drag-and-drop planning (asking a reason) and a No date tray. The Dossiers area lists dossiers with open/all tasks and unprocessed/all events, with buttons for a new task, a new note and the AI prompt (#266).
 - Every cockpit button asks for a reason in a small popup, where a screenshot can be pasted; the reason and the screenshot go into the change's bubble (#258); the popup names the task, its dossier and status (#260).
 - Cockpit Events tab: the events not yet processed into their dossier's wiki, per dossier, with buttons to open the wiki and copy the AI prompt, so open work is reviewed in one place instead of on every wiki (#256).
 - Task cockpit: all open tasks as tiles (today, overdue, waiting, no date, open), sections (focus, per status, per dossier) and recently closed, with buttons to close or reopen, start, plan the next workday, wait, and a menu for status, plan date, deadline and assigning. It opens as a tab (command and ribbon icon) and has a New task button. Every button writes through the core, with a bubble per change (#252). Its labels are always English (#254).
