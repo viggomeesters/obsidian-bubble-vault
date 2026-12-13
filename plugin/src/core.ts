@@ -33,8 +33,10 @@ export interface ProfileInfo {
   deadlineField: string;
   /** The state Wait sets. */
   waitingState: string;
-  /** Wait plans the task this many workdays (Mon–Fri) ahead. */
-  waitingWorkdays: number;
+  /** Wait plans the task this many days ahead. */
+  waitingDays: number;
+  /** Day shifts (+1, +3, Wait) count workdays (Mon–Fri) instead of days. */
+  workdays: boolean;
   /** The one Lucide icon of every navigation tile. */
   navigationTileIcon: string;
   /** The notes and Bases of the wiki templates' reference wikis (`bases_from`). */
@@ -42,7 +44,15 @@ export interface ProfileInfo {
 }
 
 /** A relative plan date. */
-export type Shift = "today" | "next-workday" | "next-monday" | "wait";
+export type Shift =
+  | "today"
+  | "tomorrow"
+  | "+3"
+  | "next-workday"
+  | "next-monday"
+  | "weekend"
+  | "next-week"
+  | "wait";
 
 /** Review groups: no dossier or plan date, plan date past, plan date today. */
 export type ReviewGroup = "incomplete" | "overdue" | "today";
@@ -252,7 +262,7 @@ export const core = {
   ): string {
     return init().taskDate(toml, note, which, date, reason, at);
   },
-  /** Waiting, planned `waitingWorkdays` workdays after `today` (YYYY-MM-DD). */
+  /** Waiting, planned `waitingDays` days after `today` (YYYY-MM-DD). */
   taskWait(toml: string, note: string, today: string, reason: string, at: string): string {
     return init().taskWait(toml, note, today, reason, at);
   },

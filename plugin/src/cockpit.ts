@@ -16,7 +16,7 @@ import {
 	type ViewStateResult,
 	type WorkspaceLeaf,
 } from "obsidian";
-import { core, type ProfileInfo } from "./core.ts";
+import { core, type ProfileInfo, type Shift } from "./core.ts";
 import {
 	FOCUS,
 	TODAY,
@@ -138,12 +138,16 @@ const TEXT = {
 		look: "Look again",
 		done: "Done",
 		reopen: "Reopen",
-		start: "Start: in progress",
-		next: "Plan for the next workday",
+		start: "Start: in progress, plan today when undated",
+		planToday: "Plan for today",
+		planMenu: "Plan…",
+		planDays: (n: number, workdays: boolean) =>
+			`Plan +${n} ${workdays ? "workday" : "day"}${n === 1 ? "" : "s"}`,
+		planWeekend: "Plan for the weekend",
+		planWeek: "Plan +1 week",
 		wait: "Wait: set to waiting and plan later",
 		more: "More actions",
 		menuStatus: "Status",
-		menuToday: "Plan for today",
 		menuMonday: "Plan for next Monday",
 		menuPlan: "Pick a plan date…",
 		menuClearPlan: "Clear plan date",
@@ -855,7 +859,7 @@ class Cockpit {
 			el.addEventListener("contextmenu", (e) => {
 				e.preventDefault();
 				const { why, busy } = this.runner(el, task, text);
-				this.menu(e, task, text, why, busy, today);
+				this.menu(e, task, text, why, busy, today, "all");
 			});
 			el.addEventListener("dragstart", (e) => {
 				e.dataTransfer?.setData("text/plain", task.file.path);
@@ -952,11 +956,7 @@ class Cockpit {
 				new Notice(text.taskPromptCopied);
 				return;
 			}
-			const done = await this.plugin.taskStatus(
-				start,
-				text.taskPromptReason,
-				task.file.path,
-			);
+			const done = await this.startTask(task, start, text.taskPromptReason);
 			new Notice(
 				done ? text.saved(text.taskPromptStarted, task.title) : text.taskPromptCopied,
 			);
@@ -1171,11 +1171,17 @@ class Cockpit {
 		};
 		if (!task.closed) {
 			if (targets.start && task.state !== targets.start)
-				act("play", text.start, (r) =>
-					this.plugin.taskStatus(targets.start ?? "", r, path),
-				);
-			act("arrow-right", text.next, (r) =>
-				this.plugin.taskShift("next-workday", path, r),
+				act("play", text.start, (r) => this.startTask(task, targets.start ?? "", r));
+			if (task.plan !== today)
+				act("sun", text.planToday, (r) => this.plugin.taskShift("today", path, r));
+			const plan = actions.createEl("button", {
+				cls: "bv-ck-button clickable-icon",
+			});
+			setIcon(plan, "calendar");
+			setTooltip(plan, text.planMenu);
+			plan.setAttr("aria-label", text.planMenu);
+			plan.addEventListener("click", (e) =>
+				this.menu(e, task, text, why, busy, today, "plan"),
 			);
 			if (targets.canWait && task.state !== roles.waiting)
 				act("hourglass", text.wait, (r) => this.plugin.taskWait(path, r));
@@ -1204,9 +1210,26 @@ class Cockpit {
 		setIcon(more, "more-horizontal");
 		setTooltip(more, text.more);
 		more.setAttr("aria-label", text.more);
-		more.addEventListener("click", (e) => this.menu(e, task, text, why, busy, today));
+		more.addEventListener("click", (e) =>
+			this.menu(e, task, text, why, busy, today, "more"),
+		);
 	}
 
+	/**
+	 * Set the start state, and plan the task for today when it has no plan
+	 * date yet; true when the status was written.
+	 */
+	private async startTask(task: CockpitTask, state: string, reason: string): Promise<boolean> {
+		const path = task.file.path;
+		const done = await this.plugin.taskStatus(state, reason, path);
+		if (done && !task.plan) await this.plugin.taskDate("today", undefined, path, "");
+		return done;
+	}
+
+	/**
+	 * The task menu: `plan` holds the plan and deadline items, `more` the
+	 * status, assign and open items, `all` both (a right click).
+	 */
 	private menu(
 		event: MouseEvent,
 		task: CockpitTask,
@@ -1214,85 +1237,79 @@ class Cockpit {
 		why: Why,
 		busy: Busy,
 		today: string,
+		part: "plan" | "more" | "all",
 	): void {
 		const path = task.file.path;
 		const menu = new Menu();
 		void this.plugin.profile().then((profile) => {
 			if (!profile) return;
-			for (const s of profile.info.taskStates) {
+			const add = (
+				section: string,
+				title: string,
+				icon: string,
+				click: (evt: MouseEvent | KeyboardEvent) => void,
+			) =>
 				menu.addItem((item) =>
-					item
-						.setTitle(s.label)
-						.setSection("status")
-						.setChecked(s.id === task.state)
-						.onClick(why(s.label, (r) => this.plugin.taskStatus(s.id, r, path))),
+					item.setTitle(title).setIcon(icon).setSection(section).onClick(click),
+				);
+			if (part !== "plan")
+				for (const s of profile.info.taskStates) {
+					menu.addItem((item) =>
+						item
+							.setTitle(s.label)
+							.setSection("status")
+							.setChecked(s.id === task.state)
+							.onClick(why(s.label, (r) => this.plugin.taskStatus(s.id, r, path))),
+					);
+				}
+			if (part !== "more") {
+				const shift = (label: string, icon: string, to: Shift) =>
+					add("plan", label, icon, why(label, (r) => this.plugin.taskShift(to, path, r)));
+				const workdays = profile.info.workdays;
+				if (task.plan !== today) shift(text.planToday, "sun", "today");
+				shift(text.planDays(1, workdays), "calendar-plus", "tomorrow");
+				shift(text.planDays(3, workdays), "calendar-plus-2", "+3");
+				shift(text.planWeekend, "sofa", "weekend");
+				shift(text.menuMonday, "calendar-arrow-up", "next-monday");
+				shift(text.planWeek, "calendar-range", "next-week");
+				add(
+					"plan",
+					text.menuPlan,
+					"calendar",
+					why(text.menuPlan, (r, d) => this.plugin.taskDate("plan", d, path, r), {
+						label: text.plan,
+						current: task.plan || today,
+					}),
+				);
+				if (task.plan)
+					add(
+						"plan",
+						text.menuClearPlan,
+						"calendar-x",
+						why(text.menuClearPlan, (r) => this.plugin.taskDate("plan", "", path, r)),
+					);
+				add(
+					"deadline",
+					text.menuDeadline,
+					"flag",
+					why(text.menuDeadline, (r, d) => this.plugin.taskDate("deadline", d, path, r), {
+						label: text.deadline,
+						current: task.deadline,
+					}),
 				);
 			}
-			menu.addItem((item) =>
-				item
-					.setTitle(text.menuToday)
-					.setIcon("sun")
-					.setSection("plan")
-					.onClick(why(text.menuToday, (r) => this.plugin.taskShift("today", path, r))),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle(text.menuMonday)
-					.setIcon("calendar-arrow-up")
-					.setSection("plan")
-					.onClick(why(text.menuMonday, (r) => this.plugin.taskShift("next-monday", path, r))),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle(text.menuPlan)
-					.setIcon("calendar")
-					.setSection("plan")
-					.onClick(
-						why(text.menuPlan, (r, d) => this.plugin.taskDate("plan", d, path, r), {
-							label: text.plan,
-							current: task.plan || today,
-						}),
-					),
-			);
-			if (task.plan)
-				menu.addItem((item) =>
-					item
-						.setTitle(text.menuClearPlan)
-						.setIcon("calendar-x")
-						.setSection("plan")
-						.onClick(why(text.menuClearPlan, (r) => this.plugin.taskDate("plan", "", path, r))),
+			if (part !== "plan") {
+				if (!task.owner)
+					add("note", text.menuAssign, "folder-input", () =>
+						busy(() => this.plugin.toOwner(true, undefined, path)),
+					);
+				add(
+					"note",
+					text.menuOpen,
+					"file-plus",
+					() => void this.app.workspace.getLeaf("tab").openFile(task.file),
 				);
-			menu.addItem((item) =>
-				item
-					.setTitle(text.menuDeadline)
-					.setIcon("flag")
-					.setSection("plan")
-					.onClick(
-						why(text.menuDeadline, (r, d) => this.plugin.taskDate("deadline", d, path, r), {
-							label: text.deadline,
-							current: task.deadline,
-						}),
-					),
-			);
-			if (!task.owner)
-				menu.addItem((item) =>
-					item
-						.setTitle(text.menuAssign)
-						.setIcon("folder-input")
-						.setSection("note")
-						.onClick(() =>
-							busy(() => this.plugin.toOwner(true, undefined, path)),
-						),
-				);
-			menu.addItem((item) =>
-				item
-					.setTitle(text.menuOpen)
-					.setIcon("file-plus")
-					.setSection("note")
-					.onClick(
-						() => void this.app.workspace.getLeaf("tab").openFile(task.file),
-					),
-			);
+			}
 			menu.showAtMouseEvent(event);
 		});
 	}

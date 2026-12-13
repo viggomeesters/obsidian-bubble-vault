@@ -178,7 +178,7 @@ pub(crate) fn date(flags: &Flags, which: &str) -> Result<(), String> {
 }
 
 /// `task wait`: status `tasks.waiting_state` and a plan date
-/// `tasks.waiting_workdays` workdays after today (`--today` overrides it).
+/// `tasks.waiting_days` days after today (`--today` overrides it).
 pub(crate) fn wait(flags: &Flags) -> Result<(), String> {
     let reason = flags.get("reason").unwrap_or("");
     let Some(rel) = flags.get("note") else {

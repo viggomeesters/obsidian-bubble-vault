@@ -67,7 +67,7 @@ USAGE:
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--json]
   bvault task status <state> --vault <dir> [--note <path>] [--reason <text>]
                 [--at <YYYY-MM-DDTHH:MM>] [--dry-run]
-  bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD|today|next-workday|next-monday|wait> | --clear) [--today <YYYY-MM-DD>] [--reason <text>] [--at <time>] [--author <name>] [--dry-run]
+  bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD|today|tomorrow|+N|next-workday|next-monday|weekend|next-week|wait> | --clear) [--today <YYYY-MM-DD>] [--reason <text>] [--at <time>] [--author <name>] [--dry-run]
   bvault task wait --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--reason <text>] [--at <time>] [--author <name>] [--dry-run]
   bvault task today --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--reason <text>] [--at <time>] [--author <name>] [--dry-run]
   bvault task from-note --vault <dir> [--note <path> --lines <first>-<last>] [--title <title>] [--dry-run]

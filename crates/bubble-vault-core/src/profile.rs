@@ -103,8 +103,13 @@ pub struct Tasks {
     /// State id that Wait sets. Not checked on load, so a profile with its
     /// own states still loads; Wait refuses an unknown id.
     pub waiting_state: String,
-    /// Workdays (Monday to Friday) from today to the plan date Wait sets.
-    pub waiting_workdays: u32,
+    /// Days from today to the plan date Wait sets; workdays when
+    /// `workdays` is on. `waiting_workdays` is the old name.
+    #[serde(alias = "waiting_workdays")]
+    pub waiting_days: u32,
+    /// Count the day shifts (+1, +3, Wait) in workdays (Monday to Friday)
+    /// instead of calendar days.
+    pub workdays: bool,
     /// Id of a task staged with `bvault task stage`: `{code}` and one
     /// counter such as `{nn}` (at least two digits).
     pub id_pattern: String,
@@ -1069,7 +1074,8 @@ impl Default for Tasks {
             plan_field: "work_date".into(),
             deadline_field: "due".into(),
             waiting_state: "waiting".into(),
-            waiting_workdays: 3,
+            waiting_days: 3,
+            workdays: false,
             id_pattern: "{code}-T{nn}".into(),
             code_field: "code".into(),
             hide_paths: Vec::new(),

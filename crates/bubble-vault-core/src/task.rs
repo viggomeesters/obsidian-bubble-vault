@@ -430,7 +430,13 @@ pub enum Shift {
     NextWorkday,
     /// The first Monday after today.
     NextMonday,
-    /// `tasks.waiting_workdays` workdays after today.
+    /// `n` days after today; workdays with `tasks.workdays`.
+    Days(u32),
+    /// The first Saturday after today.
+    Weekend,
+    /// Seven calendar days after today.
+    NextWeek,
+    /// `tasks.waiting_days` days after today (workdays with `tasks.workdays`).
     Wait,
 }
 
@@ -441,7 +447,17 @@ impl Shift {
             "next-workday" => Self::NextWorkday,
             "next-monday" => Self::NextMonday,
             "wait" => Self::Wait,
-            _ => return None,
+            "weekend" => Self::Weekend,
+            "next-week" => Self::NextWeek,
+            "tomorrow" => Self::Days(1),
+            _ => {
+                // "+N": N days ahead, 1 to 366.
+                let n: u32 = text.strip_prefix('+')?.parse().ok()?;
+                if n == 0 || n > 366 || text.len() > 4 {
+                    return None;
+                }
+                Self::Days(n)
+            }
         })
     }
 }
@@ -452,13 +468,29 @@ pub fn shift_date(profile: &Profile, shift: Shift, today: Date) -> Date {
         Shift::Today => today,
         Shift::NextWorkday => today.add_workdays(1),
         Shift::NextMonday => today.next_monday(),
-        // Capped at a year, so a typo cannot make it count for ages.
-        Shift::Wait => today.add_workdays(profile.tasks.waiting_workdays.min(260)),
+        Shift::Weekend => today.add_days(i64::from(if today.weekday() < 5 {
+            5 - today.weekday()
+        } else {
+            12 - today.weekday()
+        })),
+        Shift::NextWeek => today.add_days(7),
+        Shift::Days(n) => ahead(profile, today, n),
+        // Capped at 260, so a typo cannot make it count for ages.
+        Shift::Wait => ahead(profile, today, profile.tasks.waiting_days.min(260)),
+    }
+}
+
+/// `n` days after `today`, or `n` workdays with `tasks.workdays`.
+fn ahead(profile: &Profile, today: Date, n: u32) -> Date {
+    if profile.tasks.workdays {
+        today.add_workdays(n)
+    } else {
+        today.add_days(i64::from(n))
     }
 }
 
 /// Wait on someone: the status becomes `tasks.waiting_state` and the plan
-/// date `tasks.waiting_workdays` workdays after today, so the task comes
+/// date `tasks.waiting_days` days after today, so the task comes
 /// back for review then. Each change is logged as Status and Plan log
 /// them; the reason goes with the status bubble.
 pub fn wait(
@@ -1621,7 +1653,7 @@ mod tests {
     }
 
     #[test]
-    fn wait_sets_waiting_and_plans_three_workdays_ahead() {
+    fn wait_sets_waiting_and_plans_three_days_ahead() {
         let p = profile();
         let friday = Date::parse("2026-12-04").unwrap();
         let out = wait(&p, TASK, friday, Some("Mail sent"), at(), "Alex").unwrap();
@@ -1631,13 +1663,13 @@ mod tests {
         );
         assert_eq!(
             frontmatter::get(&out, "work_date").as_deref(),
-            Some("2026-12-09")
+            Some("2026-12-07")
         );
         assert!(
             out.contains("Status: 🔴 to-do → 🔵 waiting\n>\n> Mail sent\n"),
             "{out}"
         );
-        assert!(out.contains("Plan: 2026-12-09"), "{out}");
+        assert!(out.contains("Plan: 2026-12-07"), "{out}");
         assert!(matches!(
             wait(&p, "---\ntype: note\n---\n", friday, None, at(), "Alex"),
             Err(TaskError::NotATask)
@@ -1645,15 +1677,22 @@ mod tests {
     }
 
     #[test]
-    fn wait_uses_the_profile_workdays_and_refuses_an_unknown_state() {
+    fn wait_uses_the_profile_days_and_refuses_an_unknown_state() {
         let mut p = profile();
-        p.tasks.waiting_workdays = 2;
-        let monday = Date::parse("2026-12-07").unwrap();
-        let out = wait(&p, TASK, monday, None, at(), "Alex").unwrap();
+        p.tasks.waiting_days = 2;
+        let friday = Date::parse("2026-12-04").unwrap();
+        let out = wait(&p, TASK, friday, None, at(), "Alex").unwrap();
         assert_eq!(
             frontmatter::get(&out, "work_date").as_deref(),
-            Some("2026-12-09")
+            Some("2026-12-06")
         );
+        p.tasks.workdays = true;
+        let out = wait(&p, TASK, friday, None, at(), "Alex").unwrap();
+        assert_eq!(
+            frontmatter::get(&out, "work_date").as_deref(),
+            Some("2026-12-08")
+        );
+        let monday = Date::parse("2026-12-07").unwrap();
         p.tasks.waiting_state = "parked".into();
         assert!(matches!(
             wait(&p, TASK, monday, None, at(), "Alex"),
@@ -1669,7 +1708,27 @@ mod tests {
         assert_eq!(shift_date(&p, Shift::Today, friday), friday);
         assert_eq!(shift_date(&p, Shift::NextWorkday, friday), d("2026-12-07"));
         assert_eq!(shift_date(&p, Shift::NextMonday, friday), d("2026-12-07"));
-        assert_eq!(shift_date(&p, Shift::Wait, friday), d("2026-12-09"));
+        assert_eq!(shift_date(&p, Shift::Wait, friday), d("2026-12-07"));
+        assert_eq!(shift_date(&p, Shift::Days(1), friday), d("2026-12-05"));
+        assert_eq!(shift_date(&p, Shift::Days(3), friday), d("2026-12-07"));
+        assert_eq!(shift_date(&p, Shift::Weekend, friday), d("2026-12-05"));
+        assert_eq!(
+            shift_date(&p, Shift::Weekend, d("2026-12-05")),
+            d("2026-12-12")
+        );
+        assert_eq!(
+            shift_date(&p, Shift::Weekend, d("2026-12-06")),
+            d("2026-12-12")
+        );
+        assert_eq!(shift_date(&p, Shift::NextWeek, friday), d("2026-12-11"));
+        let mut w = profile();
+        w.tasks.workdays = true;
+        assert_eq!(shift_date(&w, Shift::Days(1), friday), d("2026-12-07"));
+        assert_eq!(shift_date(&w, Shift::Wait, friday), d("2026-12-09"));
+        assert_eq!(Shift::parse("+3"), Some(Shift::Days(3)));
+        assert_eq!(Shift::parse("tomorrow"), Some(Shift::Days(1)));
+        assert_eq!(Shift::parse("+0"), None);
+        assert_eq!(Shift::parse("+9999"), None);
         assert_eq!(Shift::parse("next-monday"), Some(Shift::NextMonday));
         assert_eq!(Shift::parse("monday"), None);
         let today = d("2026-12-07");
