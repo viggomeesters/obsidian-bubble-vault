@@ -510,9 +510,7 @@ mod tests {
         let fixed = apply(&found[0]);
         assert_eq!(
             fixed,
-            format!(
-                "---\ntype: task\ncategory: dossier-task\nstatus: x\nwork_date: \"2026-12-07\"\ncreated: 2026-12-02\nsource: mail\ncssclasses: [vault-navigation, vault-dashboard, vault-event, vault-event-v1-1, vault-event-compact]\nevent_date: 2026-12-02\nactivity_contract: \"provenance-v1\"\n---\n"
-            )
+            "---\ntype: task\ncategory: dossier-task\nstatus: x\nwork_date: \"2026-12-07\"\ncreated: 2026-12-02\nsource: mail\ncssclasses: [vault-navigation, vault-dashboard, vault-event, vault-event-v1-1, vault-event-compact]\nevent_date: 2026-12-02\nactivity_contract: \"provenance-v1\"\n---\n"
         );
         assert!(run("dossiers/house/20261202-call/20261202-call.md", &fixed).is_empty());
     }
