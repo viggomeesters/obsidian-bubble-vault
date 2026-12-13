@@ -525,7 +525,8 @@
 
 .bv-add { margin-top: var(--size-4-2); }
 
-/* Fix shows the note's state: green in order, red with checks. */
+/* Fix shows the note's state after a click: green in order, red with
+   checks. Before a check (.bv-fix-unchecked) it keeps the plain button. */
 .bv-sidebar button.bv-fix-ok {
   background-color: rgba(var(--color-green-rgb), 0.18);
   color: var(--text-success);

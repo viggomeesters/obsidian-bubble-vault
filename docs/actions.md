@@ -18,7 +18,7 @@ This page describes `main`. Features not yet in a release are listed under `[Unr
 | **Quick bookmark** | Keeps a URL as a note in the inbox. The same URL anywhere in the vault (ignored folders and templates left out) opens that note instead. |
 | **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. On an event or task it does Assign to dossier, so the sidebar shows only Assign there. |
 | **Assign to dossier** | On an event or task: the same move into a dossier or contact wiki (or a new dossier), sets the task category for that wiki, puts the `[!event-owner]` block with the wiki below the buttons and adds the bubble "Assigned to [[wiki]]". `bvault assign <note> <owner> [--new]` does it from the command line. |
-| **Fix** | Green ("In order") when the note has no checks, red while it has: `Fix (n)` or, when nothing can be fixed automatically, `n checks · see Details`. A click always runs a full round. |
+| **Fix** | A click always runs a full round: it checks the note, applies every fix and shows what is left. The sidebar runs no check by itself, so before a click the button is neutral (`Fix`); loose text, read from the note itself, already shows as a red `Fix (1)`. After a click it is green ("In order") when the note has no checks and red while it has: `Fix (n)` or, when nothing can be fixed automatically, `n checks · see Details`. The result stays until the note changes or another note is opened. |
 | **Check: This folder / Whole vault** | Makes a check report note in the inbox: totals, then per rule every note with its message. The checker panel stays under the commands `check.*`. |
 
 ## Action ids

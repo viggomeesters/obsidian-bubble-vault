@@ -21,6 +21,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Sidebar: the check of the open note runs only on a click on Fix (or on a "Fix this one" row), no longer on every change of the note. A check lists every file in the vault, which made typing stutter in a large vault. Before a click the button is neutral (`Fix`); after it, the button and Details show what the round left until the note changes or another note is opened. Loose text still counts live and shows as `Fix (1)` (#284).
 - Cockpit task buttons: ▶ Start also plans an undated task for today, ☀ plans today, the calendar button opens the plan menu (+1 day, +3 days, weekend, next Monday, +1 week, date, clear, deadline); the → button is gone and ⋯ keeps status, assign and open. +1, +3 and Wait count calendar days; `tasks.workdays = true` keeps workdays. `tasks.waiting_workdays` is now `tasks.waiting_days` (the old name still loads). New `--date` keywords `tomorrow`, `+N`, `weekend` and `next-week` (#278).
 - Cockpit: the AI button of a task also sets it in progress, with the bubble "Picked up with AI." (#276).
 

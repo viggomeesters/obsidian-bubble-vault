@@ -1467,6 +1467,40 @@ class ActionsView extends ItemView {
 	private moreOpen = false;
 	/** Kept between notes: whether the check details are unfolded. */
 	private checksOpen = false;
+	/**
+	 * What the last click on Fix left for a note, and the text it was
+	 * checked on. The panel runs no check by itself: a check lists every
+	 * file in the vault, too much for every change of the open note.
+	 * Forgotten when another note is open or the text has changed since.
+	 */
+	private checked: { path: string; text: string; checks: Finding[] } | null = null;
+	private checkRuns = 0;
+
+	/**
+	 * Check the note now, after a click, and keep the result for `render`.
+	 * An open editor is saved first, so the check reads what is on screen.
+	 * Only the latest call counts.
+	 */
+	private async check(path: string | undefined): Promise<void> {
+		const run = ++this.checkRuns;
+		let result: typeof this.checked = null;
+		const file = path ? this.app.vault.getFileByPath(path) : null;
+		const profile = file?.extension === "md" ? await this.plugin.profile() : null;
+		if (file && profile) {
+			try {
+				for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+					if (leaf.view instanceof MarkdownView && leaf.view.file === file)
+						await leaf.view.save();
+				}
+				const checks = await findings(this.app, profile.toml, { kind: "note", path: file.path });
+				result = { path: file.path, text: await this.app.vault.cachedRead(file), checks };
+			} catch (error) {
+				console.error("Bubble Vault", error);
+				logRenderError(error, file.path);
+			}
+		}
+		if (run === this.checkRuns) this.checked = result;
+	}
 
 	async render(): Promise<void> {
 		// Load first, then draw in one go: an older render that finishes late
@@ -1485,16 +1519,20 @@ class ActionsView extends ItemView {
 		}
 		let kind: NoteKind | null = null;
 		let adds: AddTarget | null = null;
-		let checks: Finding[] = [];
+		// Only what a click on Fix found for this note; null until then.
+		if (
+			this.checked &&
+			(!file ||
+				this.checked.path !== file.path ||
+				this.checked.text !== (await this.app.vault.cachedRead(file)))
+		)
+			this.checked = null;
+		let checks: Finding[] | null = this.checked ? this.checked.checks : null;
 		let loose = 0;
 		if (profile && file?.extension === "md") {
 			try {
 				kind = core.noteKind(profile.toml, file.path);
 				adds = core.addTarget(profile.toml, file.path);
-				checks = await findings(this.app, profile.toml, {
-					kind: "note",
-					path: file.path,
-				});
 			} catch (error) {
 				console.error("Bubble Vault", error);
 				logRenderError(error, file.path);
@@ -1515,11 +1553,11 @@ class ActionsView extends ItemView {
 						auto: false,
 						fix: null,
 					},
-					...checks,
+					...(checks ?? []),
 				];
 			}
 			// The loose-text row already covers the Activity section.
-			if (loose > 0) checks = checks.filter((f) => f.rule !== "loose-activity-text");
+			if (loose > 0 && checks) checks = checks.filter((f) => f.rule !== "loose-activity-text");
 		}
 		if (generation !== this.generation) return;
 
@@ -1580,14 +1618,14 @@ class ActionsView extends ItemView {
 			void this.plugin.fixNote(file?.path).then((left) => {
 				// What Fix cannot do is listed under Details: show it.
 				if (left > 0) this.checksOpen = true;
-				void this.render();
+				void this.check(file?.path).then(() => this.render());
 			});
 		};
-		// Green when in order, red with checks. The button only shows the
-		// state: a click always runs a full round on the note.
+		// Green when in order, red with checks, neutral before a check. The
+		// button only shows the state: a click always runs a full round.
 		const fix = button(
 			root,
-			`bv-fix ${state.inOrder ? "bv-fix-ok" : "bv-fix-problem"}`,
+			`bv-fix ${state.inOrder ? "bv-fix-ok" : state.checked || state.count > 0 ? "bv-fix-problem" : "bv-fix-unchecked"}`,
 			state.icon,
 			state.label,
 			"note.fix",
@@ -1610,7 +1648,8 @@ class ActionsView extends ItemView {
 		}
 
 		// The checks themselves, folded away below the Fix button.
-		if (checks.length > 0 || loose > 0) {
+		const rows = checks ?? [];
+		if (rows.length > 0 || loose > 0) {
 			const details = root.createEl("details", { cls: "bv-checks-details" });
 			details.open = this.checksOpen;
 			details.addEventListener("toggle", () => {
@@ -1618,7 +1657,7 @@ class ActionsView extends ItemView {
 			});
 			details.createEl("summary", {
 				cls: "bv-section-title",
-				text: `Details (${checks.length + (loose > 0 ? 1 : 0)})`,
+				text: `Details (${rows.length + (loose > 0 ? 1 : 0)})`,
 			});
 			const list = details.createDiv({ cls: "bv-checks" });
 			const row = (message: string, run: (() => Promise<unknown>) | null) => {
@@ -1631,14 +1670,16 @@ class ActionsView extends ItemView {
 				});
 				setIcon(one, "wand-sparkles");
 				one.addEventListener("click", () => {
-					void run().then(() => this.render());
+					void run()
+						.then(() => this.check(file?.path))
+						.then(() => this.render());
 				});
 			};
 			if (loose > 0 && file) {
 				const path = file.path;
 				row(looseMessage(loose), () => this.plugin.noteToBubbles(path, true));
 			}
-			for (const f of checks) {
+			for (const f of rows) {
 				const path = file?.path;
 				row(f.message, f.fix && path ? () => this.plugin.fixFinding(path, f.id) : null);
 			}
