@@ -19,6 +19,7 @@ use super::notes::{is_footer, is_section_heading};
 use super::{Entry, Finding, Snapshot, callout_head, callout_lines, finding, is_skipped};
 use crate::capture::shorten;
 use crate::date::{Date, DateTime, Time};
+use crate::links::Fences;
 use crate::profile::Profile;
 use crate::slug::slugify;
 use crate::template;
@@ -58,10 +59,15 @@ fn check_page(
     text: &str,
     out: &mut Vec<Finding>,
 ) {
-    let lines: Vec<&str> = text.split('\n').collect();
+    // Work on LF text and give a CRLF page its CRLF back.
+    let normalized = text.replace("\r\n", "\n");
+    let lines: Vec<&str> = normalized.split('\n').collect();
     let body = body_start(&lines);
     let heading = format!("## {}", profile.activity.heading);
-    let activity = (body..lines.len()).find(|&i| lines[i].trim_end() == heading);
+    let mut fences = Fences::default();
+    let activity = (0..lines.len())
+        .filter(|&i| !fences.is_code(lines[i]))
+        .find(|&i| i >= body && lines[i].trim_end() == heading);
     let section = activity.map(|start| {
         let end = (start + 1..lines.len())
             .find(|&i| is_section_heading(lines[i]))
@@ -71,11 +77,12 @@ fn check_page(
 
     if let Some((start, end)) = section {
         let fix = match bubbles(profile, &lines[start + 1..end]) {
-            Ok(moved) => plan(profile, snapshot, path, &lines, start, end, &moved)
+            Ok(moved) => plan(profile, snapshot, path, text, &lines, (start, end), &moved)
                 .map(|ws| (ws, moved.len())),
             Err(_) => None,
         };
         let message = match &fix {
+            Some((_, 0)) => "A navigation page holds only navigation: its empty Activity section is removed.".to_string(),
             Some((_, n)) => format!(
                 "A navigation page holds only navigation: its Activity section ({n} {}) moves to the inbox, one event per bubble.",
                 if *n == 1 { "bubble" } else { "bubbles" }
@@ -109,7 +116,10 @@ fn check_page(
 
 /// The first line after the frontmatter.
 fn body_start(lines: &[&str]) -> usize {
-    if lines.first().map(|l| l.trim_end()) != Some("---") {
+    let first = lines
+        .first()
+        .map(|l| l.trim_start_matches('\u{feff}').trim_end());
+    if first != Some("---") {
         return 0;
     }
     (1..lines.len())
@@ -192,7 +202,13 @@ fn bubbles<'a>(profile: &Profile, section: &[&'a str]) -> Result<Vec<Moved<'a>>,
             .trim_start_matches("> *")
             .trim_end_matches('*');
         let parts: Vec<&str> = inner.split(" · ").collect();
-        let time = parse_time(parts[0]).ok_or(i - 1)?;
+        // A bubble without a known time keeps its day; the event starts at 00:00.
+        let time = if parts[0].trim() == crate::zone::UNKNOWN_TIME {
+            Time::new(0, 0).ok()
+        } else {
+            parse_time(parts[0])
+        }
+        .ok_or(i - 1)?;
         out.push(Moved {
             day_line,
             date,
@@ -225,9 +241,9 @@ fn plan(
     profile: &Profile,
     snapshot: &Snapshot,
     path: &str,
+    text: &str,
     lines: &[&str],
-    start: usize,
-    end: usize,
+    (start, end): (usize, usize),
     moved: &[Moved<'_>],
 ) -> Option<WriteSet> {
     let inbox = profile.folders.inbox.trim_matches('/');
@@ -276,11 +292,14 @@ fn plan(
             content,
         });
     }
-    let before = lines.join("\n");
+    let before = text.to_string();
     let mut kept: Vec<&str> = lines[..start].to_vec();
     kept.extend_from_slice(&lines[end..]);
     let mut after = kept.join("\n").trim_end().to_string();
     after.push('\n');
+    if text.contains("\r\n") {
+        after = after.replace('\n', "\r\n");
+    }
     changes.push(Change::Replace {
         path: path.to_string(),
         before,
@@ -427,6 +446,54 @@ mod tests {
         );
         let paths: Vec<_> = check(&p, &s).into_iter().map(|f| f.path).collect();
         assert_eq!(paths, ["dossiers/dossiers.md", "dossiers/werk/werk.md"]);
+    }
+
+    #[test]
+    fn a_crlf_page_keeps_crlf_and_the_text_after_the_section() {
+        let p = profile();
+        let page = format!("{NAV}{ACTIVITY}\n## Later\n\nKept text.\n").replace('\n', "\r\n");
+        let found = check(&p, &snap(&[("HOME.md", &page)], &["inbox"]));
+        let f = found.iter().find(|f| f.fix.is_some()).unwrap();
+        let after = f
+            .fix
+            .as_ref()
+            .unwrap()
+            .changes
+            .iter()
+            .find_map(|c| match c {
+                Change::Replace { before, after, .. } => {
+                    assert_eq!(before, &page);
+                    Some(after.clone())
+                }
+                _ => None,
+            });
+        let want = format!("{NAV}\n## Later\n\nKept text.\n").replace('\n', "\r\n");
+        assert_eq!(after, Some(want));
+    }
+
+    #[test]
+    fn a_bubble_without_a_known_time_moves_at_midnight() {
+        let p = profile();
+        let home = format!(
+            "{NAV}\n## Activity\n\n> [!activity-day|2026-12-04] Friday 4 December 2026\n\n> [!activity-message|viggo] Viggo\n> Old note\n>\n> *— · Viggo · —*\n"
+        );
+        let found = check(&p, &snap(&[("HOME.md", &home)], &["inbox"]));
+        let ws = found[0].fix.as_ref().unwrap();
+        assert!(
+            matches!(&ws.changes[0], Change::Create { content, .. } if content.contains("captured: \"2026-12-04T00:00\"") && content.contains("> *— · Viggo · —*"))
+        );
+    }
+
+    #[test]
+    fn an_activity_heading_in_a_code_fence_and_a_bom_are_no_findings() {
+        let p = profile();
+        let page = format!("\u{feff}{NAV}");
+        assert!(check(&p, &snap(&[("HOME.md", &page)], &[])).is_empty());
+        let fenced = format!("{NAV}\n```\n## Activity\n```\n");
+        let found = check(&p, &snap(&[("HOME.md", &fenced)], &[]));
+        assert_eq!(found.len(), 1);
+        assert!(found[0].fix.is_none());
+        assert_eq!(found[0].line, Some(13));
     }
 
     #[test]
