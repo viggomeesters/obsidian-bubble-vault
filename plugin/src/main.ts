@@ -888,11 +888,11 @@ export default class BubbleVaultPlugin extends Plugin {
 	}
 
 	/** Set the status; asks for the state and an optional reason when missing. */
-	async taskStatus(state?: string, reason?: string, path?: string): Promise<void> {
+	async taskStatus(state?: string, reason?: string, path?: string): Promise<boolean> {
 		const target = this.target(path);
-		if (!target) return;
+		if (!target) return false;
 		const profile = await this.profile();
-		if (!profile) return;
+		if (!profile) return false;
 		let id = state;
 		if (!id) {
 			const picked = await pick(
@@ -901,15 +901,15 @@ export default class BubbleVaultPlugin extends Plugin {
 				(s) => s.label,
 				"New status",
 			);
-			if (!picked) return;
+			if (!picked) return false;
 			id = picked.id;
 		}
 		const why =
 			reason ??
 			(await askText(this.app, "Reason", "Why? (optional)", true));
-		if (why === null) return;
+		if (why === null) return false;
 		const chosen = id;
-		await this.rewrite(target, (note) =>
+		return this.rewrite(target, (note) =>
 			core.taskStatus(profile.toml, note, chosen, why.trim(), stamp(new Date())),
 		);
 	}
@@ -937,11 +937,11 @@ export default class BubbleVaultPlugin extends Plugin {
 		date?: string,
 		path?: string,
 		reason?: string,
-	): Promise<void> {
+	): Promise<boolean> {
 		const target = this.target(path);
-		if (!target) return;
+		if (!target) return false;
 		const profile = await this.profile();
-		if (!profile) return;
+		if (!profile) return false;
 		const field = which === "deadline" ? "deadline" : "plan";
 		const note = target.editor
 			? target.editor.getValue()
@@ -952,12 +952,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			current = field === "plan" ? info.plan : info.deadline;
 		} catch (error) {
 			fail(error);
-			return;
+			return false;
 		}
 		let value = which === "today" ? stamp(new Date()).slice(0, 10) : date;
 		if (value === undefined) {
 			const asked = await askDate(this.app, DATE_LABEL[which], current);
-			if (asked === null) return;
+			if (asked === null) return false;
 			value = asked;
 		}
 		let why = reason ?? "";
@@ -965,11 +965,11 @@ export default class BubbleVaultPlugin extends Plugin {
 		const same = current?.trim().replace(/^(['"])(.*)\1$/, "$2") ?? null;
 		if (value !== "" && value === same && reason === undefined) {
 			const asked = await askText(this.app, "Reason", "Why? (optional)", true);
-			if (asked === null) return;
+			if (asked === null) return false;
 			why = asked;
 		}
 		const chosen = value;
-		await this.rewrite(target, (text) =>
+		return this.rewrite(target, (text) =>
 			core.taskDate(profile.toml, text, field, chosen, why.trim(), stamp(new Date())),
 		);
 	}
@@ -978,29 +978,29 @@ export default class BubbleVaultPlugin extends Plugin {
 	 * Set the waiting state and plan the task `waiting_workdays` workdays
 	 * ahead; both changes are logged as bubbles.
 	 */
-	async taskWait(path?: string, reason = ""): Promise<void> {
+	async taskWait(path?: string, reason = ""): Promise<boolean> {
 		const target = this.target(path);
-		if (!target) return;
+		if (!target) return false;
 		const profile = await this.profile();
-		if (!profile) return;
+		if (!profile) return false;
 		const now = stamp(new Date());
-		await this.rewrite(target, (note) =>
+		return this.rewrite(target, (note) =>
 			core.taskWait(profile.toml, note, now.slice(0, 10), reason.trim(), now),
 		);
 	}
 
 	/** Plan the task on a date relative to today, such as next Monday. */
-	async taskShift(shift: Shift, path?: string, reason = ""): Promise<void> {
+	async taskShift(shift: Shift, path?: string, reason = ""): Promise<boolean> {
 		const profile = await this.profile();
-		if (!profile) return;
+		if (!profile) return false;
 		let date: string;
 		try {
 			date = core.taskShift(profile.toml, shift, stamp(new Date()).slice(0, 10));
 		} catch (error) {
 			fail(error);
-			return;
+			return false;
 		}
-		await this.taskDate("plan", date, path, reason);
+		return this.taskDate("plan", date, path, reason);
 	}
 
 	/** Turn the selected lines into a new task with a link back. */
@@ -1244,19 +1244,23 @@ export default class BubbleVaultPlugin extends Plugin {
 			case "capture.bookmark":
 				return this.bookmark(params.url || text || undefined, params.title ?? "");
 			case "task.status":
-				return this.taskStatus(params.state || undefined, params.reason ?? "", file);
+				await this.taskStatus(params.state || undefined, params.reason ?? "", file);
+				return;
 			case "task.plan":
 			case "task.deadline":
-				return this.taskDate(
+				await this.taskDate(
 					params.do === "task.plan" ? "plan" : "deadline",
 					params.clear === "1" ? "" : params.date || undefined,
 					file,
 					params.reason,
 				);
+				return;
 			case "task.today":
-				return this.taskDate("today", undefined, file, params.reason);
+				await this.taskDate("today", undefined, file, params.reason);
+				return;
 			case "task.wait":
-				return this.taskWait(file, params.reason ?? "");
+				await this.taskWait(file, params.reason ?? "");
+				return;
 			case "task.from-selection":
 				return this.taskFromSelection(file);
 			case "note.move":

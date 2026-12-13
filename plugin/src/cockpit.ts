@@ -160,6 +160,7 @@ const TEXT = {
 		reasonHint: "Why? Required. You can paste a screenshot here.",
 		reasonImageFailed: "Bubble Vault: a screenshot could not be saved; nothing changed.",
 		reasonSave: "Save",
+		saved: (action: string, task: string) => `✓ ${action}: ${task}`,
 		reasonRemove: "Remove screenshot",
 		unknownDossier: (name: string) => `No dossier named "${name}".`,
 		locale: "en-GB",
@@ -671,7 +672,11 @@ class Cockpit {
 		const why: Why = (title, run, date) => () =>
 			busy(async () => {
 				const answer = await this.ask(text, title, task, date ?? null);
-				if (answer) await run(answer.reason, answer.date);
+				if (!answer) return;
+				// The task actions return true once the note is written; a
+				// failure shows its own notice.
+				if ((await run(answer.reason, answer.date)) === true)
+					new Notice(text.saved(title, task.title));
 			});
 		return { busy, why };
 	}
