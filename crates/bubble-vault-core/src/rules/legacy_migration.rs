@@ -305,13 +305,27 @@ fn headed_block(lines: &[&str], code: &[bool], i: usize, end: usize) -> bool {
             .is_some_and(|k| !code[k] && byline(bare(lines[k])).is_some())
 }
 
-/// The text of a `###` heading without its trailing ` · <date>`.
+/// The text of a `###` heading without its trailing date (and the ` · `
+/// before it).
 fn headed_title(line: &str) -> String {
     let text = line.trim_start_matches('#').trim();
-    match text.rsplit_once(" · ") {
-        Some((head, tail)) if trailing_date(tail).is_some() => head.trim().to_string(),
-        _ => text.to_string(),
+    if trailing_date(text).is_none() {
+        return text.to_string();
     }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let head = words[..words.len() - 3].join(" ");
+    let head = head.trim_end_matches('·').trim_end();
+    if head.is_empty() {
+        text.to_string()
+    } else {
+        head.to_string()
+    }
+}
+
+/// A line that ends a block: any heading, or for a block with its own
+/// heading only a heading of level 1 to 3.
+fn ends_block(line: &str, own: bool) -> bool {
+    is_heading(line) && (!own || line.bytes().take_while(|b| *b == b'#').count() <= 3)
 }
 
 fn is_heading(line: &str) -> bool {
@@ -369,15 +383,17 @@ pub(super) fn move_contributions(
             i += 1;
             continue;
         }
-        // The block: up to the next heading, or the first plain line after
-        // its quote. Code inside the block belongs to it.
+        // A Bijdrage block: up to the next heading, or the first plain line
+        // after its quote. A block with its own heading: up to the next
+        // heading of level 1 to 3, so its `####` parts and the text after
+        // its quote go along. Code inside the block belongs to it.
         let mut end = i + 1;
         let mut quoted = false;
-        while end < activity && (code[end] || !is_heading(bare(lines[end]))) {
+        while end < activity && (code[end] || !ends_block(bare(lines[end]), own)) {
             let l = bare(lines[end]);
             if l.starts_with('>') {
                 quoted = true;
-            } else if quoted && !blank(l) {
+            } else if !own && quoted && !blank(l) {
                 break;
             }
             end += 1;
@@ -673,11 +689,11 @@ mod tests {
 
     #[test]
     fn headed_blocks_with_a_byline_move_with_their_heading() {
-        let body = "\n## Broncontext\n\nopdracht\n\n### Status · 🟠 in progress · 26 Oct 2026\n`12:26 · Codex · vault-task`\n\nGestart.\n\n> [!quote]- Uitwerking · Codex\n> Plan.\n\n### Update · 27 Oct 2026\n`08:00 · Codex · vault-task`\n\nKlaar zonder quote.\n\n### Status · 🟢 done · 28 Oct 2026\n`09:24 · Viggo · Raycast · 🔴 to-do → 🟢 done`\n\n### Bijlagen\n\n- [[a]]\n\n## Activity\n";
+        let body = "\n## Broncontext\n\nopdracht\n\n### Status · 🟠 in progress · 26 Oct 2026\n`12:26 · Codex · vault-task`\n\nGestart.\n\n> [!quote]- Uitwerking · Codex\n> Plan.\n\n#### Deel\n\n[[bijlage]]\n\n### Update 27 Oct 2026\n`08:00 · Codex · vault-task`\n\nKlaar zonder quote.\n\n### Status · 🟢 done · 28 Oct 2026\n`09:24 · Viggo · Raycast · 🔴 to-do → 🟢 done`\n\n### Bijlagen\n\n- [[a]]\n\n## Activity\n";
         let after = move_contributions(&Profile::default(), body, None).unwrap();
         assert_eq!(
             after,
-            "\n## Broncontext\n\nopdracht\n\n### Bijlagen\n\n- [[a]]\n\n## Activity\n\n> [!activity-day|2026-10-26] Monday 26 October 2026\n\n> [!activity-message|codex] Codex\n> **Status · 🟠 in progress**\n>\n> Gestart.\n>\n> > [!quote]- Uitwerking · Codex\n> > Plan.\n>\n> *12:26 · Codex · vault-task*\n\n> [!activity-day|2026-10-27] Tuesday 27 October 2026\n\n> [!activity-message|codex] Codex\n> **Update**\n>\n> Klaar zonder quote.\n>\n> *08:00 · Codex · vault-task*\n\n> [!activity-day|2026-10-28] Wednesday 28 October 2026\n\n> [!activity-message|viggo] Viggo\n> **Status · 🟢 done** · 🔴 to-do → 🟢 done\n>\n> *09:24 · Viggo · Raycast*\n"
+            "\n## Broncontext\n\nopdracht\n\n### Bijlagen\n\n- [[a]]\n\n## Activity\n\n> [!activity-day|2026-10-26] Monday 26 October 2026\n\n> [!activity-message|codex] Codex\n> **Status · 🟠 in progress**\n>\n> Gestart.\n>\n> > [!quote]- Uitwerking · Codex\n> > Plan.\n>\n> #### Deel\n>\n> [[bijlage]]\n>\n> *12:26 · Codex · vault-task*\n\n> [!activity-day|2026-10-27] Tuesday 27 October 2026\n\n> [!activity-message|codex] Codex\n> **Update**\n>\n> Klaar zonder quote.\n>\n> *08:00 · Codex · vault-task*\n\n> [!activity-day|2026-10-28] Wednesday 28 October 2026\n\n> [!activity-message|viggo] Viggo\n> **Status · 🟢 done** · 🔴 to-do → 🟢 done\n>\n> *09:24 · Viggo · Raycast*\n"
         );
         assert!(move_contributions(&Profile::default(), &after, None).is_none());
     }
