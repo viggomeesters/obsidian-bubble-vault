@@ -13,20 +13,26 @@ import {
 	setIcon,
 	setTooltip,
 	type App,
+	type ViewStateResult,
 	type WorkspaceLeaf,
 } from "obsidian";
 import { core, type ProfileInfo } from "./core.ts";
 import {
 	FOCUS,
-	TILES,
+	TODAY,
+	VIEWS,
 	type CockpitItem,
 	type Focus,
 	type Roles,
-	type Tile,
+	type View,
+	addDays,
+	byDate,
 	byDossier,
+	calendarDay,
+	calendarDays,
+	dossierRows,
 	focusOf,
 	groupBy,
-	inTile,
 	needsLook,
 } from "./cockpitlogic.ts";
 import { type ClipboardImage, clipboardImages } from "./images.ts";
@@ -41,26 +47,50 @@ export const COCKPIT_VIEW = "bubble-vault-cockpit";
 /** Closed tasks shown under Recently closed. */
 const RECENT = 10;
 
-type Mode = "focus" | "status" | "dossier";
-type Area = "tasks" | "events";
+type Area = "tasks" | "events" | "dossiers";
+type Span = "week" | "month";
+
+/** What the cockpit remembers across reloads. */
+export interface CockpitState {
+	area: Area;
+	view: View;
+	span: Span;
+}
+
+const AREAS: Area[] = ["tasks", "events", "dossiers"];
+
+const AREA_ICON: Record<Area, string> = {
+	tasks: "list-checks",
+	events: "inbox",
+	dossiers: "folder-open",
+};
+
+const VIEW_ICON: Record<View, string> = {
+	today: "sun",
+	focus: "target",
+	status: "circle-dot",
+	dossier: "folder",
+	calendar: "calendar-days",
+};
+
+/** Calendar chips per month cell before "+n more". */
+const MONTH_CHIPS = 3;
 
 const TEXT = {
 	en: {
 		title: "Cockpit",
-		areas: { tasks: "Tasks", events: "Events" } satisfies Record<Area, string>,
+		areas: { tasks: "Tasks", events: "Events", dossiers: "Dossiers" } satisfies Record<Area, string>,
+		areaHints: {
+			tasks: "Open tasks",
+			events: "Events not yet processed into their wiki",
+			dossiers: "Dossiers with open tasks or unprocessed events",
+		} satisfies Record<Area, string>,
 		eventsEmpty: "Every event is processed into its wiki.",
 		eventsHint: "Events not yet processed into their dossier's wiki.",
 		aiPrompt: "Copy the AI prompt to process these events",
 		openWiki: "Open the wiki",
 		changedAfter: "Changed after processing",
 		newTask: "New task",
-		tiles: {
-			today: "Today",
-			overdue: "Overdue",
-			waiting: "Waiting",
-			unplanned: "No date",
-			open: "Open",
-		} satisfies Record<Tile, string>,
 		focus: {
 			overdue: "Overdue",
 			today: "Today",
@@ -70,17 +100,35 @@ const TEXT = {
 			later: "Later",
 			backlog: "Backlog",
 		} satisfies Record<Focus, string>,
-		modes: {
+		views: {
+			today: "Today",
 			focus: "Focus",
 			status: "Status",
 			dossier: "Dossier",
-		} satisfies Record<Mode, string>,
+			calendar: "Calendar",
+		} satisfies Record<View, string>,
+		emptyToday: "Nothing overdue or planned for today.",
+		week: "Week",
+		month: "Month",
+		previous: "Previous",
+		following: "Next",
+		goToday: "Back to today",
+		noDate: "No date",
+		noDateHint: "Drag a task onto a day to plan it.",
+		moreOn: (n: number) => `+${n} more`,
+		planFor: (day: string) => `Plan for ${day}`,
+		late: "Overdue: its date has passed",
+		dossiersEmpty: "No dossier has open tasks or unprocessed events.",
+		showAll: "Show all dossiers",
+		filter: "Filter dossiers…",
+		tasksOf: "Open tasks / all tasks",
+		eventsOf: "Unprocessed events / all events",
+		newNote: "New note in this dossier",
+		newTaskIn: "New task in this dossier",
 		recent: "Recently closed",
 		inbox: "Inbox",
 		other: "Other status",
-		clear: "Show all",
 		empty: "No open tasks.",
-		emptyTile: "No tasks here.",
 		look: "Look again",
 		done: "Done",
 		reopen: "Reopen",
@@ -170,6 +218,49 @@ interface CockpitTask extends CockpitItem {
 	changed: number;
 }
 
+/** Run an action with its element marked busy. */
+type Busy = (run: () => Promise<unknown>) => void;
+
+/** An action that first asks why (and a date when `date` is set). */
+type Why = (
+	title: string,
+	run: (reason: string, date: string) => Promise<unknown>,
+	date?: DateAsk,
+) => () => void;
+
+/** Midnight UTC of a YYYY-MM-DD day, for formatting. */
+function utc(day: string): Date {
+	return new Date(`${day}T00:00:00Z`);
+}
+
+/** The same day `n` months on, clamped to the month's last day. */
+function shiftMonth(day: string, n: number): string {
+	const d = utc(`${day.slice(0, 7)}-01`);
+	d.setUTCMonth(d.getUTCMonth() + n);
+	const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+	d.setUTCDate(Math.min(Number(day.slice(8)), last));
+	return d.toISOString().slice(0, 10);
+}
+
+/** "7 – 13 Dec 2026" for a week, "December 2026" for a month. */
+function period(days: string[], anchor: string, span: "week" | "month", locale: string): string {
+	if (span === "month")
+		return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(utc(anchor));
+	const f = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+	return `${f.format(utc(days[0] ?? anchor))} – ${f.format(utc(days.at(-1) ?? anchor))}`;
+}
+
+/** A task or event for the counts of the Dossiers area. */
+interface TaskCount {
+	path: string;
+	closed: boolean;
+}
+
+interface EventCount {
+	path: string;
+	pending: boolean;
+}
+
 /** The state ids the buttons set; null when the profile has no such state. */
 interface Targets {
 	done: string | null;
@@ -187,8 +278,13 @@ export interface Dossier {
 
 /** The cockpit in an element: the open tasks and the unprocessed events of the vault. */
 class Cockpit {
-	private mode: Mode = "focus";
-	private tile: Tile | null = null;
+	private view: View = "focus";
+	private span: Span = "week";
+	/** A day in the week or month the calendar shows; "" = today. */
+	private anchor = "";
+	/** Dossiers: every wiki instead of the active ones, and the filter text. */
+	private all = false;
+	private filter = "";
 	/** Section keys the user folded, kept across renders. */
 	private folded = new Set<string>(["later", "backlog", "recent"]);
 	private readonly refresh = debounce(() => void this.render(), 250, true);
@@ -202,23 +298,42 @@ class Cockpit {
 	constructor(
 		private readonly plugin: BubbleVaultPlugin,
 		private readonly root: HTMLElement,
+		/** Called when the area, view or span changes, so the leaf keeps it. */
+		private readonly remember: () => void = () => {},
 	) {}
 
 	get app(): App {
 		return this.plugin.app;
 	}
 
+	get state(): CockpitState {
+		return { area: this.area, view: this.view, span: this.span };
+	}
+
+	set state(state: Partial<CockpitState>) {
+		if (state.area && AREAS.includes(state.area)) this.area = state.area;
+		if (state.view && VIEWS.includes(state.view)) this.view = state.view;
+		if (state.span === "week" || state.span === "month") this.span = state.span;
+	}
+
+	/** Change what is shown, remember it and draw again. */
+	private go(change: () => void): void {
+		change();
+		this.remember();
+		void this.render();
+	}
+
 	/** Render now and again after every change to a note. */
 	start(register: (unhook: () => void) => void): void {
 		const cache = this.app.metadataCache;
 		const vault = this.app.vault;
-		// Only a task, or a note that was one at the last render, changes the cockpit.
+		// Only a task, an event, or a note that was one at the last render, changes the cockpit.
 		const changed = cache.on("changed", (file, _data, meta) => {
 			if (this.shown.has(file.path) || isTask(meta.frontmatter) || isEventPackage(file))
 				this.refresh();
 		});
 		const deleted = vault.on("delete", (file) => {
-			if (this.shown.has(file.path)) this.refresh();
+			if (this.shown.has(file.path) || isEventPackage(file)) this.refresh();
 		});
 		const renamed = vault.on("rename", (file, old) => {
 			if (
@@ -251,16 +366,21 @@ class Cockpit {
 		if (!profile || this.stopped) return;
 		const info = profile.info;
 		const text = TEXT.en;
-		const { open, closed } = this.collect(profile.toml, info);
-		const events = this.events(profile.toml, info);
+		const { open, closed, all } = this.collect(profile.toml, info);
+		const { pending, notes } = this.events(profile.toml, info);
 		const today = todayText();
 		this.day = today;
-		this.shown = new Set([...open, ...closed, ...events].map((t) => t.file.path));
+		this.shown = new Set([...open, ...closed, ...pending].map((t) => t.file.path));
 		const roles: Roles = {
 			waiting: info.waitingState,
 			backlog: info.taskStates.find((s) => s.id === "backlog")?.id ?? "",
 		};
 		const targets = this.targets(info);
+		const active = new Set(
+			[...open.map((t) => t.owner), ...pending.map((e) => e.owner)].filter(
+				(o): o is string => !!o,
+			),
+		);
 
 		// Keep the reader's place: a button press re-renders the whole cockpit.
 		const scroller = this.root.closest(
@@ -269,75 +389,49 @@ class Cockpit {
 		const top = scroller?.scrollTop ?? 0;
 		this.root.empty();
 		this.root.addClass("bv-cockpit");
+		this.root.toggleClass("is-wide", this.area === "tasks" && this.view === "calendar");
 
 		this.head(text, profile.toml);
-		this.areas(text, open.length, events.length);
+		this.areas(text, { tasks: open.length, events: pending.length, dossiers: active.size });
 		if (this.area === "events") {
-			this.drawEvents(text, events);
-			if (scroller) scroller.scrollTop = top;
-			return;
-		}
-		this.tiles(text, open, today, roles);
-		if (this.tile) {
-			const items = open.filter(
-				(t) => this.tile && inTile(t, this.tile, today, roles),
-			);
-			const section = this.section(
-				`tile-${this.tile}`,
-				text.tiles[this.tile],
-				items.length,
-				null,
-				false,
-			);
-			const clear = section.head.createEl("button", {
-				cls: "bv-ck-link",
-				text: text.clear,
-			});
-			clear.addEventListener("click", (e) => {
-				e.preventDefault();
-				this.tile = null;
-				void this.render();
-			});
-			if (!items.length)
-				section.body.createDiv({ cls: "bv-ck-empty", text: text.emptyTile });
-			for (const t of groupBy(items, () => "", [""]).flatMap((g) => g.items))
-				this.row(section.body, t, text, today, roles, targets);
+			this.drawEvents(text, pending);
+		} else if (this.area === "dossiers") {
+			this.drawDossiers(text, profile.toml, all, notes);
 		} else {
-			this.modes(text);
-			if (!open.length)
-				this.root.createDiv({ cls: "bv-ck-empty", text: text.empty });
-			const groups = this.groups(open, info, text, today, roles);
-			for (const g of groups) {
-				const section = this.section(
-					g.id,
-					g.title,
-					g.items.length,
-					g.tone,
-					true,
-				);
-				for (const t of g.items)
-					this.row(section.body, t, text, today, roles, targets);
+			this.views(text);
+			if (this.view === "calendar") {
+				this.drawCalendar(text, open, today, roles);
+			} else {
+				const shown =
+					this.view === "today"
+						? open.filter((t) => TODAY.includes(focusOf(t, today, roles)))
+						: open;
+				if (!shown.length)
+					this.root.createDiv({
+						cls: "bv-ck-empty",
+						text: this.view === "today" ? text.emptyToday : text.empty,
+					});
+				for (const g of this.groups(shown, info, text, today, roles)) {
+					const section = this.section(g.id, g.title, g.items.length, g.tone, true);
+					for (const t of g.items) this.row(section.body, t, text, today, roles, targets);
+				}
+				if (closed.length && this.view !== "today") {
+					const section = this.section("recent", text.recent, closed.length, "closed", true);
+					for (const t of closed) this.row(section.body, t, text, today, roles, targets);
+				}
 			}
-		}
-		if (closed.length) {
-			const section = this.section(
-				"recent",
-				text.recent,
-				closed.length,
-				"closed",
-				true,
-			);
-			for (const t of closed)
-				this.row(section.body, t, text, today, roles, targets);
 		}
 		if (scroller) scroller.scrollTop = top;
 	}
 
-	/** The open tasks, and the most recently changed closed ones. */
+	/**
+	 * The open tasks, the most recently changed closed ones, and every task
+	 * that is not hidden (for the counts of the Dossiers area).
+	 */
 	private collect(
 		toml: string,
 		info: ProfileInfo,
-	): { open: CockpitTask[]; closed: CockpitTask[] } {
+	): { open: CockpitTask[]; closed: CockpitTask[]; all: TaskCount[] } {
 		const notes: [TFile, Record<string, unknown>][] = [];
 		for (const file of this.app.vault.getMarkdownFiles()) {
 			const fm: unknown =
@@ -359,6 +453,7 @@ class Cockpit {
 		const states = info.taskStates;
 		const open: CockpitTask[] = [];
 		const closed: CockpitTask[] = [];
+		const all: TaskCount[] = [];
 		notes.forEach(([file, fm], i) => {
 			if (hidden[i]) return;
 			const raw = fm[info.taskField];
@@ -381,6 +476,7 @@ class Cockpit {
 				changed: file.stat.mtime,
 			};
 			(task.closed ? closed : open).push(task);
+			all.push({ path: file.path, closed: task.closed });
 		});
 		closed.sort((a, b) => b.changed - a.changed);
 		const recent = closed.slice(0, RECENT);
@@ -393,7 +489,7 @@ class Cockpit {
 			t.owner = owners[i] ?? null;
 			t.dossier = this.ownerTitle(t.owner);
 		});
-		return { open, closed: recent };
+		return { open, closed: recent, all };
 	}
 
 	/**
@@ -401,7 +497,10 @@ class Cockpit {
 	 * has its own round. An open task is left to the Tasks side; a closed one
 	 * whose outcome is not in the wiki yet is listed.
 	 */
-	private events(toml: string, info: ProfileInfo): CockpitEvent[] {
+	private events(
+		toml: string,
+		info: ProfileInfo,
+	): { pending: CockpitEvent[]; notes: EventCount[] } {
 		const closed = new Set(
 			info.taskStates.filter((s) => s.closed).flatMap((s) => [s.id, s.label]),
 		);
@@ -423,7 +522,7 @@ class Cockpit {
 			);
 		} catch (error) {
 			void logError("tasks.cockpit", error);
-			return [];
+			return { pending: [], notes: [] };
 		}
 		const waiting = notes.filter((_, i) => pending[i]);
 		const owners = core.captureOwners(
@@ -446,24 +545,49 @@ class Cockpit {
 				dossier: this.ownerTitle(owner),
 			});
 		});
-		return out;
+		return {
+			pending: out,
+			notes: notes.map(([file], i) => ({ path: file.path, pending: pending[i] ?? false })),
+		};
 	}
 
-	/** The switch between tasks and events, with their counts. */
-	private areas(text: Text, tasks: number, events: number): void {
-		const bar = this.root.createDiv({ cls: "bv-ck-areas" });
-		for (const [area, count] of [
-			["tasks", tasks],
-			["events", events],
-		] as const) {
-			const b = bar.createEl("button", { cls: "bv-ck-area" });
-			b.toggleClass("is-active", this.area === area);
-			b.createSpan({ text: text.areas[area] });
-			b.createSpan({ cls: "bv-ck-count", text: String(count) });
-			b.addEventListener("click", () => {
-				this.area = area;
-				void this.render();
+	/** The areas as pills with an icon and a count, as in Marquee. */
+	private areas(text: Text, counts: Record<Area, number>): void {
+		const bar = this.root.createDiv({
+			cls: "bv-ck-areas",
+			attr: { role: "tablist", "aria-label": "Area" },
+		});
+		for (const area of AREAS) {
+			const active = this.area === area;
+			const b = bar.createEl("button", {
+				cls: "bv-ck-area",
+				attr: { role: "tab", "aria-selected": String(active), type: "button" },
 			});
+			b.toggleClass("is-active", active);
+			setIcon(b.createSpan({ cls: "bv-ck-area-icon" }), AREA_ICON[area]);
+			b.createSpan({ text: text.areas[area] });
+			b.createSpan({ cls: "bv-ck-count", text: String(counts[area]) });
+			setTooltip(b, text.areaHints[area]);
+			b.addEventListener("click", () => this.go(() => (this.area = area)));
+		}
+	}
+
+	/** The views of the Tasks area as a segmented switch. */
+	private views(text: Text): void {
+		const bar = this.root.createDiv({
+			cls: "bv-ck-views",
+			attr: { role: "group", "aria-label": "View" },
+		});
+		for (const view of VIEWS) {
+			const active = this.view === view;
+			const b = bar.createEl("button", {
+				cls: "bv-ck-view",
+				attr: { "aria-pressed": String(active), type: "button" },
+			});
+			b.toggleClass("is-active", active);
+			setIcon(b.createSpan(), VIEW_ICON[view]);
+			b.createSpan({ text: text.views[view] });
+			b.addEventListener("click", () => this.go(() => (this.view = view)));
 		}
 	}
 
@@ -514,6 +638,266 @@ class Cockpit {
 				date.createSpan({ text: shortDate(e.day, text.locale) });
 				if (e.changed) meta.createSpan({ cls: "bv-ck-flag", text: text.changedAfter });
 			}
+		}
+	}
+
+	/**
+	 * Run an action on a task with `el` marked busy; `why` first asks the
+	 * reason (and a date when asked), which goes into the bubble the core
+	 * writes for the change, with any pasted screenshot.
+	 */
+	private runner(el: HTMLElement, task: CockpitTask, text: Text): { busy: Busy; why: Why } {
+		const path = task.file.path;
+		const busy: Busy = (run) => {
+			el.addClass("is-busy");
+			void run()
+				.catch((error) => logError("tasks.cockpit", error, path))
+				.finally(() => el.removeClass("is-busy"));
+		};
+		const why: Why = (title, run, date) => () =>
+			busy(async () => {
+				const answer = await this.ask(text, title, task, date ?? null);
+				if (answer) await run(answer.reason, answer.date);
+			});
+		return { busy, why };
+	}
+
+	/** One row per dossier with its counts and buttons. */
+	private drawDossiers(
+		text: Text,
+		toml: string,
+		tasks: TaskCount[],
+		events: EventCount[],
+	): void {
+		const owners = core.captureOwners(toml, [
+			...tasks.map((t) => t.path),
+			...events.map((e) => e.path),
+		]);
+		const rows = dossierRows(
+			this.plugin.wikis(toml),
+			tasks.map((t, i) => ({ owner: owners[i] ?? null, closed: t.closed })),
+			events.map((e, i) => ({ owner: owners[tasks.length + i] ?? null, pending: e.pending })),
+			this.all,
+		);
+		const bar = this.root.createDiv({ cls: "bv-ck-toolbar" });
+		const filter = bar.createEl("input", {
+			cls: "bv-ck-filter",
+			attr: { type: "search", placeholder: text.filter, "aria-label": text.filter },
+		});
+		filter.value = this.filter;
+		const toggle = bar.createEl("label", { cls: "bv-ck-toggle" });
+		const box = toggle.createEl("input", { attr: { type: "checkbox" } });
+		box.checked = this.all;
+		toggle.createSpan({ text: text.showAll });
+		box.addEventListener("change", () => {
+			this.all = box.checked;
+			void this.render();
+		});
+		if (!rows.length) {
+			this.root.createDiv({ cls: "bv-ck-empty", text: text.dossiersEmpty });
+			return;
+		}
+		const list = this.root.createDiv({ cls: "bv-ck-dossiers" });
+		const drawn: [HTMLElement, string][] = [];
+		for (const r of rows) {
+			const row = list.createDiv({ cls: "bv-ck-row bv-ck-drow" });
+			drawn.push([row, r.title.toLowerCase()]);
+			const main = row.createDiv({ cls: "bv-ck-main" });
+			const link = main.createEl("a", { cls: "bv-ck-task", text: r.title, href: "#" });
+			link.addEventListener("click", (e) => {
+				e.preventDefault();
+				const wiki = this.app.vault.getFileByPath(r.path);
+				if (wiki) void this.app.workspace.getLeaf(e.metaKey || e.ctrlKey).openFile(wiki);
+			});
+			const meta = main.createDiv({ cls: "bv-ck-meta" });
+			const count = (
+				icon: string,
+				part: number,
+				whole: number,
+				hint: string,
+				hot: boolean,
+				go: () => void,
+			) => {
+				const b = meta.createEl("button", { cls: "bv-ck-stat" });
+				b.toggleClass("is-hot", hot);
+				setIcon(b.createSpan({ cls: "bv-ck-date-icon" }), icon);
+				b.createSpan({ text: `${part}/${whole}` });
+				setTooltip(b, hint);
+				b.addEventListener("click", () => this.go(go));
+			};
+			count("list-checks", r.openTasks, r.tasks, text.tasksOf, false, () => {
+				this.area = "tasks";
+				this.view = "dossier";
+			});
+			count("inbox", r.pendingEvents, r.events, text.eventsOf, r.pendingEvents > 0, () => {
+				this.area = "events";
+			});
+			const actions = row.createDiv({ cls: "bv-ck-actions" });
+			const act = (icon: string, label: string, run: () => void) => {
+				const b = actions.createEl("button", { cls: "bv-ck-button clickable-icon" });
+				setIcon(b, icon);
+				setTooltip(b, label);
+				b.setAttr("aria-label", label);
+				b.addEventListener("click", run);
+			};
+			act("square-check", text.newTaskIn, () =>
+				new NewTaskModal(
+					this.app,
+					text,
+					this.plugin.wikis(toml),
+					(name, dossier, plan) => this.plugin.createTask(name, dossier, plan),
+					r.title,
+				).open(),
+			);
+			act("sticky-note", text.newNote, () => void this.plugin.capture(false, undefined, r.path));
+			act("bot", text.aiPrompt, () => void this.plugin.aiPrompt(r.path));
+		}
+		const apply = () => {
+			this.filter = filter.value;
+			const want = filter.value.trim().toLowerCase();
+			for (const [row, title] of drawn) row.toggleClass("is-filtered", !!want && !title.includes(want));
+		};
+		filter.addEventListener("input", apply);
+		apply();
+	}
+
+	/** Open tasks on a week or month grid; drag one onto a day to plan it. */
+	private drawCalendar(
+		text: Text,
+		open: CockpitTask[],
+		today: string,
+		roles: Roles,
+	): void {
+		const anchor = this.anchor || today;
+		const days = calendarDays(anchor, this.span);
+		const byPath = new Map(open.map((t) => [t.file.path, t]));
+		const onDay = new Map<string, CockpitTask[]>();
+		const undated: CockpitTask[] = [];
+		for (const t of [...open].sort(byDate)) {
+			const day = calendarDay(t, today);
+			if (!day) undated.push(t);
+			else onDay.set(day, [...(onDay.get(day) ?? []), t]);
+		}
+
+		// Toolbar: back, today, forward, the period, and week or month.
+		const bar = this.root.createDiv({ cls: "bv-ck-toolbar" });
+		const nav = (icon: string, label: string, to: string) => {
+			const b = bar.createEl("button", { cls: "bv-ck-button clickable-icon" });
+			setIcon(b, icon);
+			setTooltip(b, label);
+			b.setAttr("aria-label", label);
+			b.addEventListener("click", () => {
+				this.anchor = to;
+				void this.render();
+			});
+		};
+		const step = (n: number) =>
+			this.span === "week" ? addDays(anchor, 7 * n) : shiftMonth(anchor, n);
+		nav("chevron-left", text.previous, step(-1));
+		const now = bar.createEl("button", { cls: "bv-ck-link", text: text.goToday });
+		now.addEventListener("click", () => {
+			this.anchor = "";
+			void this.render();
+		});
+		nav("chevron-right", text.following, step(1));
+		bar.createSpan({ cls: "bv-ck-period", text: period(days, anchor, this.span, text.locale) });
+		const spans = bar.createDiv({ cls: "bv-ck-views bv-ck-spans" });
+		for (const span of ["week", "month"] as const) {
+			const b = spans.createEl("button", {
+				cls: "bv-ck-view",
+				text: span === "week" ? text.week : text.month,
+				attr: { "aria-pressed": String(this.span === span), type: "button" },
+			});
+			b.toggleClass("is-active", this.span === span);
+			b.addEventListener("click", () => this.go(() => (this.span = span)));
+		}
+
+		const chip = (parent: HTMLElement, task: CockpitTask, day: string) => {
+			const el = parent.createDiv({ cls: "bv-ck-chip", attr: { draggable: "true" } });
+			const focus = focusOf(task, today, roles);
+			el.addClass(`bv-ck-tone-${focus}`);
+			const late = !!day && day === today && [task.plan, task.deadline].some((d) => d && d < today);
+			el.toggleClass("is-late", late);
+			const isDeadline = !!task.deadline && (!task.plan || task.deadline < task.plan);
+			if (isDeadline) setIcon(el.createSpan({ cls: "bv-ck-chip-icon" }), "flag");
+			el.createSpan({ cls: "bv-ck-chip-title", text: task.title });
+			setTooltip(
+				el,
+				[task.title, task.dossier || text.inbox, task.status, late ? text.late : ""]
+					.filter(Boolean)
+					.join(" · "),
+			);
+			el.addEventListener("click", (e) => {
+				void this.app.workspace.getLeaf(e.metaKey || e.ctrlKey).openFile(task.file);
+			});
+			el.addEventListener("contextmenu", (e) => {
+				e.preventDefault();
+				const { why, busy } = this.runner(el, task, text);
+				this.menu(e, task, text, why, busy, today);
+			});
+			el.addEventListener("dragstart", (e) => {
+				e.dataTransfer?.setData("text/plain", task.file.path);
+				if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+				el.addClass("is-dragging");
+			});
+			el.addEventListener("dragend", () => el.removeClass("is-dragging"));
+		};
+		// A day takes a dropped task and asks why before planning it there.
+		const target = (cell: HTMLElement, day: string) => {
+			cell.addEventListener("dragover", (e) => {
+				e.preventDefault();
+				cell.addClass("is-over");
+			});
+			cell.addEventListener("dragleave", () => cell.removeClass("is-over"));
+			cell.addEventListener("drop", (e) => {
+				e.preventDefault();
+				cell.removeClass("is-over");
+				const task = byPath.get(e.dataTransfer?.getData("text/plain") ?? "");
+				if (!task || task.plan === day) return;
+				const { why } = this.runner(cell, task, text);
+				why(text.planFor(shortDate(day, text.locale)), (r) =>
+					this.plugin.taskDate("plan", day, task.file.path, r),
+				)();
+			});
+		};
+
+		const grid = this.root.createDiv({ cls: `bv-ck-cal is-${this.span}` });
+		const month = anchor.slice(0, 7);
+		const weekday = new Intl.DateTimeFormat(text.locale, { weekday: "short", timeZone: "UTC" });
+		if (this.span === "month")
+			for (const day of days.slice(0, 7))
+				grid.createDiv({ cls: "bv-ck-cal-weekday", text: weekday.format(utc(day)) });
+		for (const day of days) {
+			const cell = grid.createDiv({ cls: "bv-ck-cal-day" });
+			cell.toggleClass("is-today", day === today);
+			cell.toggleClass("is-past", day < today);
+			cell.toggleClass("is-other", this.span === "month" && day.slice(0, 7) !== month);
+			const head = cell.createDiv({ cls: "bv-ck-cal-head" });
+			if (this.span === "week") head.createSpan({ cls: "bv-ck-cal-name", text: weekday.format(utc(day)) });
+			head.createSpan({ cls: "bv-ck-cal-num", text: String(Number(day.slice(8))) });
+			const items = onDay.get(day) ?? [];
+			const limit = this.span === "month" && items.length > MONTH_CHIPS + 1 ? MONTH_CHIPS : items.length;
+			for (const t of items.slice(0, limit)) chip(cell, t, day);
+			if (items.length > limit) {
+				const more = cell.createEl("button", {
+					cls: "bv-ck-link bv-ck-cal-more",
+					text: text.moreOn(items.length - limit),
+				});
+				more.addEventListener("click", () =>
+					this.go(() => {
+						this.anchor = day;
+						this.span = "week";
+					}),
+				);
+			}
+			target(cell, day);
+		}
+
+		const tray = this.section("calendar-undated", text.noDate, undated.length, "unplanned", true);
+		if (undated.length) {
+			tray.body.addClass("bv-ck-tray");
+			tray.body.createDiv({ cls: "bv-ck-hint", text: text.noDateHint });
+			for (const t of undated) chip(tray.body, t, "");
 		}
 	}
 
@@ -569,45 +953,6 @@ class Cockpit {
 		});
 	}
 
-	private tiles(
-		text: Text,
-		open: CockpitTask[],
-		today: string,
-		roles: Roles,
-	): void {
-		const grid = this.root.createDiv({ cls: "bv-ck-tiles" });
-		for (const tile of TILES) {
-			const count = open.filter((t) => inTile(t, tile, today, roles)).length;
-			const b = grid.createEl("button", {
-				cls: `bv-ck-tile bv-ck-tone-${tile}`,
-			});
-			b.toggleClass("is-active", this.tile === tile);
-			b.toggleClass("is-zero", count === 0);
-			b.createSpan({ cls: "bv-ck-tile-count", text: String(count) });
-			b.createSpan({ cls: "bv-ck-tile-label", text: text.tiles[tile] });
-			b.addEventListener("click", () => {
-				this.tile = this.tile === tile ? null : tile;
-				void this.render();
-			});
-		}
-	}
-
-	private modes(text: Text): void {
-		const bar = this.root.createDiv({ cls: "bv-ck-modes" });
-		const modes: Mode[] = ["focus", "status", "dossier"];
-		for (const mode of modes) {
-			const b = bar.createEl("button", {
-				cls: "bv-ck-mode",
-				text: text.modes[mode],
-			});
-			b.toggleClass("is-active", this.mode === mode);
-			b.addEventListener("click", () => {
-				this.mode = mode;
-				void this.render();
-			});
-		}
-	}
-
 	private groups(
 		open: CockpitTask[],
 		info: ProfileInfo,
@@ -620,7 +965,7 @@ class Cockpit {
 		tone: string | null;
 		items: CockpitTask[];
 	}[] {
-		if (this.mode === "status") {
+		if (this.view === "status") {
 			const states = info.taskStates.filter((s) => !s.closed);
 			const order = [...states.map((s) => s.id), ""];
 			return groupBy(open, (t) => t.state ?? "", order).map((g) => ({
@@ -630,7 +975,7 @@ class Cockpit {
 				items: g.items,
 			}));
 		}
-		if (this.mode === "dossier") {
+		if (this.view === "dossier") {
 			return byDossier(open).map((g) => ({
 				id: `dossier-${g.key}`,
 				title: g.key || text.inbox,
@@ -699,21 +1044,7 @@ class Cockpit {
 		row.toggleClass("is-closed", task.closed);
 		if (task.state) row.dataset.state = task.state;
 		const path = task.file.path;
-		const busy = (run: () => Promise<unknown>) => {
-			row.addClass("is-busy");
-			void run()
-				.catch((error) => logError("tasks.cockpit", error, path))
-				.finally(() => row.removeClass("is-busy"));
-		};
-		// Every action asks why; the reason, with any pasted screenshot, goes
-		// into the bubble the core writes for the change.
-		const why =
-			(title: string, run: (reason: string, date: string) => Promise<unknown>, date?: DateAsk) =>
-			() =>
-				busy(async () => {
-					const answer = await this.ask(text, title, task, date ?? null);
-					if (answer) await run(answer.reason, answer.date);
-				});
+		const { busy, why } = this.runner(row, task, text);
 
 		// The round check: done for an open task, reopen for a closed one.
 		const check = row.createEl("button", { cls: "bv-ck-check" });
@@ -741,9 +1072,9 @@ class Cockpit {
 				.openFile(task.file);
 		});
 		const meta = main.createDiv({ cls: "bv-ck-meta" });
-		if (this.mode !== "dossier")
+		if (this.view !== "dossier")
 			meta.createSpan({ cls: "bv-ck-dossier", text: task.dossier || text.inbox });
-		if (this.mode !== "status")
+		if (this.view !== "status")
 			meta.createSpan({ cls: "bv-ck-status", text: task.status || "—" });
 		if (task.plan) {
 			const plan = meta.createSpan({ cls: "bv-ck-date" });
@@ -798,12 +1129,8 @@ class Cockpit {
 		event: MouseEvent,
 		task: CockpitTask,
 		text: Text,
-		why: (
-			title: string,
-			run: (reason: string, date: string) => Promise<unknown>,
-			date?: DateAsk,
-		) => () => void,
-		busy: (run: () => Promise<unknown>) => void,
+		why: Why,
+		busy: Busy,
 		today: string,
 	): void {
 		const path = task.file.path;
@@ -912,10 +1239,29 @@ export class CockpitView extends ItemView {
 		return "list-checks";
 	}
 
+	/** Kept until the cockpit exists: setState may come before onOpen. */
+	private pending: Partial<CockpitState> = {};
+
+	getState(): Record<string, unknown> {
+		return { ...super.getState(), ...(this.cockpit?.state ?? this.pending) };
+	}
+
+	async setState(state: unknown, result: ViewStateResult): Promise<void> {
+		if (state && typeof state === "object") {
+			const s = state as Partial<CockpitState>;
+			if (this.cockpit) {
+				this.cockpit.state = s;
+				void this.cockpit.render();
+			} else this.pending = s;
+		}
+		await super.setState(state, result);
+	}
+
 	async onOpen(): Promise<void> {
 		this.contentEl.empty();
 		const root = this.contentEl.createDiv();
-		this.cockpit = new Cockpit(this.plugin, root);
+		this.cockpit = new Cockpit(this.plugin, root, () => this.app.workspace.requestSaveLayout());
+		this.cockpit.state = this.pending;
 		this.cockpit.start((unhook) => this.register(unhook));
 	}
 
@@ -940,8 +1286,11 @@ class NewTaskModal extends Modal {
 			dossier: string | null,
 			plan: string,
 		) => Promise<unknown>,
+		/** The dossier filled in at the start. */
+		preset = "",
 	) {
 		super(app);
+		this.dossier = preset;
 	}
 
 	onOpen(): void {
@@ -968,7 +1317,7 @@ class NewTaskModal extends Modal {
 			.setDesc(text.modalDossierHint)
 			.addText((t) => {
 				t.inputEl.setAttr("list", "bv-ck-dossiers");
-				t.onChange((v) => (this.dossier = v));
+				t.setValue(this.dossier).onChange((v) => (this.dossier = v));
 			});
 		new Setting(this.contentEl).setName(text.modalPlan).addText((t) => {
 			t.inputEl.type = "date";
