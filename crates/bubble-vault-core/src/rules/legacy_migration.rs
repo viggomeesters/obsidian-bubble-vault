@@ -10,10 +10,13 @@
 //!   `source_archive` (then the path is provenance of an archive and stays);
 //! - `<!-- viggobsidian:… -->` comment lines in bubbles;
 //! - a `[Vorige versie](_source-assets/….md.txt)` line (the file stays);
-//! - `### Bijdrage` blocks above Activity: each becomes a bubble in
-//!   Activity, with the time, author and source of its first line, dated
-//!   from that line, else from the nearest dated heading above it, else
-//!   from `created` or `event_date`.
+//! - `### Bijdrage` blocks above Activity, and every other `###` block
+//!   there whose first line is a byline (`### Status · 🟠 in progress ·
+//!   26 Oct 2026` with `` `12:26 · Codex · vault-task` ``): each becomes a
+//!   bubble in Activity, with the time, author and source of its byline,
+//!   dated from that line, else from the heading's own date, else from the
+//!   nearest dated heading above it, else from `created` or `event_date`.
+//!   Another heading opens the bubble in bold, without its date.
 
 use crate::date::{Date, Time};
 use crate::frontmatter;
@@ -278,6 +281,24 @@ fn byline(line: &str) -> Option<Byline> {
     })
 }
 
+/// A `###` heading at `i` (other than `### Bijdrage`) whose first
+/// non-blank line before `end` is a byline.
+fn headed_block(lines: &[&str], code: &[bool], i: usize, end: usize) -> bool {
+    bare(lines[i]).starts_with("### ")
+        && (i + 1..end)
+            .find(|&k| !blank(lines[k]))
+            .is_some_and(|k| !code[k] && byline(bare(lines[k])).is_some())
+}
+
+/// The text of a `###` heading without its trailing ` · <date>`.
+fn headed_title(line: &str) -> String {
+    let text = line.trim_start_matches('#').trim();
+    match text.rsplit_once(" · ") {
+        Some((head, tail)) if trailing_date(tail).is_some() => head.trim().to_string(),
+        _ => text.to_string(),
+    }
+}
+
 fn is_heading(line: &str) -> bool {
     let hashes = line.bytes().take_while(|b| *b == b'#').count();
     (1..=6).contains(&hashes) && line[hashes..].starts_with(' ')
@@ -322,7 +343,8 @@ pub(super) fn move_contributions(
     let mut i = 0;
     while i < activity {
         let line = bare(lines[i]);
-        if code[i] || line.trim_end() != CONTRIBUTION {
+        let own = !code[i] && line.trim_end() != CONTRIBUTION;
+        if code[i] || (own && !headed_block(&lines, &code, i, activity)) {
             if !code[i]
                 && is_heading(line)
                 && let Some(d) = trailing_date(line.trim_start_matches('#'))
@@ -355,14 +377,22 @@ pub(super) fn move_contributions(
         let content: Vec<&str> = (i + 1..end).map(|k| bare(lines[k])).collect();
         let first = content.iter().position(|l| !blank(l))?;
         let by = byline(content[first])?;
-        let date = by.date.or(dated).or(fallback)?;
+        let title = own.then(|| headed_title(line.trim_end()));
+        let own_date = own
+            .then(|| trailing_date(line.trim_start_matches('#')))
+            .flatten();
+        let date = by.date.or(own_date).or(dated).or(fallback)?;
+        if own_date.is_some() {
+            dated = own_date;
+        }
         let rest: Vec<&str> = content[first + 1..]
             .iter()
             .copied()
             .skip_while(|l| blank(l))
             .collect();
-        // Without its quote the end of the block is a guess: leave it.
-        if rest.is_empty() || !rest.iter().any(|l| l.starts_with('>')) {
+        // Without its quote the end of a Bijdrage block is a guess: leave
+        // it. A block with its own heading ends at the next heading.
+        if !own && (rest.is_empty() || !rest.iter().any(|l| l.starts_with('>'))) {
             return None;
         }
         let kind = if by.author.chars().all(|c| c.is_ascii_alphanumeric()) {
@@ -374,6 +404,12 @@ pub(super) fn move_contributions(
             "> [!{}|{kind}] {}\n",
             profile.activity.message_callout, by.author
         );
+        if let Some(title) = &title {
+            text.push_str(&format!("> **{title}**\n"));
+            if !rest.is_empty() {
+                text.push_str(">\n");
+            }
+        }
         for l in &rest {
             if l.trim().is_empty() {
                 text.push_str(">\n");
@@ -605,6 +641,17 @@ mod tests {
         assert_eq!(
             after,
             "\n## Broncontext\n\nopdracht\n\n### Status · 🟠 in progress · 26 Oct 2026\n\nbezig\n\n[Los](x.md).\n\n## Activity\n\n> [!activity-day|2026-10-26] Monday 26 October 2026\n\n> [!activity-message|codex] Codex\n> Samenvatting.\n>\n> > [!quote]- Uitwerking · Codex\n> > Lang verhaal.\n> >\n> > Tweede alinea.\n>\n> *07:39 · Codex · vault-task*\n\n> [!activity-day|2026-11-30] 30 november 2026\n\n> [!activity-message|codex] Codex\n> > [!quote]- Uitwerking · Codex\n> > Titel vastgelegd.\n>\n> *09:00 · Codex · Bijdrage*\n\n> [!activity-message|codex] Codex\n> Verwerkt.\n>\n> *10:00 · Codex · vault-process*\n"
+        );
+        assert!(move_contributions(&Profile::default(), &after, None).is_none());
+    }
+
+    #[test]
+    fn headed_blocks_with_a_byline_move_with_their_heading() {
+        let body = "\n## Broncontext\n\nopdracht\n\n### Status · 🟠 in progress · 26 Oct 2026\n`12:26 · Codex · vault-task`\n\nGestart.\n\n> [!quote]- Uitwerking · Codex\n> Plan.\n\n### Update · 27 Oct 2026\n`08:00 · Codex · vault-task`\n\nKlaar zonder quote.\n\n### Bijlagen\n\n- [[a]]\n\n## Activity\n";
+        let after = move_contributions(&Profile::default(), body, None).unwrap();
+        assert_eq!(
+            after,
+            "\n## Broncontext\n\nopdracht\n\n### Bijlagen\n\n- [[a]]\n\n## Activity\n\n> [!activity-day|2026-10-26] Monday 26 October 2026\n\n> [!activity-message|codex] Codex\n> **Status · 🟠 in progress**\n>\n> Gestart.\n>\n> > [!quote]- Uitwerking · Codex\n> > Plan.\n>\n> *12:26 · Codex · vault-task*\n\n> [!activity-day|2026-10-27] Tuesday 27 October 2026\n\n> [!activity-message|codex] Codex\n> **Update**\n>\n> Klaar zonder quote.\n>\n> *08:00 · Codex · vault-task*\n"
         );
         assert!(move_contributions(&Profile::default(), &after, None).is_none());
     }
