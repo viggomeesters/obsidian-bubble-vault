@@ -243,6 +243,8 @@ struct Byline {
     author: String,
     source: String,
     date: Option<Date>,
+    /// A fourth part that is no date, such as `🔴 to-do → 🟢 done`.
+    note: Option<String>,
 }
 
 /// `` `07:39 · Codex · vault-task` ``, optionally `· 27 oktober 2026` at
@@ -252,9 +254,13 @@ fn byline(line: &str) -> Option<Byline> {
     let label = |s: &str| !s.is_empty() && !s.chars().any(|c| c.is_control() || c == '*');
     if let Some(inner) = line.strip_prefix('`').and_then(|l| l.strip_suffix('`')) {
         let parts: Vec<&str> = inner.split(" · ").map(str::trim).collect();
-        let (time, author, source, date) = match parts.as_slice() {
-            [t, a, s] => (*t, *a, *s, None),
-            [t, a, s, d] => (*t, *a, *s, Some(trailing_date(d)?)),
+        let (time, author, source, date, note) = match parts.as_slice() {
+            [t, a, s] => (*t, *a, *s, None, None),
+            [t, a, s, d] => match trailing_date(d) {
+                Some(date) => (*t, *a, *s, Some(date), None),
+                None if label(d) => (*t, *a, *s, None, Some(d.to_string())),
+                None => return None,
+            },
             _ => return None,
         };
         let time = time_of(time)?;
@@ -263,6 +269,7 @@ fn byline(line: &str) -> Option<Byline> {
             author: author.to_string(),
             source: source.to_string(),
             date,
+            note,
         });
     }
     let rest = line.strip_prefix("📎 Toegevoegd op ")?;
@@ -278,13 +285,21 @@ fn byline(line: &str) -> Option<Byline> {
         author: author.to_string(),
         source: "Bijdrage".to_string(),
         date: Some(date),
+        note: None,
     })
 }
 
-/// A `###` heading at `i` (other than `### Bijdrage`) whose first
-/// non-blank line before `end` is a byline.
+/// `### Bijdrage`, or `# Bijdrage` as some migrated events have it.
+fn is_contribution(line: &str) -> bool {
+    let line = line.trim_end();
+    line == CONTRIBUTION || line == "# Bijdrage"
+}
+
+/// A `###` (or `#`) heading at `i`, other than a Bijdrage heading, whose
+/// first non-blank line before `end` is a byline.
 fn headed_block(lines: &[&str], code: &[bool], i: usize, end: usize) -> bool {
-    bare(lines[i]).starts_with("### ")
+    let line = bare(lines[i]);
+    (line.starts_with("### ") || line.starts_with("# "))
         && (i + 1..end)
             .find(|&k| !blank(lines[k]))
             .is_some_and(|k| !code[k] && byline(bare(lines[k])).is_some())
@@ -343,7 +358,7 @@ pub(super) fn move_contributions(
     let mut i = 0;
     while i < activity {
         let line = bare(lines[i]);
-        let own = !code[i] && line.trim_end() != CONTRIBUTION;
+        let own = !code[i] && !is_contribution(line);
         if code[i] || (own && !headed_block(&lines, &code, i, activity)) {
             if !code[i]
                 && is_heading(line)
@@ -404,8 +419,14 @@ pub(super) fn move_contributions(
             "> [!{}|{kind}] {}\n",
             profile.activity.message_callout, by.author
         );
-        if let Some(title) = &title {
-            text.push_str(&format!("> **{title}**\n"));
+        let first_line = match (&title, &by.note) {
+            (Some(title), Some(note)) => Some(format!("**{title}** · {note}")),
+            (Some(title), None) => Some(format!("**{title}**")),
+            (None, Some(note)) => Some(note.clone()),
+            (None, None) => None,
+        };
+        if let Some(first_line) = first_line {
+            text.push_str(&format!("> {first_line}\n"));
             if !rest.is_empty() {
                 text.push_str(">\n");
             }
@@ -604,8 +625,13 @@ mod tests {
                 time: t(7, 39),
                 author: "Codex".into(),
                 source: "vault-task".into(),
-                date: None
+                date: None,
+                note: None,
             })
+        );
+        assert_eq!(
+            byline("`09:24 · Viggo · Raycast · 🔴 to-do → 🟢 done`").and_then(|b| b.note),
+            Some("🔴 to-do → 🟢 done".to_string())
         );
         assert_eq!(
             byline("`10:16 · Codex · vault-inbox · 27 oktober 2026`")
@@ -647,11 +673,11 @@ mod tests {
 
     #[test]
     fn headed_blocks_with_a_byline_move_with_their_heading() {
-        let body = "\n## Broncontext\n\nopdracht\n\n### Status · 🟠 in progress · 26 Oct 2026\n`12:26 · Codex · vault-task`\n\nGestart.\n\n> [!quote]- Uitwerking · Codex\n> Plan.\n\n### Update · 27 Oct 2026\n`08:00 · Codex · vault-task`\n\nKlaar zonder quote.\n\n### Bijlagen\n\n- [[a]]\n\n## Activity\n";
+        let body = "\n## Broncontext\n\nopdracht\n\n### Status · 🟠 in progress · 26 Oct 2026\n`12:26 · Codex · vault-task`\n\nGestart.\n\n> [!quote]- Uitwerking · Codex\n> Plan.\n\n### Update · 27 Oct 2026\n`08:00 · Codex · vault-task`\n\nKlaar zonder quote.\n\n### Status · 🟢 done · 28 Oct 2026\n`09:24 · Viggo · Raycast · 🔴 to-do → 🟢 done`\n\n### Bijlagen\n\n- [[a]]\n\n## Activity\n";
         let after = move_contributions(&Profile::default(), body, None).unwrap();
         assert_eq!(
             after,
-            "\n## Broncontext\n\nopdracht\n\n### Bijlagen\n\n- [[a]]\n\n## Activity\n\n> [!activity-day|2026-10-26] Monday 26 October 2026\n\n> [!activity-message|codex] Codex\n> **Status · 🟠 in progress**\n>\n> Gestart.\n>\n> > [!quote]- Uitwerking · Codex\n> > Plan.\n>\n> *12:26 · Codex · vault-task*\n\n> [!activity-day|2026-10-27] Tuesday 27 October 2026\n\n> [!activity-message|codex] Codex\n> **Update**\n>\n> Klaar zonder quote.\n>\n> *08:00 · Codex · vault-task*\n"
+            "\n## Broncontext\n\nopdracht\n\n### Bijlagen\n\n- [[a]]\n\n## Activity\n\n> [!activity-day|2026-10-26] Monday 26 October 2026\n\n> [!activity-message|codex] Codex\n> **Status · 🟠 in progress**\n>\n> Gestart.\n>\n> > [!quote]- Uitwerking · Codex\n> > Plan.\n>\n> *12:26 · Codex · vault-task*\n\n> [!activity-day|2026-10-27] Tuesday 27 October 2026\n\n> [!activity-message|codex] Codex\n> **Update**\n>\n> Klaar zonder quote.\n>\n> *08:00 · Codex · vault-task*\n\n> [!activity-day|2026-10-28] Wednesday 28 October 2026\n\n> [!activity-message|viggo] Viggo\n> **Status · 🟢 done** · 🔴 to-do → 🟢 done\n>\n> *09:24 · Viggo · Raycast*\n"
         );
         assert!(move_contributions(&Profile::default(), &after, None).is_none());
     }
