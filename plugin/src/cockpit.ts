@@ -376,9 +376,11 @@ class Cockpit {
 			backlog: info.taskStates.find((s) => s.id === "backlog")?.id ?? "",
 		};
 		const targets = this.targets(info);
+		// Only owners the Dossiers area lists as rows count for its pill.
+		const wikis = new Set(this.plugin.wikis(profile.toml).map((w) => w.path));
 		const active = new Set(
 			[...open.map((t) => t.owner), ...pending.map((e) => e.owner)].filter(
-				(o): o is string => !!o,
+				(o): o is string => !!o && wikis.has(o),
 			),
 		);
 
@@ -387,6 +389,10 @@ class Cockpit {
 			".view-content, .markdown-preview-view, .cm-scroller",
 		);
 		const top = scroller?.scrollTop ?? 0;
+		// A redraw while typing in the dossier filter keeps the caret there.
+		const typing = this.root.querySelector<HTMLInputElement>(".bv-ck-filter");
+		const caret =
+			typing && typing === typing.ownerDocument.activeElement ? typing.selectionStart : null;
 		this.root.empty();
 		this.root.addClass("bv-cockpit");
 		this.root.toggleClass("is-wide", this.area === "tasks" && this.view === "calendar");
@@ -420,6 +426,11 @@ class Cockpit {
 					for (const t of closed) this.row(section.body, t, text, today, roles, targets);
 				}
 			}
+		}
+		if (caret !== null) {
+			const filter = this.root.querySelector<HTMLInputElement>(".bv-ck-filter");
+			filter?.focus();
+			filter?.setSelectionRange(caret, caret);
 		}
 		if (scroller) scroller.scrollTop = top;
 	}
@@ -746,7 +757,7 @@ class Cockpit {
 					text,
 					this.plugin.wikis(toml),
 					(name, dossier, plan) => this.plugin.createTask(name, dossier, plan),
-					r.title,
+					{ title: r.title, path: r.path },
 				).open(),
 			);
 			act("sticky-note", text.newNote, () => void this.plugin.capture(false, undefined, r.path));
@@ -848,7 +859,11 @@ class Cockpit {
 				e.preventDefault();
 				cell.addClass("is-over");
 			});
-			cell.addEventListener("dragleave", () => cell.removeClass("is-over"));
+			cell.addEventListener("dragleave", (e) => {
+				// Moving over a chip inside the day is not leaving it.
+				if (!(e.relatedTarget instanceof Node && cell.contains(e.relatedTarget)))
+					cell.removeClass("is-over");
+			});
 			cell.addEventListener("drop", (e) => {
 				e.preventDefault();
 				cell.removeClass("is-over");
@@ -1286,11 +1301,11 @@ class NewTaskModal extends Modal {
 			dossier: string | null,
 			plan: string,
 		) => Promise<unknown>,
-		/** The dossier filled in at the start. */
-		preset = "",
+		/** The dossier filled in at the start; used as is unless the field changes. */
+		private readonly preset: Dossier | null = null,
 	) {
 		super(app);
-		this.dossier = preset;
+		this.dossier = preset?.title ?? "";
 	}
 
 	onOpen(): void {
@@ -1341,7 +1356,9 @@ class NewTaskModal extends Modal {
 		if (!name) return;
 		let owner: string | null = null;
 		const wanted = this.dossier.trim().toLowerCase();
-		if (wanted) {
+		if (this.preset && this.dossier === this.preset.title) {
+			owner = this.preset.path;
+		} else if (wanted) {
 			const match = this.dossiers.find(
 				(d) =>
 					d.title.toLowerCase() === wanted ||
