@@ -853,6 +853,27 @@ pub fn prompt(toml: &str, snapshot_json: &str, path: &str) -> Result<String, JsE
     )
 }
 
+/// The AI prompt for one task (`ai.task_prompt`): `wiki` is its owner, or
+/// empty for the inbox; `base` makes the paths absolute.
+#[wasm_bindgen(js_name = taskPrompt)]
+pub fn task_prompt(
+    toml: &str,
+    base: &str,
+    path: &str,
+    wiki: &str,
+    today: &str,
+) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let wiki = (!wiki.is_empty()).then_some(wiki);
+    Ok(bubble_vault_core::prompt::task(
+        &p,
+        Some(base),
+        path,
+        wiki,
+        today,
+    ))
+}
+
 /// A wiki reduced to what the rules comparing wikis read (`category` and
 /// project-meta bars), for the snapshot's `peers`.
 #[wasm_bindgen(js_name = peerText)]
