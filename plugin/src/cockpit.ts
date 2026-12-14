@@ -3,7 +3,9 @@
 // through the plugin's task actions, so each change goes through the core and
 // is logged as a bubble, exactly like the commands and `bvault task`.
 import {
+	Component,
 	ItemView,
+	MarkdownRenderer,
 	Menu,
 	Modal,
 	Notice,
@@ -30,6 +32,7 @@ import {
 	byDossier,
 	calendarDay,
 	calendarDays,
+	contextOf,
 	dossierRows,
 	focusOf,
 	groupBy,
@@ -56,6 +59,8 @@ export interface CockpitState {
 	area: Area;
 	view: View;
 	span: Span;
+	/** Task rows show the content of their note. */
+	context: boolean;
 }
 
 const AREAS: Area[] = ["tasks", "events", "dossiers"];
@@ -153,6 +158,9 @@ const TEXT = {
 		menuClearPlan: "Clear plan date",
 		menuDeadline: "Set a deadline…",
 		menuAssign: "Assign to a dossier…",
+		menuMove: "Move to another dossier…",
+		context: "Context",
+		contextHint: "Show what each task's note says, below its row",
 		menuOpen: "Open in a new tab",
 		plan: "Plan date",
 		deadline: "Deadline",
@@ -305,6 +313,14 @@ class Cockpit {
 	private shown = new Set<string>();
 	/** The day of the last render, to redraw after midnight. */
 	private day = "";
+	/** Task rows show the content of their note. */
+	private context = false;
+	/** The content per task path, read for this render. */
+	private contexts = new Map<string, string>();
+	/** Owns what the last render drew from Markdown. */
+	private drawn: Component | null = null;
+	/** Counts renders, so a slow one does not finish over a newer one. */
+	private runs = 0;
 
 	constructor(
 		private readonly plugin: BubbleVaultPlugin,
@@ -318,13 +334,14 @@ class Cockpit {
 	}
 
 	get state(): CockpitState {
-		return { area: this.area, view: this.view, span: this.span };
+		return { area: this.area, view: this.view, span: this.span, context: this.context };
 	}
 
 	set state(state: Partial<CockpitState>) {
 		if (state.area && AREAS.includes(state.area)) this.area = state.area;
 		if (state.view && VIEWS.includes(state.view)) this.view = state.view;
 		if (state.span === "week" || state.span === "month") this.span = state.span;
+		if (typeof state.context === "boolean") this.context = state.context;
 	}
 
 	/** Change what is shown, remember it and draw again. */
@@ -369,6 +386,8 @@ class Cockpit {
 	stop(): void {
 		this.stopped = true;
 		this.refresh.cancel();
+		this.drawn?.unload();
+		this.drawn = null;
 	}
 
 	async render(): Promise<void> {
@@ -379,6 +398,24 @@ class Cockpit {
 		const text = TEXT.en;
 		const { open, closed, all } = this.collect(profile.toml, info);
 		const { pending, notes } = this.events(profile.toml, info);
+		const run = ++this.runs;
+		const contexts = new Map<string, string>();
+		if (this.context && this.area === "tasks" && this.view !== "calendar") {
+			await Promise.all(
+				// Today lists no closed tasks.
+				[...open, ...(this.view === "today" ? [] : closed)].map(async (t) => {
+					try {
+						const note = await this.app.vault.cachedRead(t.file);
+						contexts.set(t.file.path, contextOf(note, info.heading));
+					} catch (error) {
+						// A note that cannot be read shows no context.
+						void logError("tasks.cockpit", error, t.file.path);
+					}
+				}),
+			);
+			if (this.stopped || run !== this.runs) return;
+		}
+		this.contexts = contexts;
 		const today = todayText();
 		this.day = today;
 		this.shown = new Set([...open, ...closed, ...pending].map((t) => t.file.path));
@@ -404,6 +441,15 @@ class Cockpit {
 		const typing = this.root.querySelector<HTMLInputElement>(".bv-ck-filter");
 		const caret =
 			typing && typing === typing.ownerDocument.activeElement ? typing.selectionStart : null;
+		// A context the reader scrolled in keeps its place too.
+		const scrolled = new Map<string, number>();
+		for (const box of Array.from(this.root.querySelectorAll<HTMLElement>(".bv-ck-context")))
+			if (box.scrollTop && box.dataset.path) scrolled.set(box.dataset.path, box.scrollTop);
+		this.drawn?.unload();
+		const drawn = new Component();
+		drawn.load();
+		this.drawn = drawn;
+		const drawing: Promise<void>[] = [];
 		this.root.empty();
 		this.root.addClass("bv-cockpit");
 		this.root.toggleClass("is-wide", this.area === "tasks" && this.view === "calendar");
@@ -430,11 +476,13 @@ class Cockpit {
 					});
 				for (const g of this.groups(shown, info, text, today, roles)) {
 					const section = this.section(g.id, g.title, g.items.length, g.tone, true);
-					for (const t of g.items) this.row(section.body, t, text, today, roles, targets);
+					for (const t of g.items)
+						this.row(section.body, t, text, today, roles, targets, drawing);
 				}
 				if (closed.length && this.view !== "today") {
 					const section = this.section("recent", text.recent, closed.length, "closed", true);
-					for (const t of closed) this.row(section.body, t, text, today, roles, targets);
+					for (const t of closed)
+						this.row(section.body, t, text, today, roles, targets, drawing);
 				}
 			}
 		}
@@ -444,6 +492,14 @@ class Cockpit {
 			filter?.setSelectionRange(caret, caret);
 		}
 		if (scroller) scroller.scrollTop = top;
+		// The contexts grow the rows once they are drawn: set the place again.
+		if (drawing.length)
+			void Promise.all(drawing).then(() => {
+				if (this.stopped || run !== this.runs) return;
+				for (const box of Array.from(this.root.querySelectorAll<HTMLElement>(".bv-ck-context")))
+					box.scrollTop = scrolled.get(box.dataset.path ?? "") ?? 0;
+				if (scroller) scroller.scrollTop = top;
+			});
 	}
 
 	/**
@@ -596,7 +652,8 @@ class Cockpit {
 
 	/** The views of the Tasks area as a segmented switch. */
 	private views(text: Text): void {
-		const bar = this.root.createDiv({
+		const tools = this.root.createDiv({ cls: "bv-ck-viewbar" });
+		const bar = tools.createDiv({
 			cls: "bv-ck-views",
 			attr: { role: "group", "aria-label": "View" },
 		});
@@ -611,6 +668,17 @@ class Cockpit {
 			b.createSpan({ text: text.views[view] });
 			b.addEventListener("click", () => this.go(() => (this.view = view)));
 		}
+		// The calendar shows chips, which have no room for it.
+		if (this.view === "calendar") return;
+		const toggle = tools.createDiv({ cls: "bv-ck-views" }).createEl("button", {
+			cls: "bv-ck-view bv-ck-context-toggle",
+			attr: { "aria-pressed": String(this.context), type: "button" },
+		});
+		toggle.toggleClass("is-active", this.context);
+		setIcon(toggle.createSpan(), "text");
+		toggle.createSpan({ text: text.context });
+		setTooltip(toggle, text.contextHint);
+		toggle.addEventListener("click", () => this.go(() => (this.context = !this.context)));
 	}
 
 	/** Unprocessed events per dossier: largest first, newest event first. */
@@ -1103,6 +1171,8 @@ class Cockpit {
 		today: string,
 		roles: Roles,
 		targets: Targets,
+		/** Takes the drawing of the row's context, to wait for. */
+		drawing: Promise<void>[],
 	): void {
 		const row = parent.createDiv({ cls: "bv-ck-row" });
 		row.toggleClass("is-closed", task.closed);
@@ -1158,6 +1228,25 @@ class Cockpit {
 		}
 		if (!task.closed && task.state === roles.waiting && needsLook(task, today))
 			meta.createSpan({ cls: "bv-ck-flag", text: text.look });
+		// A folded section draws no context: nobody sees it.
+		const context = parent.hasClass("is-folded") ? "" : (this.contexts.get(path) ?? "");
+		if (context && this.drawn) {
+			row.addClass("has-context");
+			const box = main.createDiv({ cls: "bv-ck-context markdown-rendered" });
+			box.dataset.path = path;
+			drawing.push(
+				MarkdownRenderer.render(this.app, context, box, path, this.drawn).catch(
+					(error) => void logError("tasks.cockpit", error, path),
+				),
+			);
+			box.addEventListener("click", (e) => {
+				const link = (e.target as HTMLElement | null)?.closest("a.internal-link");
+				const to = link?.getAttribute("data-href");
+				if (!to) return;
+				e.preventDefault();
+				void this.app.workspace.openLinkText(to, path, e.metaKey || e.ctrlKey);
+			});
+		}
 
 		const actions = row.createDiv({ cls: "bv-ck-actions" });
 		const act = (icon: string, label: string, run: (reason: string) => Promise<unknown>) => {
@@ -1228,7 +1317,7 @@ class Cockpit {
 
 	/**
 	 * The task menu: `plan` holds the plan and deadline items, `more` the
-	 * status, assign and open items, `all` both (a right click).
+	 * status, assign or move and open items, `all` both (a right click).
 	 */
 	private menu(
 		event: MouseEvent,
@@ -1299,10 +1388,10 @@ class Cockpit {
 				);
 			}
 			if (part !== "plan") {
-				if (!task.owner)
-					add("note", text.menuAssign, "folder-input", () =>
-						busy(() => this.plugin.toOwner(true, undefined, path)),
-					);
+				// An inbox task is assigned; one with a dossier moves to another.
+				add("note", task.owner ? text.menuMove : text.menuAssign, "folder-input", () =>
+					busy(() => this.plugin.toOwner(!task.owner, undefined, path)),
+				);
 				add(
 					"note",
 					text.menuOpen,

@@ -191,3 +191,46 @@ export function dossierRows(
 				a.title.localeCompare(b.title),
 		);
 }
+
+/**
+ * What a task note says besides its header: its `##` sections, so without
+ * the frontmatter, the title and the blocks below the title. The line of
+ * the Activity heading (`heading`) is left out; its bubbles stay. "" for a
+ * note without a section or with empty ones only.
+ */
+export function contextOf(note: string, heading: string): string {
+	const lines = note.replace(/\r\n/g, "\n").split("\n");
+	let i = 0;
+	if (lines[0]?.trim() === "---") {
+		const end = lines.findIndex((l, n) => n > 0 && l.trim() === "---");
+		i = end < 0 ? lines.length : end + 1;
+	}
+	const out: string[] = [];
+	let started = false;
+	// The fence that is open: a `##` line inside code is no heading.
+	let fence = "";
+	for (; i < lines.length; i++) {
+		const line = lines[i] ?? "";
+		// A backtick fence has no backtick after it: that is inline code.
+		const mark = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1] ?? "";
+		if (fence || mark) {
+			if (!fence) fence = mark;
+			else if (mark.startsWith(fence) && line.trim() === mark) fence = "";
+			if (started) out.push(line);
+			continue;
+		}
+		const name = /^##[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line)?.[1];
+		if (name !== undefined) {
+			started = true;
+			if (name === heading) {
+				// The blank lines below the heading go with it.
+				while (!(lines[i + 1] ?? "x").trim()) i++;
+				continue;
+			}
+		}
+		if (started) out.push(line);
+	}
+	const text = out.join("\n").trim();
+	// Headings alone say nothing.
+	return text.split("\n").some((l) => l.trim() && !/^#{1,6}[ \t]/.test(l)) ? text : "";
+}
