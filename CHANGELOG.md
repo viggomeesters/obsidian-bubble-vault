@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-14
+
 ### Changed
 
 - The plugin's WebAssembly core ships without its function-name section, which had tripled with the newer Rust toolchain: `main.js` goes from 3.6 MB back to about 2.1 MB. A crash inside the core now shows no function names in its stack (#298).
@@ -307,7 +309,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.7.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.7.1...HEAD
+[2.7.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.7.0...2.7.1
 [2.7.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.6.2...2.7.0
 [2.6.2]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.6.1...2.6.2
 [2.6.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.6.0...2.6.1
