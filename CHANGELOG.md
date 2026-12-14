@@ -10,6 +10,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Cockpit: a Context toggle next to the views shows below every task row what its note says (its sections, such as Context, and the Activity bubbles), so a task can be read without opening it; the tab remembers the toggle (#295).
+- Cockpit: the ⋯ menu of a task that has a dossier offers "Move to another dossier…" (#294).
 - Cockpit: every action confirms with a toast naming the action and the task once the change is written (#273).
 - `event-legacy` also moves every other `###` block above Activity whose first line is a byline (such as `### Status · 🟠 in progress · 26 Oct 2026` with `` `12:26 · Codex · vault-task` ``) into Activity as a bubble, its heading in bold; a byline may end in a status change (`· 🔴 to-do → 🟢 done`), and `# Bijdrage` counts as `### Bijdrage` (#272).
 - `navigation-content`: the home note, area-root folder notes and `layout.navigation` pages hold only navigation. An Activity section there moves to the inbox, one event per bubble, verbatim; other content is reported (#269).

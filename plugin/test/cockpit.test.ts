@@ -8,6 +8,7 @@ import {
 	groupBy,
 	calendarDay,
 	calendarDays,
+	contextOf,
 	dossierRows,
 	weekStart,
 	needsLook,
@@ -147,4 +148,31 @@ test("dossierRows counts per wiki, shows the active ones, busiest first", () => 
 		],
 	);
 	assert.equal(dossierRows(wikis, tasks, events, true).length, 3);
+});
+
+test("contextOf keeps the sections of a task note and drops its header", () => {
+	const bubbles = "> [!activity-day|2026-12-04] Friday 4 December 2026\n\n> [!activity-message|human] Alex\n> Call them\n>\n> *09:30 · Alex · Launcher*";
+	const head = "---\ntype: task\nstatus: todo\n---\n\n# Call\n\n> [!event-owner]\n> **[[acme]]**\n\n";
+	assert.equal(contextOf(`${head}## Activity\n\n${bubbles}\n`, "Activity"), bubbles);
+	assert.equal(
+		contextOf(`${head}## Context\n\nWhy.\n\n## Activity\n\n${bubbles}\n`, "Activity"),
+		`## Context\n\nWhy.\n\n${bubbles}`,
+	);
+	// Another name for the Activity heading, CRLF line endings.
+	assert.equal(contextOf("# T\r\n\r\n## Log\r\n\r\nDone.\r\n", "Log"), "Done.");
+});
+
+test("contextOf is empty without content and ignores headings in code", () => {
+	assert.equal(contextOf("---\ntype: task\n---\n\n# T\n\nLoose text.\n", "Activity"), "");
+	assert.equal(contextOf("# T\n\n## Context\n\n## Activity\n", "Activity"), "");
+	assert.equal(contextOf("---\ntype: task\n", "Activity"), "");
+	assert.equal(
+		contextOf("# T\n\n```\n## Activity\n```\n\n## Context\n\n~~~\n## Activity\n~~~\n", "Activity"),
+		"## Context\n\n~~~\n## Activity\n~~~",
+	);
+	// Inline code at the start of a line opens no fence.
+	assert.equal(
+		contextOf("# T\n\n## Context\n\n``` a ``` b\n\n## Activity\n\nBubble.\n", "Activity"),
+		"## Context\n\n``` a ``` b\n\nBubble.",
+	);
 });

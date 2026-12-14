@@ -1071,6 +1071,52 @@
   height: var(--icon-s);
 }
 
+/* The views and, at the other end, the Context toggle. */
+.bv-ck-viewbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+/* What a task's note says, below its row; long ones scroll. */
+.bv-ck-context {
+  max-height: 14em;
+  margin-top: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-3);
+  overflow-y: auto;
+  border-left: 2px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  user-select: text;
+}
+
+/* The check and the buttons stay at the title, not halfway the panel. */
+.bv-ck-row.has-context {
+  align-items: flex-start;
+}
+
+.bv-ck-context > :first-child {
+  margin-top: 0;
+}
+
+.bv-ck-context > :last-child {
+  margin-bottom: 0;
+}
+
+.bv-ck-context h2,
+.bv-ck-context h3,
+.bv-ck-context h4 {
+  margin: var(--size-4-2) 0 var(--size-4-1);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.bv-ck-context img {
+  max-height: 10em;
+}
+
 /* Views of the Tasks area: a segmented switch, as in Marquee. */
 .bv-ck-views {
   display: inline-flex;
