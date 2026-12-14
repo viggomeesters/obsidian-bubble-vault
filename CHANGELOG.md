@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Cockpit: the AI button of a task group also plans every open task of the group whose plan date has passed for today; the toast says how many. The status and tasks without a plan date stay as they are (#310).
+
 ## [2.9.0] - 2026-12-14
 
 ### Added

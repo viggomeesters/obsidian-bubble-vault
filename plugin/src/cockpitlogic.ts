@@ -67,6 +67,11 @@ export function needsLook(item: CockpitItem, today: string): boolean {
 	return [item.plan, item.deadline].some((d) => d !== "" && d <= today);
 }
 
+/** Whether a plan date (YYYY-MM-DD, or "") lies before today. */
+export function planPassed(plan: string, today: string): boolean {
+	return plan !== "" && plan < today;
+}
+
 /** By plan date (none last), then deadline (none last), then title. */
 export function byDate(a: CockpitItem, b: CockpitItem): number {
 	const key = (d: string) => d || "9999";
