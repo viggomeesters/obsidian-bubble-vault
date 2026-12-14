@@ -1080,40 +1080,58 @@
   gap: var(--size-4-2);
 }
 
-/* What a task's note says, below its row; long ones scroll. */
-.bv-ck-context {
-  max-height: 14em;
-  margin-top: var(--size-4-2);
-  padding: var(--size-4-1) var(--size-4-3);
+/* The assignment of a task, while its row is hovered. It is placed in the
+   window (the sections clip their rows) from the row's position. */
+.bv-ck-hover {
+  position: fixed;
+  left: var(--bv-ck-hover-left, 0);
+  top: var(--bv-ck-hover-top, 0);
+  z-index: var(--layer-popover);
+  width: var(--bv-ck-hover-width, 320px);
+  max-width: 560px;
+  max-height: 16em;
+  padding: var(--size-4-2) var(--size-4-3);
   overflow-y: auto;
-  border-left: 2px solid var(--background-modifier-border);
-  color: var(--text-muted);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-primary);
+  box-shadow: var(--shadow-l);
+  color: var(--text-normal);
   font-size: var(--font-ui-small);
   user-select: text;
+  visibility: hidden;
 }
 
-/* The check and the buttons stay at the title, not halfway the panel. */
-.bv-ck-row.has-context {
-  align-items: flex-start;
+.bv-ck-hover.is-shown {
+  visibility: visible;
 }
 
-.bv-ck-context > :first-child {
+.bv-ck-hover > :first-child {
   margin-top: 0;
 }
 
-.bv-ck-context > :last-child {
+.bv-ck-hover > :last-child {
   margin-bottom: 0;
 }
 
-.bv-ck-context h2,
-.bv-ck-context h3,
-.bv-ck-context h4 {
+/* The byline of the bubble. */
+.bv-ck-hover > p:last-child > em:only-child {
+  color: var(--text-faint);
+}
+
+.bv-ck-hover p {
+  margin: 0 0 var(--size-4-2);
+}
+
+.bv-ck-hover h2,
+.bv-ck-hover h3,
+.bv-ck-hover h4 {
   margin: var(--size-4-2) 0 var(--size-4-1);
   font-size: var(--font-ui-small);
   font-weight: var(--font-semibold);
 }
 
-.bv-ck-context img {
+.bv-ck-hover img {
   max-height: 10em;
 }
 

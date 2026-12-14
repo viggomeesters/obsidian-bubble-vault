@@ -193,44 +193,55 @@ export function dossierRows(
 }
 
 /**
- * What a task note says besides its header: its `##` sections, so without
- * the frontmatter, the title and the blocks below the title. The line of
- * the Activity heading (`heading`) is left out; its bubbles stay. "" for a
- * note without a section or with empty ones only.
+ * The assignment of a task note: the `##` sections above Activity
+ * (`heading`) that say something, and the text of the first bubble (a
+ * `callout` block) of Activity, with its byline but without the callout
+ * around it. "" when the note has neither.
  */
-export function contextOf(note: string, heading: string): string {
+export function assignmentOf(note: string, heading: string, callout: string): string {
 	const lines = note.replace(/\r\n/g, "\n").split("\n");
 	let i = 0;
 	if (lines[0]?.trim() === "---") {
 		const end = lines.findIndex((l, n) => n > 0 && l.trim() === "---");
 		i = end < 0 ? lines.length : end + 1;
 	}
-	const out: string[] = [];
-	let started = false;
+	const above: string[] = [];
+	const bubble: string[] = [];
+	let where: "header" | "above" | "activity" | "bubble" = "header";
 	// The fence that is open: a `##` line inside code is no heading.
 	let fence = "";
 	for (; i < lines.length; i++) {
 		const line = lines[i] ?? "";
+		if (where === "bubble") {
+			// The bubble ends at its last line, or where the next callout starts.
+			if (!line.startsWith(">") || line.startsWith("> [!")) break;
+			bubble.push(line.replace(/^> ?/, ""));
+			continue;
+		}
 		// A backtick fence has no backtick after it: that is inline code.
 		const mark = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1] ?? "";
 		if (fence || mark) {
 			if (!fence) fence = mark;
 			else if (mark.startsWith(fence) && line.trim() === mark) fence = "";
-			if (started) out.push(line);
+			if (where === "above") above.push(line);
 			continue;
 		}
 		const name = /^##[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line)?.[1];
 		if (name !== undefined) {
-			started = true;
-			if (name === heading) {
-				// The blank lines below the heading go with it.
-				while (!(lines[i + 1] ?? "x").trim()) i++;
-				continue;
-			}
+			// A section below Activity is no part of the assignment.
+			if (where === "activity") break;
+			where = name === heading ? "activity" : "above";
+			if (where === "activity") continue;
 		}
-		if (started) out.push(line);
+		if (where === "above") above.push(line);
+		else if (
+			where === "activity" &&
+			(line.startsWith(`> [!${callout}|`) || line.startsWith(`> [!${callout}]`))
+		)
+			where = "bubble";
 	}
-	const text = out.join("\n").trim();
+	const sections = above.join("\n").trim();
 	// Headings alone say nothing.
-	return text.split("\n").some((l) => l.trim() && !/^#{1,6}[ \t]/.test(l)) ? text : "";
+	const said = sections.split("\n").some((l) => l.trim() && !/^#{1,6}[ \t]/.test(l));
+	return [said ? sections : "", bubble.join("\n").trim()].filter(Boolean).join("\n\n");
 }
