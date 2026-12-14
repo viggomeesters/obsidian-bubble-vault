@@ -94,13 +94,14 @@ const TEXT = {
 		eventsHint: "Events not yet processed into their dossier's wiki.",
 		aiPrompt: "Copy the AI prompt to process these events",
 		taskPrompt: "Copy the AI prompt to pick up this task; plan today when overdue or undated",
-		taskPromptStart: "Copy the AI prompt and start this task today",
+		taskPromptStart: "Copy the AI prompt and start this task; plan today when overdue or undated",
+		taskPromptClosed: "Copy the AI prompt for this task",
 		taskPromptCopied: "Prompt copied",
 		taskPromptStarted: "Prompt copied, in progress",
 		taskPromptToday: "Prompt copied, planned today",
 		taskPromptReason: "Picked up with AI.",
 		groupPrompt: "Copy the AI prompt to pick up all tasks of this group",
-		groupPromptCopied: (n: number) => `Prompt copied (${n} tasks)`,
+		groupPromptCopied: (n: number) => `Prompt copied (${n} ${n === 1 ? "task" : "tasks"})`,
 		openWiki: "Open the wiki",
 		changedAfter: "Changed after processing",
 		newTask: "New task",
@@ -1051,9 +1052,12 @@ class Cockpit {
 			const done = start
 				? await this.plugin.taskStatus(start, text.taskPromptReason, path)
 				: false;
-			const today = todayText();
+			// The row may be stale: decide on the plan date the note has now.
+			const plan = dayOf(
+				core.taskInfo(profile.toml, await this.app.vault.read(task.file)).plan,
+			);
 			const moved =
-				!task.closed && (!start || done) && (!task.plan || task.plan < today)
+				!task.closed && (!start || done) && (!plan || plan < todayText())
 					? await this.plugin.taskDate("today", undefined, path, "")
 					: false;
 			new Notice(
@@ -1330,7 +1334,11 @@ class Cockpit {
 			targets.start && !task.closed && task.state !== targets.start
 				? targets.start
 				: null;
-		const aiLabel = start ? text.taskPromptStart : text.taskPrompt;
+		const aiLabel = start
+			? text.taskPromptStart
+			: task.closed
+				? text.taskPromptClosed
+				: text.taskPrompt;
 		const ai = actions.createEl("button", { cls: "bv-ck-button clickable-icon" });
 		setIcon(ai, "bot");
 		setTooltip(ai, aiLabel);

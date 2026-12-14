@@ -349,6 +349,9 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
                 Kind::IdPattern => crate::raw::IdPattern::parse(text)
                     .map(|_| Value::from(text))
                     .map_err(|e| bad(key, &e)),
+                Kind::Prompt if key == "ai.tasks_prompt" && !text.contains("{tasks}") => {
+                    Err(bad(key, "the prompt needs {tasks}, the list of tasks"))
+                }
                 Kind::Prompt => crate::prompt::check_template(text)
                     .map(|()| Value::from(text))
                     .map_err(|e| bad(key, &e)),
@@ -658,6 +661,10 @@ mod tests {
         ));
         assert!(matches!(
             err("ai.event_prompt", text("Do {it}")),
+            SettingError::BadValue { .. }
+        ));
+        assert!(matches!(
+            err("ai.tasks_prompt", text("Do {note}")),
             SettingError::BadValue { .. }
         ));
         // A prompt is stored as typed, trailing line break included.

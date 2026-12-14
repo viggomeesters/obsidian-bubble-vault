@@ -838,6 +838,9 @@ impl Profile {
             .map_err(|e| format!("ai.task_prompt: {e}"))?;
         crate::prompt::check_template(&self.ai.tasks_prompt)
             .map_err(|e| format!("ai.tasks_prompt: {e}"))?;
+        if !self.ai.tasks_prompt.contains("{tasks}") {
+            return Err("ai.tasks_prompt: the prompt needs {tasks}, the list of tasks".into());
+        }
         Ok(())
     }
 

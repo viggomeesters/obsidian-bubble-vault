@@ -469,6 +469,7 @@ mod tests {
             "- /v/dossiers/house/20261201-fix/20261201-fix.md (dossier: /v/dossiers/house/house.md)\n- /v/inbox/x/x.md (dossier: none (inbox))\n"
         ));
         assert!(text.contains("plan it for 2026-12-14"));
+        assert!(Profile::from_toml("[ai]\ntasks_prompt = \"Do {note}\"\n").is_err());
         let own = Profile::from_toml("[ai]\ntasks_prompt = \"Do:\\n{tasks}\"\n").unwrap();
         assert_eq!(
             tasks(&own, None, &list[..1], "2026-12-14"),
