@@ -1010,6 +1010,7 @@ class Cockpit {
 		b.addEventListener("keydown", (e) => e.stopPropagation());
 		b.addEventListener("click", (e) => {
 			e.stopPropagation();
+			if (this.planning) return;
 			void (async () => {
 				const profile = await this.plugin.profile();
 				if (!profile) return;
@@ -1027,7 +1028,7 @@ class Cockpit {
 				}
 				// One after the other: every write is its own checked write.
 				let moved = 0;
-				b.disabled = true;
+				this.planning = true;
 				for (const task of tasks) {
 					if (task.closed) continue;
 					try {
@@ -1044,7 +1045,7 @@ class Cockpit {
 						void logError("tasks.cockpit", error, task.file.path);
 					}
 				}
-				b.disabled = false;
+				this.planning = false;
 				new Notice(text.groupPromptCopied(tasks.length, moved));
 			})();
 		});
@@ -1386,6 +1387,9 @@ class Cockpit {
 	}
 
 	/** Open or close the details of a task row. */
+	/** A group button is planning its tasks; a redraw draws a new button. */
+	private planning = false;
+
 	private toggleDetails(path: string): void {
 		if (!this.opened.delete(path)) this.opened.add(path);
 		void this.render();
