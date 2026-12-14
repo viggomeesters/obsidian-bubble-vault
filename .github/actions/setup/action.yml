@@ -1,4 +1,5 @@
-# Toolchains for scripts/check.sh: stable Rust with the wasm target, the
+# Toolchains for scripts/check.sh: the Rust version rust-toolchain.toml pins
+# (keep `toolchain:` below equal to it) with the wasm target, the
 # wasm-bindgen CLI at the version Cargo.lock pins (so a dependency update keeps
 # both in step), and Node. Caches are off for release builds.
 name: Setup
@@ -10,9 +11,9 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+    - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # the action; the version is `toolchain:`
       with:
-        toolchain: stable
+        toolchain: "1.100.1"
         targets: wasm32-unknown-unknown
         components: rustfmt, clippy
     - if: inputs.cache == 'true'
