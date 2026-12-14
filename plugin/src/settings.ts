@@ -15,8 +15,9 @@ import { core, type ProfileSettings, type SettingValue } from "./core.ts";
 
 export const PROFILE_DIR = ".bubble-vault";
 export const PROFILE_PATH = `${PROFILE_DIR}/profile.toml`;
-/** Obsidian draws a tab from getSettingDefinitions() from this version on. */
-const DECLARATIVE = "1.13.0";
+// Obsidian draws a tab from getSettingDefinitions() from 1.13.0 on. The guards below
+// spell the version as a string literal: the community review only recognises a
+// literal as a guard.
 
 export const RULES: Record<string, [string, string]> = {
 	"empty-folder": ["Empty folders", "Folders with no notes or attachments."],
@@ -391,11 +392,11 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 		const was = this.loaded;
 		if (!force && was && was.text === text && was.exists === exists) return;
 		this.loaded = load(text, exists);
-		if (requireApiVersion(DECLARATIVE)) this.update();
+		if (requireApiVersion("1.13.0")) this.update();
 	}
 
 	private async redraw(): Promise<void> {
-		if (requireApiVersion(DECLARATIVE)) await this.refresh(true);
+		if (requireApiVersion("1.13.0")) await this.refresh(true);
 		else await this.render();
 	}
 
