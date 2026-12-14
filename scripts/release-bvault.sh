@@ -4,13 +4,23 @@
 #   scripts/release-bvault.sh [target]
 #
 # Writes dist/bvault-<version>-<target> and dist/bvault-<version>-<target>.sha256.
-# The target defaults to aarch64-apple-darwin (macOS arm64). Run it from a
+# The target defaults to the machine it runs on (for example
+# x86_64-unknown-linux-gnu, or aarch64-apple-darwin on a Mac with Apple
+# silicon), because the script runs the binary to check it; a target this
+# machine cannot run builds and then fails at that check. Run it from a
 # clean checkout of the commit you release; it refuses uncommitted changes.
 # It does not tag, upload or publish anything; see RELEASING.md.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-target="${1:-aarch64-apple-darwin}"
+target="${1:-}"
+if [ -z "$target" ]; then
+  target="$(rustc -vV 2>/dev/null | sed -n 's/^host: //p' || true)"
+fi
+if [ -z "$target" ]; then
+  echo "release-bvault: could not read the host target from rustc" >&2
+  exit 1
+fi
 
 if [ -n "$(git status --porcelain)" ]; then
   echo "release-bvault: the working tree has uncommitted changes" >&2
@@ -30,7 +40,11 @@ BVAULT_COMMIT="$commit" cargo build --release --locked -p bvault --target "$targ
 name="bvault-$version-$target"
 mkdir -p dist
 cp "$target_dir/$target/release/bvault" "dist/$name"
-(cd dist && shasum -a 256 "$name" > "$name.sha256")
+if command -v sha256sum >/dev/null; then
+  (cd dist && sha256sum "$name" > "$name.sha256")
+else
+  (cd dist && shasum -a 256 "$name" > "$name.sha256")
+fi
 
 # The binary must report the version and commit it was built from.
 reported="$("dist/$name" version --json)"

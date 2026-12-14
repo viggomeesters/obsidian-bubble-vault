@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Releases are made on the development machine and ship a `bvault` binary for that machine; the binary for Apple silicon is added afterwards from a Mac with `scripts/release-add-binary.sh` (#292).
+
 ### Added
 
 - Cockpit: every action confirms with a toast naming the action and the task once the change is written (#273).
