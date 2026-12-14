@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import {
 	type CockpitItem,
 	addDays,
+	assignmentOf,
 	byDossier,
 	focusOf,
 	groupBy,
 	calendarDay,
 	calendarDays,
-	contextOf,
 	dossierRows,
 	weekStart,
 	needsLook,
@@ -150,29 +150,49 @@ test("dossierRows counts per wiki, shows the active ones, busiest first", () => 
 	assert.equal(dossierRows(wikis, tasks, events, true).length, 3);
 });
 
-test("contextOf keeps the sections of a task note and drops its header", () => {
-	const bubbles = "> [!activity-day|2026-12-04] Friday 4 December 2026\n\n> [!activity-message|human] Alex\n> Call them\n>\n> *09:30 · Alex · Launcher*";
-	const head = "---\ntype: task\nstatus: todo\n---\n\n# Call\n\n> [!event-owner]\n> **[[acme]]**\n\n";
-	assert.equal(contextOf(`${head}## Activity\n\n${bubbles}\n`, "Activity"), bubbles);
+const of = (note: string) => assignmentOf(note, "Activity", "activity-message");
+const day = "> [!activity-day|2026-12-04] Friday 4 December 2026";
+const first = "> [!activity-message|human] Alex\n> Call them\n>\n> From [[call]]\n>\n> *09:30 · Alex · Launcher*";
+const second = "> [!activity-message|agent] Bot\n> Status: todo\n>\n> *09:31 · Bot · Launcher*";
+const head = "---\ntype: task\nstatus: todo\n---\n\n# Call\n\n> [!event-owner]\n> **[[acme]]**\n\n";
+const said = "Call them\n\nFrom [[call]]\n\n*09:30 · Alex · Launcher*";
+
+test("assignmentOf is the first bubble, without its callout", () => {
+	assert.equal(of(`${head}## Activity\n\n${day}\n\n${first}\n\n${second}\n`), said);
+	// A callout whose name only starts like the bubble's is none; a bubble
+	// right below another does not join it.
+	assert.equal(assignmentOf(`# T\n\n## Activity\n\n${day}\n\n${first}\n${second}\n`, "Activity", "activity"), "");
+	assert.equal(of(`# T\n\n## Activity\n\n> [!activity-message-x] N\n> No.\n\n${first}\n${second}\n`), said);
+	assert.equal(of("# T\n\n## Activity\n\n> [!activity-message] A\n> Bare.\n"), "Bare.");
+	// CRLF line endings, another heading and callout name.
 	assert.equal(
-		contextOf(`${head}## Context\n\nWhy.\n\n## Activity\n\n${bubbles}\n`, "Activity"),
-		`## Context\n\nWhy.\n\n${bubbles}`,
+		assignmentOf("# T\r\n\r\n## Log\r\n\r\n> [!msg] A\r\n> Do it.\r\n", "Log", "msg"),
+		"Do it.",
 	);
-	// Another name for the Activity heading, CRLF line endings.
-	assert.equal(contextOf("# T\r\n\r\n## Log\r\n\r\nDone.\r\n", "Log"), "Done.");
 });
 
-test("contextOf is empty without content and ignores headings in code", () => {
-	assert.equal(contextOf("---\ntype: task\n---\n\n# T\n\nLoose text.\n", "Activity"), "");
-	assert.equal(contextOf("# T\n\n## Context\n\n## Activity\n", "Activity"), "");
-	assert.equal(contextOf("---\ntype: task\n", "Activity"), "");
+test("assignmentOf puts the sections above Activity first", () => {
 	assert.equal(
-		contextOf("# T\n\n```\n## Activity\n```\n\n## Context\n\n~~~\n## Activity\n~~~\n", "Activity"),
+		of(`${head}## Context\n\nWhy.\n\n## Activity\n\n${day}\n\n${first}\n`),
+		`## Context\n\nWhy.\n\n${said}`,
+	);
+	// An empty section says nothing; a section below Activity is left out.
+	assert.equal(of(`${head}## Context\n\n## Activity\n\n${first}\n\n## Later\n\nX\n`), said);
+	assert.equal(of("# T\n\n## Context\n\nWhy.\n"), "## Context\n\nWhy.");
+});
+
+test("assignmentOf is empty without content and ignores headings in code", () => {
+	assert.equal(of("---\ntype: task\n---\n\n# T\n\nLoose text.\n"), "");
+	assert.equal(of("# T\n\n## Context\n\n## Activity\n"), "");
+	assert.equal(of("---\ntype: task\n"), "");
+	assert.equal(of(`# T\n\n## Activity\n\n${day}\n`), "");
+	assert.equal(
+		of("# T\n\n```\n## Activity\n```\n\n## Context\n\n~~~\n## Activity\n~~~\n"),
 		"## Context\n\n~~~\n## Activity\n~~~",
 	);
 	// Inline code at the start of a line opens no fence.
 	assert.equal(
-		contextOf("# T\n\n## Context\n\n``` a ``` b\n\n## Activity\n\nBubble.\n", "Activity"),
-		"## Context\n\n``` a ``` b\n\nBubble.",
+		of(`# T\n\n## Context\n\n\`\`\` a \`\`\` b\n\n## Activity\n\n${first}\n`),
+		`## Context\n\n\`\`\` a \`\`\` b\n\n${said}`,
 	);
 });

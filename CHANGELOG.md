@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Cockpit: hovering a task row shows its assignment in a popover (the sections above Activity and the first bubble) instead of a panel with the whole Activity in every row. The Context toggle switches the hover off and on, and is now on by default (#301).
+
 ## [2.7.1] - 2026-12-14
 
 ### Changed
