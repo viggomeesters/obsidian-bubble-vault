@@ -101,7 +101,8 @@ subject_field = "subject"
 # Process the unprocessed events under this dossier and add new information to this wiki. …
 # """
 # event_prompt = "Event: {note}\nWiki: {wiki}\n\nProcess this note … Set `processed: {today}`.\n"
-# task_prompt = "Let's pick up this task together.\n\nTask: {note}\nDossier: {wiki}\n\nRead the task note and the dossier wiki … Change nothing until I agree.\n"
+# task_prompt = "Pick up this task on your own.\n\nTask: {note}\nDossier: {wiki}\n\n1. Read the task note … set the task to done.\n"
+# tasks_prompt = "Pick up these tasks on your own, as the main session.\n\nTasks:\n{tasks}\n\n1. Read every task note … per task the result and its links.\n"
 
 [templates]                       # the shape of new notes; the checks require it
 activity_contract = "provenance-v1"

@@ -876,6 +876,25 @@ pub fn task_prompt(
     ))
 }
 
+/// The AI prompt for a group of tasks (`ai.tasks_prompt`): `tasks` is a JSON
+/// array of `[path, wiki]` pairs, the wiki empty for the inbox.
+#[wasm_bindgen(js_name = tasksPrompt)]
+pub fn tasks_prompt(toml: &str, base: &str, tasks: &str, today: &str) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let pairs: Vec<(String, String)> =
+        serde_json::from_str(tasks).map_err(|e| JsError::new(&e.to_string()))?;
+    let list: Vec<(String, Option<String>)> = pairs
+        .into_iter()
+        .map(|(path, wiki)| (path, (!wiki.is_empty()).then_some(wiki)))
+        .collect();
+    Ok(bubble_vault_core::prompt::tasks(
+        &p,
+        Some(base),
+        &list,
+        today,
+    ))
+}
+
 /// A wiki reduced to what the rules comparing wikis read (`category` and
 /// project-meta bars), for the snapshot's `peers`.
 #[wasm_bindgen(js_name = peerText)]

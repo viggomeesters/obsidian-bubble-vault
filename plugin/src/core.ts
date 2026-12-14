@@ -370,6 +370,10 @@ export const core = {
   taskPrompt(toml: string, base: string, path: string, wiki: string, today: string): string {
     return init().taskPrompt(toml, base, path, wiki, today);
   },
+  /** The AI prompt for a group of tasks, each a `[path, wiki]` pair. */
+  tasksPrompt(toml: string, base: string, tasks: [string, string][], today: string): string {
+    return init().tasksPrompt(toml, base, JSON.stringify(tasks), today);
+  },
 
   profileSettings(toml: string): ProfileSettings {
     return JSON.parse(init().profileSettings(toml)) as ProfileSettings;

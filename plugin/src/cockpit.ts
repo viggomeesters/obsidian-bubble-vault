@@ -93,11 +93,14 @@ const TEXT = {
 		eventsEmpty: "Every event is processed into its wiki.",
 		eventsHint: "Events not yet processed into their dossier's wiki.",
 		aiPrompt: "Copy the AI prompt to process these events",
-		taskPrompt: "Copy the AI prompt to pick up this task",
-		taskPromptStart: "Copy the AI prompt and start this task",
+		taskPrompt: "Copy the AI prompt to pick up this task; plan today when overdue or undated",
+		taskPromptStart: "Copy the AI prompt and start this task today",
 		taskPromptCopied: "Prompt copied",
 		taskPromptStarted: "Prompt copied, in progress",
+		taskPromptToday: "Prompt copied, planned today",
 		taskPromptReason: "Picked up with AI.",
+		groupPrompt: "Copy the AI prompt to pick up all tasks of this group",
+		groupPromptCopied: (n: number) => `Prompt copied (${n} tasks)`,
 		openWiki: "Open the wiki",
 		changedAfter: "Changed after processing",
 		newTask: "New task",
@@ -479,6 +482,7 @@ class Cockpit {
 					});
 				for (const g of this.groups(shown, info, text, today, roles)) {
 					const section = this.section(g.id, g.title, g.items.length, g.tone, true);
+					this.groupPrompt(section.head, g.items, text);
 					for (const t of g.items)
 						this.row(section.body, t, text, today, roles, targets, drawing);
 				}
@@ -988,9 +992,44 @@ class Cockpit {
 	}
 
 	/**
+	 * The AI button of a group: copy one prompt for all its tasks, for a main
+	 * agent session that starts one per task. Nothing is written to the
+	 * tasks; the agent sets a task in progress when it starts it.
+	 */
+	private groupPrompt(head: HTMLElement, tasks: CockpitTask[], text: Text): void {
+		const tools = head.createDiv({ cls: "bv-ck-section-tools" });
+		const b = tools.createEl("button", { cls: "bv-ck-button clickable-icon" });
+		setIcon(b, "bot");
+		setTooltip(b, text.groupPrompt);
+		b.setAttr("aria-label", text.groupPrompt);
+		// The head folds the section; its button must not.
+		b.addEventListener("keydown", (e) => e.stopPropagation());
+		b.addEventListener("click", (e) => {
+			e.stopPropagation();
+			void (async () => {
+				const profile = await this.plugin.profile();
+				if (!profile) return;
+				try {
+					const prompt = core.tasksPrompt(
+						profile.toml,
+						vaultBase(this.app) ?? "",
+						tasks.map((t) => [t.file.path, t.owner ?? ""]),
+						todayText(),
+					);
+					await navigator.clipboard.writeText(prompt);
+					new Notice(text.groupPromptCopied(tasks.length));
+				} catch (error) {
+					void logError("tasks.cockpit", error);
+				}
+			})();
+		});
+	}
+
+	/**
 	 * Copy the task's AI prompt, with absolute paths, to the clipboard. With
 	 * `start`, a task not yet in that state moves to it with a bubble that
-	 * says AI picked it up.
+	 * says AI picked it up. An open task whose plan date has passed or is
+	 * empty is planned for today.
 	 */
 	private async copyTaskPrompt(
 		task: CockpitTask,
@@ -1008,13 +1047,21 @@ class Cockpit {
 				todayText(),
 			);
 			await navigator.clipboard.writeText(prompt);
-			if (!start) {
-				new Notice(text.taskPromptCopied);
-				return;
-			}
-			const done = await this.startTask(task, start, text.taskPromptReason);
+			const path = task.file.path;
+			const done = start
+				? await this.plugin.taskStatus(start, text.taskPromptReason, path)
+				: false;
+			const today = todayText();
+			const moved =
+				!task.closed && (!start || done) && (!task.plan || task.plan < today)
+					? await this.plugin.taskDate("today", undefined, path, "")
+					: false;
 			new Notice(
-				done ? text.saved(text.taskPromptStarted, task.title) : text.taskPromptCopied,
+				done
+					? text.saved(text.taskPromptStarted, task.title)
+					: moved
+						? text.saved(text.taskPromptToday, task.title)
+						: text.taskPromptCopied,
 			);
 		} catch (error) {
 			void logError("tasks.cockpit", error, task.file.path);

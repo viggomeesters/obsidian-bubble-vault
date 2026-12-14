@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Cockpit: every task group has an AI button that copies one prompt for all tasks of the group, for one main agent session that starts a session per task; the text is the new profile key `ai.tasks_prompt` with the placeholder `{tasks}`. It writes nothing to the tasks (#306).
+
+### Changed
+
+- Cockpit: the AI button of a task also plans the task for today when its plan date has passed or is empty, also when the task is already in progress (#306).
+- The default `ai.task_prompt` lets the agent work on its own: all questions in one survey round with a recommended option, repository work through issue, pull request and merge, and the task closed with a bubble that links them. A profile with its own `task_prompt` keeps its text (#306).
+
 ## [2.8.0] - 2026-12-14
 
 ### Changed
