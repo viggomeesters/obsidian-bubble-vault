@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- Cockpit: hovering a task row shows its assignment in a popover (the sections above Activity and the first bubble) instead of a panel with the whole Activity in every row. The Context toggle switches the hover off and on, and is now on by default (#301).
+- Cockpit: a click on a task row, outside its title and buttons, opens it and shows its last update (the last bubble) and its assignment (the sections above Activity and the first bubble); the ⋯ menu has Show details. The Context toggle of 2.7.0, with its panel in every row, is gone: by default the cockpit shows plain rows again (#301, #303).
 
 ## [2.7.1] - 2026-12-14
 
