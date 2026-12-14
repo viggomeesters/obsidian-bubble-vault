@@ -15,8 +15,8 @@ import { stamp } from "./diff.ts";
 import { dayOf, monthGrid, plainTitle } from "./taskdates.ts";
 import type BubbleVaultPlugin from "./main.ts";
 
-/** Obsidian version that introduced the Bases API. */
-const BASES_API = "1.10.0";
+// The Bases API arrived in Obsidian 1.10.0. The guards below spell the version as a
+// string literal: the community review only recognises a literal as a guard.
 
 export const REVIEW_VIEW = "bubble-vault-review";
 export const AGENDA_VIEW = "bubble-vault-agenda";
@@ -158,7 +158,7 @@ abstract class TaskView extends Base {
 
 	private async render(): Promise<void> {
 		// Bases views exist from Obsidian 1.10.0; registerTaskViews only registers them there.
-		if (!requireApiVersion(BASES_API)) return;
+		if (!requireApiVersion("1.10.0")) return;
 		const profile = await this.plugin.profile();
 		this.root.empty();
 		if (!profile) {
@@ -205,7 +205,7 @@ abstract class TaskView extends Base {
 		if (!owner) return "";
 		const slug = owner.replace(/\.md$/, "").split("/").pop() ?? "";
 		// Unreachable before 1.10 (render() returns first); the lint needs the guard here too.
-		if (!requireApiVersion(BASES_API)) return slug;
+		if (!requireApiVersion("1.10.0")) return slug;
 		const file = this.app.vault.getFileByPath(owner);
 		if (!file) return slug;
 		return noteTitle(this.app.metadataCache.getFileCache(file), slug);
@@ -249,7 +249,7 @@ abstract class TaskView extends Base {
 		link.addEventListener("click", (event) => {
 			event.preventDefault();
 			// Unreachable before 1.10 (render() returns first); the lint needs the guard here too.
-			if (!requireApiVersion(BASES_API)) return;
+			if (!requireApiVersion("1.10.0")) return;
 			void this.app.workspace
 				.getLeaf(event.metaKey || event.ctrlKey)
 				.openFile(task.file);
