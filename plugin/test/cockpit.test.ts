@@ -12,6 +12,7 @@ import {
 	dossierRows,
 	weekStart,
 	needsLook,
+	planPassed,
 } from "../src/cockpitlogic.ts";
 
 const roles = { waiting: "waiting", backlog: "backlog" };
@@ -57,6 +58,13 @@ test("a waiting task needs another look once its date has come", () => {
 	assert.equal(needsLook(item({ deadline: "2026-12-01" }), today), true);
 	assert.equal(needsLook(item({ plan: "2026-12-13" }), today), false);
 	assert.equal(needsLook(item({}), today), false);
+});
+
+test("a plan date has passed only when it lies before today", () => {
+	assert.equal(planPassed("2026-12-11", today), true);
+	assert.equal(planPassed(today, today), false);
+	assert.equal(planPassed("2026-12-13", today), false);
+	assert.equal(planPassed("", today), false);
 });
 
 test("groupBy keeps the given order, drops empty groups and sorts by date", () => {

@@ -38,6 +38,7 @@ import {
 	focusOf,
 	groupBy,
 	needsLook,
+	planPassed,
 } from "./cockpitlogic.ts";
 import { vaultBase } from "./checker.ts";
 import { type ClipboardImage, clipboardImages } from "./images.ts";
@@ -100,8 +101,9 @@ const TEXT = {
 		taskPromptStarted: "Prompt copied, in progress",
 		taskPromptToday: "Prompt copied, planned today",
 		taskPromptReason: "Picked up with AI.",
-		groupPrompt: "Copy the AI prompt to pick up all tasks of this group",
-		groupPromptCopied: (n: number) => `Prompt copied (${n} ${n === 1 ? "task" : "tasks"})`,
+		groupPrompt: "Copy the AI prompt to pick up all tasks of this group; plan today when overdue",
+		groupPromptCopied: (n: number, moved: number) =>
+			`Prompt copied (${n} ${n === 1 ? "task" : "tasks"})${moved ? `, ${moved} planned today` : ""}`,
 		openWiki: "Open the wiki",
 		changedAfter: "Changed after processing",
 		newTask: "New task",
@@ -994,8 +996,9 @@ class Cockpit {
 
 	/**
 	 * The AI button of a group: copy one prompt for all its tasks, for a main
-	 * agent session that starts one per task. Nothing is written to the
-	 * tasks; the agent sets a task in progress when it starts it.
+	 * agent session that starts one per task. An open task whose plan date
+	 * has passed is planned for today; the status stays, the agent sets a
+	 * task in progress when it starts it.
 	 */
 	private groupPrompt(head: HTMLElement, tasks: CockpitTask[], text: Text): void {
 		const tools = head.createDiv({ cls: "bv-ck-section-tools" });
@@ -1007,6 +1010,7 @@ class Cockpit {
 		b.addEventListener("keydown", (e) => e.stopPropagation());
 		b.addEventListener("click", (e) => {
 			e.stopPropagation();
+			if (this.planning) return;
 			void (async () => {
 				const profile = await this.plugin.profile();
 				if (!profile) return;
@@ -1018,10 +1022,31 @@ class Cockpit {
 						todayText(),
 					);
 					await navigator.clipboard.writeText(prompt);
-					new Notice(text.groupPromptCopied(tasks.length));
 				} catch (error) {
 					void logError("tasks.cockpit", error);
+					return;
 				}
+				// One after the other: every write is its own checked write.
+				let moved = 0;
+				this.planning = true;
+				for (const task of tasks) {
+					if (task.closed) continue;
+					try {
+						// The row may be stale: decide on the plan date the note has now.
+						const plan = dayOf(
+							core.taskInfo(profile.toml, await this.app.vault.read(task.file)).plan,
+						);
+						if (
+							planPassed(plan, todayText()) &&
+							(await this.plugin.taskDate("today", undefined, task.file.path, ""))
+						)
+							moved++;
+					} catch (error) {
+						void logError("tasks.cockpit", error, task.file.path);
+					}
+				}
+				this.planning = false;
+				new Notice(text.groupPromptCopied(tasks.length, moved));
 			})();
 		});
 	}
@@ -1362,6 +1387,9 @@ class Cockpit {
 	}
 
 	/** Open or close the details of a task row. */
+	/** A group button is planning its tasks; a redraw draws a new button. */
+	private planning = false;
+
 	private toggleDetails(path: string): void {
 		if (!this.opened.delete(path)) this.opened.add(path);
 		void this.render();
