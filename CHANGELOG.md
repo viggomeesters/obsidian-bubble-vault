@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- The plugin's WebAssembly core ships without its function-name section, which had tripled with the newer Rust toolchain: `main.js` goes from 3.6 MB back to about 2.1 MB. A crash inside the core now shows no function names in its stack (#298).
+
 ## [2.7.0] - 2026-12-14
 
 ### Changed
