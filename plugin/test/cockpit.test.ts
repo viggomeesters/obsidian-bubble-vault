@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
 	type CockpitItem,
 	addDays,
-	assignmentOf,
+	briefOf,
 	byDossier,
 	focusOf,
 	groupBy,
@@ -150,49 +150,64 @@ test("dossierRows counts per wiki, shows the active ones, busiest first", () => 
 	assert.equal(dossierRows(wikis, tasks, events, true).length, 3);
 });
 
-const of = (note: string) => assignmentOf(note, "Activity", "activity-message");
+const of = (note: string) => briefOf(note, "Activity", "activity-message");
+const none = { sections: "", first: "", last: "" };
 const day = "> [!activity-day|2026-12-04] Friday 4 December 2026";
 const first = "> [!activity-message|human] Alex\n> Call them\n>\n> From [[call]]\n>\n> *09:30 · Alex · Launcher*";
 const second = "> [!activity-message|agent] Bot\n> Status: todo\n>\n> *09:31 · Bot · Launcher*";
+const third = "> [!activity-message|human] Alex\n> Called, waiting.\n>\n> *10:00 · Alex · Cockpit*";
 const head = "---\ntype: task\nstatus: todo\n---\n\n# Call\n\n> [!event-owner]\n> **[[acme]]**\n\n";
 const said = "Call them\n\nFrom [[call]]\n\n*09:30 · Alex · Launcher*";
+const waiting = "Called, waiting.\n\n*10:00 · Alex · Cockpit*";
 
-test("assignmentOf is the first bubble, without its callout", () => {
-	assert.equal(of(`${head}## Activity\n\n${day}\n\n${first}\n\n${second}\n`), said);
+test("briefOf gives the first and the last bubble, without their callouts", () => {
+	assert.deepEqual(
+		of(`${head}## Activity\n\n${day}\n\n${first}\n\n${second}\n\n${day}\n\n${third}\n`),
+		{ sections: "", first: said, last: waiting },
+	);
+	// One bubble is the assignment, not also the last update.
+	assert.deepEqual(of(`${head}## Activity\n\n${day}\n\n${first}\n`), { ...none, first: said });
 	// A callout whose name only starts like the bubble's is none; a bubble
 	// right below another does not join it.
-	assert.equal(assignmentOf(`# T\n\n## Activity\n\n${day}\n\n${first}\n${second}\n`, "Activity", "activity"), "");
-	assert.equal(of(`# T\n\n## Activity\n\n> [!activity-message-x] N\n> No.\n\n${first}\n${second}\n`), said);
-	assert.equal(of("# T\n\n## Activity\n\n> [!activity-message] A\n> Bare.\n"), "Bare.");
-	// CRLF line endings, another heading and callout name.
-	assert.equal(
-		assignmentOf("# T\r\n\r\n## Log\r\n\r\n> [!msg] A\r\n> Do it.\r\n", "Log", "msg"),
-		"Do it.",
+	assert.deepEqual(briefOf(`# T\n\n## Activity\n\n${day}\n\n${first}\n${second}\n`, "Activity", "activity"), none);
+	assert.deepEqual(
+		of(`# T\n\n## Activity\n\n> [!activity-message-x] N\n> No.\n\n${first}\n${third}\n`),
+		{ sections: "", first: said, last: waiting },
 	);
+	// CRLF line endings, another heading and callout name, a bare callout.
+	assert.deepEqual(briefOf("# T\r\n\r\n## Log\r\n\r\n> [!msg] A\r\n> Do it.\r\n", "Log", "msg"), {
+		...none,
+		first: "Do it.",
+	});
 });
 
-test("assignmentOf puts the sections above Activity first", () => {
-	assert.equal(
-		of(`${head}## Context\n\nWhy.\n\n## Activity\n\n${day}\n\n${first}\n`),
-		`## Context\n\nWhy.\n\n${said}`,
-	);
+test("briefOf keeps the sections above Activity that say something", () => {
+	assert.deepEqual(of(`${head}## Context\n\nWhy.\n\n## Activity\n\n${day}\n\n${first}\n`), {
+		sections: "## Context\n\nWhy.",
+		first: said,
+		last: "",
+	});
 	// An empty section says nothing; a section below Activity is left out.
-	assert.equal(of(`${head}## Context\n\n## Activity\n\n${first}\n\n## Later\n\nX\n`), said);
-	assert.equal(of("# T\n\n## Context\n\nWhy.\n"), "## Context\n\nWhy.");
+	assert.deepEqual(of(`${head}## Context\n\n## Activity\n\n${first}\n\n## Later\n\n${third}\n`), {
+		...none,
+		first: said,
+	});
+	assert.deepEqual(of("# T\n\n## Context\n\nWhy.\n"), { ...none, sections: "## Context\n\nWhy." });
 });
 
-test("assignmentOf is empty without content and ignores headings in code", () => {
-	assert.equal(of("---\ntype: task\n---\n\n# T\n\nLoose text.\n"), "");
-	assert.equal(of("# T\n\n## Context\n\n## Activity\n"), "");
-	assert.equal(of("---\ntype: task\n"), "");
-	assert.equal(of(`# T\n\n## Activity\n\n${day}\n`), "");
-	assert.equal(
-		of("# T\n\n```\n## Activity\n```\n\n## Context\n\n~~~\n## Activity\n~~~\n"),
-		"## Context\n\n~~~\n## Activity\n~~~",
-	);
+test("briefOf is empty without content and ignores headings in code", () => {
+	assert.deepEqual(of("---\ntype: task\n---\n\n# T\n\nLoose text.\n"), none);
+	assert.deepEqual(of("# T\n\n## Context\n\n## Activity\n"), none);
+	assert.deepEqual(of("---\ntype: task\n"), none);
+	assert.deepEqual(of(`# T\n\n## Activity\n\n${day}\n`), none);
+	assert.deepEqual(of("# T\n\n```\n## Activity\n```\n\n## Context\n\n~~~\n## Activity\n~~~\n"), {
+		...none,
+		sections: "## Context\n\n~~~\n## Activity\n~~~",
+	});
 	// Inline code at the start of a line opens no fence.
-	assert.equal(
-		of(`# T\n\n## Context\n\n\`\`\` a \`\`\` b\n\n## Activity\n\n${first}\n`),
-		`## Context\n\n\`\`\` a \`\`\` b\n\n${said}`,
-	);
+	assert.deepEqual(of(`# T\n\n## Context\n\n\`\`\` a \`\`\` b\n\n## Activity\n\n${first}\n`), {
+		sections: "## Context\n\n``` a ``` b",
+		first: said,
+		last: "",
+	});
 });

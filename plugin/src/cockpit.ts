@@ -28,7 +28,8 @@ import {
 	type Roles,
 	type View,
 	addDays,
-	assignmentOf,
+	briefOf,
+	type Brief,
 	byDate,
 	byDossier,
 	calendarDay,
@@ -59,11 +60,6 @@ export interface CockpitState {
 	area: Area;
 	view: View;
 	span: Span;
-	/**
-	 * Hovering a task row shows its assignment. Not `context`: tabs of 2.7.0
-	 * saved that key as false for the panel this replaced.
-	 */
-	hover: boolean;
 }
 
 const AREAS: Area[] = ["tasks", "events", "dossiers"];
@@ -81,9 +77,6 @@ const VIEW_ICON: Record<View, string> = {
 	dossier: "folder",
 	calendar: "calendar-days",
 };
-
-/** A row shows its assignment after the mouse rests on it this long. */
-const HOVER_MS = 350;
 
 /** Calendar chips per month cell before "+n more". */
 const MONTH_CHIPS = 3;
@@ -165,8 +158,11 @@ const TEXT = {
 		menuDeadline: "Set a deadline…",
 		menuAssign: "Assign to a dossier…",
 		menuMove: "Move to another dossier…",
-		context: "Context",
-		contextHint: "Show a task's assignment while hovering its row",
+		menuDetails: "Show details",
+		menuHideDetails: "Hide details",
+		lastUpdate: "Last update",
+		assignment: "Assignment",
+		noDetails: "This note has no bubbles yet.",
 		menuOpen: "Open in a new tab",
 		plan: "Plan date",
 		deadline: "Deadline",
@@ -319,14 +315,14 @@ class Cockpit {
 	private shown = new Set<string>();
 	/** The day of the last render, to redraw after midnight. */
 	private day = "";
-	/** Hovering a task row shows its assignment. */
-	private context = true;
-	/** The Activity heading and bubble callout of the profile, for the assignment. */
-	private marks = { heading: "", callout: "" };
-	/** The assignment popover that is open. */
-	private hover: { close: () => void } | null = null;
-	/** Counts hovers, so a slow read does not open over a newer one. */
-	private hovers = 0;
+	/** The task rows the user opened for their details, by path. */
+	private opened = new Set<string>();
+	/** What the opened notes say, read for this render. */
+	private briefs = new Map<string, Brief>();
+	/** Owns what the last render drew from Markdown. */
+	private drawn: Component | null = null;
+	/** Counts renders, so a slow one does not finish over a newer one. */
+	private runs = 0;
 
 	constructor(
 		private readonly plugin: BubbleVaultPlugin,
@@ -340,14 +336,13 @@ class Cockpit {
 	}
 
 	get state(): CockpitState {
-		return { area: this.area, view: this.view, span: this.span, hover: this.context };
+		return { area: this.area, view: this.view, span: this.span };
 	}
 
 	set state(state: Partial<CockpitState>) {
 		if (state.area && AREAS.includes(state.area)) this.area = state.area;
 		if (state.view && VIEWS.includes(state.view)) this.view = state.view;
 		if (state.span === "week" || state.span === "month") this.span = state.span;
-		if (typeof state.hover === "boolean") this.context = state.hover;
 	}
 
 	/** Change what is shown, remember it and draw again. */
@@ -367,9 +362,12 @@ class Cockpit {
 				this.refresh();
 		});
 		const deleted = vault.on("delete", (file) => {
+			this.opened.delete(file.path);
 			if (this.shown.has(file.path) || isEventPackage(file)) this.refresh();
 		});
 		const renamed = vault.on("rename", (file, old) => {
+			// A moved or renamed task keeps its row open.
+			if (this.opened.delete(old)) this.opened.add(file.path);
 			if (
 				this.shown.has(old) ||
 				(file instanceof TFile &&
@@ -377,11 +375,6 @@ class Cockpit {
 			)
 				this.refresh();
 		});
-		// Scrolling moves the row from under its popover; scrolling inside it is fine.
-		const wheel = (e: WheelEvent) => {
-			if (!(e.target as HTMLElement | null)?.closest(".bv-ck-hover")) this.unhover();
-		};
-		this.root.addEventListener("wheel", wheel, { passive: true });
 		const timer = window.setInterval(() => {
 			if (this.day && this.day !== todayText()) this.refresh();
 		}, 60_000);
@@ -390,7 +383,6 @@ class Cockpit {
 			vault.offref(deleted);
 			vault.offref(renamed);
 			window.clearInterval(timer);
-			this.root.removeEventListener("wheel", wheel);
 		});
 		void this.render();
 	}
@@ -398,14 +390,8 @@ class Cockpit {
 	stop(): void {
 		this.stopped = true;
 		this.refresh.cancel();
-		this.unhover();
-	}
-
-	/** Close the assignment popover and drop a hover that is still waiting. */
-	private unhover(): void {
-		this.hovers++;
-		this.hover?.close();
-		this.hover = null;
+		this.drawn?.unload();
+		this.drawn = null;
 	}
 
 	async render(): Promise<void> {
@@ -416,7 +402,27 @@ class Cockpit {
 		const text = TEXT.en;
 		const { open, closed, all } = this.collect(profile.toml, info);
 		const { pending, notes } = this.events(profile.toml, info);
-		this.marks = { heading: info.heading, callout: info.messageCallout };
+		// Only the rows the user opened are read.
+		const run = ++this.runs;
+		const briefs = new Map<string, Brief>();
+		if (this.opened.size && this.area === "tasks" && this.view !== "calendar") {
+			await Promise.all(
+				[...open, ...closed]
+					.filter((t) => this.opened.has(t.file.path))
+					.map(async (t) => {
+						try {
+							const note = await this.app.vault.cachedRead(t.file);
+							briefs.set(t.file.path, briefOf(note, info.heading, info.messageCallout));
+						} catch (error) {
+							// A note that cannot be read shows no details: its row is closed.
+							this.opened.delete(t.file.path);
+							void logError("tasks.cockpit", error, t.file.path);
+						}
+					}),
+			);
+			if (this.stopped || run !== this.runs) return;
+		}
+		this.briefs = briefs;
 		const today = todayText();
 		this.day = today;
 		this.shown = new Set([...open, ...closed, ...pending].map((t) => t.file.path));
@@ -442,7 +448,11 @@ class Cockpit {
 		const typing = this.root.querySelector<HTMLInputElement>(".bv-ck-filter");
 		const caret =
 			typing && typing === typing.ownerDocument.activeElement ? typing.selectionStart : null;
-		this.unhover();
+		this.drawn?.unload();
+		const drawn = new Component();
+		drawn.load();
+		this.drawn = drawn;
+		const drawing: Promise<void>[] = [];
 		this.root.empty();
 		this.root.addClass("bv-cockpit");
 		this.root.toggleClass("is-wide", this.area === "tasks" && this.view === "calendar");
@@ -469,11 +479,13 @@ class Cockpit {
 					});
 				for (const g of this.groups(shown, info, text, today, roles)) {
 					const section = this.section(g.id, g.title, g.items.length, g.tone, true);
-					for (const t of g.items) this.row(section.body, t, text, today, roles, targets);
+					for (const t of g.items)
+						this.row(section.body, t, text, today, roles, targets, drawing);
 				}
 				if (closed.length && this.view !== "today") {
 					const section = this.section("recent", text.recent, closed.length, "closed", true);
-					for (const t of closed) this.row(section.body, t, text, today, roles, targets);
+					for (const t of closed)
+						this.row(section.body, t, text, today, roles, targets, drawing);
 				}
 			}
 		}
@@ -483,6 +495,11 @@ class Cockpit {
 			filter?.setSelectionRange(caret, caret);
 		}
 		if (scroller) scroller.scrollTop = top;
+		// The details grow their rows once they are drawn: set the place again.
+		if (scroller && drawing.length)
+			void Promise.all(drawing).then(() => {
+				if (!this.stopped && run === this.runs) scroller.scrollTop = top;
+			});
 	}
 
 	/**
@@ -635,8 +652,7 @@ class Cockpit {
 
 	/** The views of the Tasks area as a segmented switch. */
 	private views(text: Text): void {
-		const tools = this.root.createDiv({ cls: "bv-ck-viewbar" });
-		const bar = tools.createDiv({
+		const bar = this.root.createDiv({
 			cls: "bv-ck-views",
 			attr: { role: "group", "aria-label": "View" },
 		});
@@ -651,17 +667,6 @@ class Cockpit {
 			b.createSpan({ text: text.views[view] });
 			b.addEventListener("click", () => this.go(() => (this.view = view)));
 		}
-		// The calendar shows chips, which have no room for it.
-		if (this.view === "calendar") return;
-		const toggle = tools.createDiv({ cls: "bv-ck-views" }).createEl("button", {
-			cls: "bv-ck-view bv-ck-context-toggle",
-			attr: { "aria-pressed": String(this.context), type: "button" },
-		});
-		toggle.toggleClass("is-active", this.context);
-		setIcon(toggle.createSpan(), "text");
-		toggle.createSpan({ text: text.context });
-		setTooltip(toggle, text.contextHint);
-		toggle.addEventListener("click", () => this.go(() => (this.context = !this.context)));
 	}
 
 	/** Unprocessed events per dossier: largest first, newest event first. */
@@ -1154,6 +1159,8 @@ class Cockpit {
 		today: string,
 		roles: Roles,
 		targets: Targets,
+		/** Takes the drawing of the row's details, to wait for. */
+		drawing: Promise<void>[],
 	): void {
 		const row = parent.createDiv({ cls: "bv-ck-row" });
 		row.toggleClass("is-closed", task.closed);
@@ -1209,7 +1216,39 @@ class Cockpit {
 		}
 		if (!task.closed && task.state === roles.waiting && needsLook(task, today))
 			meta.createSpan({ cls: "bv-ck-flag", text: text.look });
-		if (this.context) this.hoverable(row, main, task);
+		// A click on the row itself, not on its title or a button, opens it.
+		row.addEventListener("click", (e) => {
+			if ((e.target as HTMLElement | null)?.closest("a, button, .bv-ck-detail")) return;
+			// Selecting text in the details may end outside them: that is no click.
+			if (row.win.getSelection()?.isCollapsed === false) return;
+			this.toggleDetails(path);
+		});
+		const brief = this.briefs.get(path);
+		if (brief && this.opened.has(path) && this.drawn) {
+			row.addClass("is-open");
+			const box = main.createDiv({ cls: "bv-ck-detail" });
+			const part = (label: string, markdown: string) => {
+				if (!markdown) return;
+				box.createDiv({ cls: "bv-ck-detail-label", text: label });
+				const body = box.createDiv({ cls: "bv-ck-detail-text markdown-rendered" });
+				if (this.drawn)
+					drawing.push(
+						MarkdownRenderer.render(this.app, markdown, body, path, this.drawn).catch(
+							(error) => void logError("tasks.cockpit", error, path),
+						),
+					);
+			};
+			part(text.lastUpdate, brief.last);
+			part(text.assignment, [brief.sections, brief.first].filter(Boolean).join("\n\n"));
+			if (!box.hasChildNodes()) box.createDiv({ cls: "bv-ck-detail-label", text: text.noDetails });
+			box.addEventListener("click", (e) => {
+				const link = (e.target as HTMLElement | null)?.closest("a.internal-link");
+				const to = link?.getAttribute("data-href");
+				if (!to) return;
+				e.preventDefault();
+				void this.app.workspace.openLinkText(to, path, e.metaKey || e.ctrlKey);
+			});
+		}
 
 		const actions = row.createDiv({ cls: "bv-ck-actions" });
 		const act = (icon: string, label: string, run: (reason: string) => Promise<unknown>) => {
@@ -1267,74 +1306,10 @@ class Cockpit {
 		);
 	}
 
-	/** Hovering `row` for a moment shows the task's assignment below it. */
-	private hoverable(row: HTMLElement, main: HTMLElement, task: CockpitTask): void {
-		let timer = 0;
-		row.addEventListener("mouseenter", () => {
-			// One popover at a time.
-			this.unhover();
-			const mine = this.hovers;
-			timer = window.setTimeout(() => void this.showAssignment(row, main, task, mine), HOVER_MS);
-		});
-		row.addEventListener("mouseleave", () => {
-			window.clearTimeout(timer);
-			this.unhover();
-		});
-	}
-
-	/**
-	 * The assignment of a task in a popover below its row, or above it when
-	 * there is no room. It is a child of the row, so the mouse can enter it.
-	 */
-	private async showAssignment(
-		row: HTMLElement,
-		main: HTMLElement,
-		task: CockpitTask,
-		mine: number,
-	): Promise<void> {
-		const path = task.file.path;
-		try {
-			const note = await this.app.vault.cachedRead(task.file);
-			const assignment = assignmentOf(note, this.marks.heading, this.marks.callout);
-			if (!assignment || mine !== this.hovers || !row.isConnected) return;
-			const drawn = new Component();
-			drawn.load();
-			const box = row.createDiv({ cls: "bv-ck-hover markdown-rendered" });
-			this.hover = {
-				close: () => {
-					drawn.unload();
-					box.remove();
-				},
-			};
-			box.addEventListener("click", (e) => {
-				const link = (e.target as HTMLElement | null)?.closest("a.internal-link");
-				const to = link?.getAttribute("data-href");
-				if (!to) return;
-				e.preventDefault();
-				void this.app.workspace.openLinkText(to, path, e.metaKey || e.ctrlKey);
-			});
-			await MarkdownRenderer.render(this.app, assignment, box, path, drawn);
-			if (mine !== this.hovers) return;
-			// The sections clip their rows, so the popover is placed by fixed
-			// position. What that counts from (the window, or the cockpit as a
-			// container) is measured: the unplaced box sits at its origin.
-			const at = row.getBoundingClientRect();
-			const left = main.getBoundingClientRect().left;
-			box.setCssProps({ "--bv-ck-hover-width": `${Math.max(240, at.right - left)}px` });
-			const origin = box.getBoundingClientRect();
-			// The pane that scrolls the cockpit clips the popover: stay inside it.
-			const pane = row.closest(".view-content")?.getBoundingClientRect();
-			const floor = Math.min(pane?.bottom ?? Infinity, row.win.innerHeight);
-			const below = at.bottom + origin.height <= floor;
-			const top = below ? at.bottom : Math.max(pane?.top ?? 0, at.top - origin.height);
-			box.setCssProps({
-				"--bv-ck-hover-left": `${left - origin.left}px`,
-				"--bv-ck-hover-top": `${top - origin.top}px`,
-			});
-			box.addClass("is-shown");
-		} catch (error) {
-			void logError("tasks.cockpit", error, path);
-		}
+	/** Open or close the details of a task row. */
+	private toggleDetails(path: string): void {
+		if (!this.opened.delete(path)) this.opened.add(path);
+		void this.render();
 	}
 
 	/**
@@ -1425,6 +1400,14 @@ class Cockpit {
 				add("note", task.owner ? text.menuMove : text.menuAssign, "folder-input", () =>
 					busy(() => this.plugin.toOwner(!task.owner, undefined, path)),
 				);
+				// A calendar chip has no row to open.
+				if (part === "more")
+					add(
+						"note",
+						this.opened.has(path) ? text.menuHideDetails : text.menuDetails,
+						"chevrons-up-down",
+						() => this.toggleDetails(path),
+					);
 				add(
 					"note",
 					text.menuOpen,

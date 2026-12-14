@@ -192,13 +192,22 @@ export function dossierRows(
 		);
 }
 
+/** What a task note says, in short. */
+export interface Brief {
+	/** The `##` sections above Activity that say something. */
+	sections: string;
+	/** The text of the first bubble, with its byline, without its callout. */
+	first: string;
+	/** The same of the last bubble; "" when the note has one bubble or none. */
+	last: string;
+}
+
 /**
- * The assignment of a task note: the `##` sections above Activity
- * (`heading`) that say something, and the text of the first bubble (a
- * `callout` block) of Activity, with its byline but without the callout
- * around it. "" when the note has neither.
+ * The assignment and the last update of a task note: the `##` sections
+ * above Activity (`heading`), and the first and the last bubble (a
+ * `callout` block) of Activity.
  */
-export function assignmentOf(note: string, heading: string, callout: string): string {
+export function briefOf(note: string, heading: string, callout: string): Brief {
 	const lines = note.replace(/\r\n/g, "\n").split("\n");
 	let i = 0;
 	if (lines[0]?.trim() === "---") {
@@ -206,7 +215,9 @@ export function assignmentOf(note: string, heading: string, callout: string): st
 		i = end < 0 ? lines.length : end + 1;
 	}
 	const above: string[] = [];
-	const bubble: string[] = [];
+	const bubbles: string[][] = [];
+	const opens = (line: string) =>
+		line.startsWith(`> [!${callout}|`) || line.startsWith(`> [!${callout}]`);
 	let where: "header" | "above" | "activity" | "bubble" = "header";
 	// The fence that is open: a `##` line inside code is no heading.
 	let fence = "";
@@ -214,9 +225,11 @@ export function assignmentOf(note: string, heading: string, callout: string): st
 		const line = lines[i] ?? "";
 		if (where === "bubble") {
 			// The bubble ends at its last line, or where the next callout starts.
-			if (!line.startsWith(">") || line.startsWith("> [!")) break;
-			bubble.push(line.replace(/^> ?/, ""));
-			continue;
+			if (line.startsWith(">") && !line.startsWith("> [!")) {
+				bubbles.at(-1)?.push(line.replace(/^> ?/, ""));
+				continue;
+			}
+			where = "activity";
 		}
 		// A backtick fence has no backtick after it: that is inline code.
 		const mark = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1] ?? "";
@@ -228,20 +241,24 @@ export function assignmentOf(note: string, heading: string, callout: string): st
 		}
 		const name = /^##[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line)?.[1];
 		if (name !== undefined) {
-			// A section below Activity is no part of the assignment.
+			// A section below Activity is no part of it.
 			if (where === "activity") break;
 			where = name === heading ? "activity" : "above";
 			if (where === "activity") continue;
 		}
 		if (where === "above") above.push(line);
-		else if (
-			where === "activity" &&
-			(line.startsWith(`> [!${callout}|`) || line.startsWith(`> [!${callout}]`))
-		)
+		else if (where === "activity" && opens(line)) {
+			bubbles.push([]);
 			where = "bubble";
+		}
 	}
 	const sections = above.join("\n").trim();
 	// Headings alone say nothing.
 	const said = sections.split("\n").some((l) => l.trim() && !/^#{1,6}[ \t]/.test(l));
-	return [said ? sections : "", bubble.join("\n").trim()].filter(Boolean).join("\n\n");
+	const texts = bubbles.map((b) => b.join("\n").trim()).filter(Boolean);
+	return {
+		sections: said ? sections : "",
+		first: texts[0] ?? "",
+		last: texts.length > 1 ? (texts.at(-1) ?? "") : "",
+	};
 }
