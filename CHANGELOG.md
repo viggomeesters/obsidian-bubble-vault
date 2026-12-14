@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-14
+
 ### Changed
 
 - Cockpit: the AI button of a task group also plans every open task of the group whose plan date has passed for today; the toast says how many. The status and tasks without a plan date stay as they are (#310).
@@ -330,7 +332,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.9.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.9.1...HEAD
+[2.9.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.9.0...2.9.1
 [2.9.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.8.0...2.9.0
 [2.8.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.7.1...2.8.0
 [2.7.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.7.0...2.7.1
