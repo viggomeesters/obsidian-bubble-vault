@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-14
+
 ### Added
 
 - Cockpit: every task group has an AI button that copies one prompt for all tasks of the group, for one main agent session that starts a session per task; the text is the new profile key `ai.tasks_prompt` with the placeholder `{tasks}`. It writes nothing to the tasks (#306).
@@ -324,7 +326,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.8.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.9.0...HEAD
+[2.9.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.8.0...2.9.0
 [2.8.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.7.1...2.8.0
 [2.7.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.7.0...2.7.1
 [2.7.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.6.2...2.7.0
