@@ -427,6 +427,8 @@ pub struct Ai {
     pub event_prompt: String,
     /// The prompt for one task, from the task cockpit.
     pub task_prompt: String,
+    /// The prompt for a group of tasks, from a group in the task cockpit.
+    pub tasks_prompt: String,
 }
 
 impl Default for Ai {
@@ -435,6 +437,7 @@ impl Default for Ai {
             wiki_prompt: crate::prompt::WIKI_PROMPT.into(),
             event_prompt: crate::prompt::EVENT_PROMPT.into(),
             task_prompt: crate::prompt::TASK_PROMPT.into(),
+            tasks_prompt: crate::prompt::TASKS_PROMPT.into(),
         }
     }
 }
@@ -833,6 +836,11 @@ impl Profile {
             .map_err(|e| format!("ai.event_prompt: {e}"))?;
         crate::prompt::check_template(&self.ai.task_prompt)
             .map_err(|e| format!("ai.task_prompt: {e}"))?;
+        crate::prompt::check_template(&self.ai.tasks_prompt)
+            .map_err(|e| format!("ai.tasks_prompt: {e}"))?;
+        if !self.ai.tasks_prompt.contains("{tasks}") {
+            return Err("ai.tasks_prompt: the prompt needs {tasks}, the list of tasks".into());
+        }
         Ok(())
     }
 

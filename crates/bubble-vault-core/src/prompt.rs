@@ -26,15 +26,33 @@ Process this note and add new information to the wiki. Cite it with a link to th
 ";
 
 /// The default prompt for one task, copied from the task cockpit.
-pub const TASK_PROMPT: &str = "Let's pick up this task together.
+pub const TASK_PROMPT: &str = "Pick up this task on your own.
 
 Task: {note}
 Dossier: {wiki}
 
-Read the task note and the dossier wiki, including the bubbles under Activity and the notes they link to. Find out whether the situation is still current: what is done, what is still open and what has changed since. Then propose the next concrete steps and ask which one to start with. Change nothing until I agree.
+1. Read the task note, the dossier wiki and the notes they link to. Work out what is done and what is still open.
+2. Ask all your questions in one survey round: one decision per question, a few concrete options to choose from, your proposal first and marked as recommended. Then work on without checking in.
+3. In a repository, always work through an issue or work item, a branch, a pull request and a merge, so parallel sessions stay out of each other's way.
+4. Finish in the task note: a bubble with the result and links to the issue and pull request, and set the task to done. If you cannot finish, write in a bubble what is still open.
 ";
 
-const PLACEHOLDERS: [&str; 4] = ["note", "wiki", "events", "today"];
+/// The default prompt for a group of tasks, copied from a group in the task
+/// cockpit: one main session that starts a session per task.
+pub const TASKS_PROMPT: &str = "Pick up these tasks on your own, as the main session.
+
+Tasks:
+{tasks}
+
+1. Read every task note, its dossier wiki and the notes they link to. Work out per task what is done and what is still open.
+2. Ask all your questions about all tasks in one survey round: one decision per question, a few concrete options to choose from, your proposal first and marked as recommended. Then work on without checking in.
+3. Start a session of its own for each task and give it my answers. Run tasks that change the same repository or the same note one after another, the rest side by side. When you start a task, set it to in progress and plan it for {today}.
+4. In a repository, always work through an issue or work item, a branch, a pull request and a merge, so parallel sessions stay out of each other's way.
+5. Finish each task in its task note: a bubble with the result and links to the issue and pull request, and set the task to done. If a task cannot be finished, write in a bubble what is still open.
+6. Close with one overview: per task the result and its links.
+";
+
+const PLACEHOLDERS: [&str; 5] = ["note", "wiki", "events", "tasks", "today"];
 
 /// The `{name}` placeholders in `template`, with their byte ranges. Braces
 /// around anything other than a lowercase name are plain text.
@@ -67,7 +85,7 @@ pub fn check_template(template: &str) -> Result<(), String> {
         .find(|(_, _, name)| !PLACEHOLDERS.contains(name))
     {
         Some((_, _, name)) => Err(format!(
-            "unknown placeholder {{{name}}}; use {{note}}, {{wiki}}, {{events}} or {{today}}"
+            "unknown placeholder {{{name}}}; use {{note}}, {{wiki}}, {{events}}, {{tasks}} or {{today}}"
         )),
         None => Ok(()),
     }
@@ -195,6 +213,7 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
         "note" => full(note),
         "wiki" => full(&wiki),
         "events" => list.clone(),
+        "tasks" => String::new(),
         "today" => snapshot.today.to_string(),
         other => format!("{{{other}}}"),
     });
@@ -218,7 +237,38 @@ pub fn task(
         "note" => full(note),
         "wiki" => wiki.map_or_else(|| "none (inbox)".to_string(), full),
         "today" => today.to_string(),
-        "events" => String::new(),
+        "events" | "tasks" => String::new(),
+        other => format!("{{{other}}}"),
+    })
+}
+
+/// The prompt for a group of tasks (`ai.tasks_prompt`): each of `tasks` is a
+/// task note and its wiki (`None`: the inbox), one line per task in
+/// `{tasks}`, with absolute paths under `base` when given.
+pub fn tasks(
+    profile: &Profile,
+    base: Option<&str>,
+    tasks: &[(String, Option<String>)],
+    today: &str,
+) -> String {
+    let full = |path: &str| match base {
+        Some(base) if !base.is_empty() => format!("{}/{path}", base.trim_end_matches(['/', '\\'])),
+        _ => path.to_string(),
+    };
+    let list = tasks
+        .iter()
+        .map(|(note, wiki)| {
+            let wiki = wiki
+                .as_deref()
+                .map_or_else(|| "none (inbox)".to_string(), full);
+            format!("- {} (dossier: {wiki})", full(note))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    render(&profile.ai.tasks_prompt, |name| match name {
+        "tasks" => list.clone(),
+        "today" => today.to_string(),
+        "note" | "wiki" | "events" => String::new(),
         other => format!("{{{other}}}"),
     })
 }
@@ -401,6 +451,29 @@ mod tests {
         assert_eq!(
             task(&own, None, "a.md", None, "2026-12-13"),
             "Do a.md by 2026-12-13"
+        );
+    }
+
+    #[test]
+    fn tasks_prompt_lists_every_task_with_its_dossier() {
+        let p = Profile::default();
+        let list = [
+            (
+                "dossiers/house/20261201-fix/20261201-fix.md".to_string(),
+                Some(WIKI.to_string()),
+            ),
+            ("inbox/x/x.md".to_string(), None),
+        ];
+        let text = tasks(&p, Some("/v"), &list, "2026-12-14");
+        assert!(text.contains(
+            "- /v/dossiers/house/20261201-fix/20261201-fix.md (dossier: /v/dossiers/house/house.md)\n- /v/inbox/x/x.md (dossier: none (inbox))\n"
+        ));
+        assert!(text.contains("plan it for 2026-12-14"));
+        assert!(Profile::from_toml("[ai]\ntasks_prompt = \"Do {note}\"\n").is_err());
+        let own = Profile::from_toml("[ai]\ntasks_prompt = \"Do:\\n{tasks}\"\n").unwrap();
+        assert_eq!(
+            tasks(&own, None, &list[..1], "2026-12-14"),
+            "Do:\n- dossiers/house/20261201-fix/20261201-fix.md (dossier: dossiers/house/house.md)"
         );
     }
 }
