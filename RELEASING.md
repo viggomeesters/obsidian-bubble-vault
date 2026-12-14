@@ -74,7 +74,7 @@ A binary for another platform is added after the release, on a machine of that p
 ./scripts/release-add-binary.sh "$VERSION"
 ```
 
-From a clean clone of the release tag it builds `bvault`, checks the version and commit the binary reports, uploads the binary with its `.sha256` and reads both back. It does not run `scripts/check.sh` (the tag was checked when it was released), so it also runs on a Mac that is not the development machine. It adds files and never replaces one; `SHA256SUMS.txt` keeps listing what the release was published with, and the added binary carries its own `.sha256`.
+From a clean clone of the release tag it builds `bvault`, checks the version and commit the binary reports, uploads the binary with its `.sha256` and reads both back. It does not run `scripts/check.sh` (the tag was checked when it was released), so it also runs on a Mac that is not the development machine. It needs a checkout of current `main`, `gh` signed in, and Rust through rustup. It adds files and never replaces one; if an upload stops after the binary but before its `.sha256`, run it again and it adds the checksum of the binary that is there. Between the release and this step the release has no Apple silicon binary, so a tool that pins it waits for this step. The binary from the development machine is linked against that machine's C library and may not run on an older Linux. `SHA256SUMS.txt` keeps listing what the release was published with, and the added binary carries its own `.sha256`.
 
 ### Pinning a version
 

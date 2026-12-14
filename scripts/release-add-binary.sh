@@ -10,7 +10,9 @@
 #   ./scripts/release-add-binary.sh 0.1.0
 #
 # It does not run scripts/check.sh: the tag was checked when it was released.
-# It never replaces an asset; a binary that is already there stays.
+# It never replaces an asset; a binary that is already there stays. If an
+# earlier run uploaded the binary but not its .sha256, run it again: it then
+# only adds the checksum of the binary that is on the release.
 # Only the maintainer, or an agent the maintainer asked to release (RELEASING.md).
 set -eu
 
@@ -35,15 +37,19 @@ cd "$root"
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 url="https://github.com/$repo.git"
 
-draft=$(gh release view "$version" --repo "$repo" --json isDraft -q .isDraft 2>/dev/null) ||
-	fail "there is no release $version in $repo; publish it first with scripts/release-local.sh"
-[ "$draft" = "false" ] || fail "release $version is a draft"
+assets=$(gh release view "$version" --repo "$repo" --json isDraft,assets -q '.isDraft, .assets[].name') ||
+	fail "could not read release $version of $repo (see the message above); if it does not exist, publish it first with scripts/release-local.sh"
+[ "$(printf '%s\n' "$assets" | sed -n 1p)" = "false" ] || fail "release $version is a draft"
+has() { printf '%s\n' "$assets" | sed 1d | grep -Fqx "$1"; }
 
 target=$(rustc -vV | sed -n 's/^host: //p')
 [ -n "$target" ] || fail "could not read the host target from rustc"
 name="bvault-$version-$target"
-if gh release view "$version" --repo "$repo" --json assets -q '.assets[].name' | grep -qx "$name"; then
-	fail "release $version already has $name; an asset is never replaced"
+if has "$name" && has "$name.sha256"; then
+	fail "release $version already has $name and its .sha256; an asset is never replaced"
+fi
+if has "$name.sha256"; then
+	fail "release $version has $name.sha256 but not $name (an earlier upload stopped halfway); remove that checksum with: gh release delete-asset $version $name.sha256 --repo $repo, then run this again"
 fi
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/obsidian-bubble-vault/release"
@@ -53,8 +59,30 @@ work=$(mktemp -d "$cache/add.XXXXXX")
 trap 'cd /; rm -rf "$work"' EXIT
 trap 'exit 130' INT TERM
 
+if has "$name"; then
+	# An earlier run uploaded the binary but not its checksum: add the checksum
+	# of the binary that is there, after checking that it runs and reports this version.
+	printf '== %s is on the release without its .sha256; adding the checksum\n' "$name"
+	mkdir "$work/have"
+	gh release download "$version" --repo "$repo" -p "$name" -D "$work/have"
+	chmod +x "$work/have/$name"
+	case "$("$work/have/$name" version --json)" in
+	*"\"version\":\"$version\""*) ;;
+	*) fail "the $name on the release does not report version $version" ;;
+	esac
+	(cd "$work/have" && sha256 "$name" >"$name.sha256" && cat "$name.sha256")
+	if [ $dry -eq 1 ]; then
+		printf 'release-add-binary: dry run; the checksum was not uploaded\n'
+		exit 0
+	fi
+	gh release upload "$version" "$work/have/$name.sha256" --repo "$repo"
+	printf 'release-add-binary: added %s.sha256 to release %s\n' "$name" "$version"
+	exit 0
+fi
+
 printf '== Clean clone of %s at tag %s\n' "$repo" "$version"
-git clone -q --branch "$version" "$url" "$work/repo" 2>/dev/null || fail "could not clone tag $version of $repo"
+git clone -q --branch "$version" "$url" "$work/repo" || fail "could not clone tag $version of $repo"
+[ -x "$work/repo/scripts/release-bvault.sh" ] || fail "tag $version has no scripts/release-bvault.sh"
 cd "$work/repo"
 sha=$(git rev-parse HEAD)
 

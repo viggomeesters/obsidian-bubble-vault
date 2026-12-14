@@ -6,14 +6,17 @@
 # Writes dist/bvault-<version>-<target> and dist/bvault-<version>-<target>.sha256.
 # The target defaults to the machine it runs on (for example
 # x86_64-unknown-linux-gnu, or aarch64-apple-darwin on a Mac with Apple
-# silicon), because the script runs the binary to check it. Run it from a
+# silicon), because the script runs the binary to check it; a target this
+# machine cannot run builds and then fails at that check. Run it from a
 # clean checkout of the commit you release; it refuses uncommitted changes.
 # It does not tag, upload or publish anything; see RELEASING.md.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-host="$(rustc -vV | sed -n 's/^host: //p')"
-target="${1:-$host}"
+target="${1:-}"
+if [ -z "$target" ]; then
+  target="$(rustc -vV 2>/dev/null | sed -n 's/^host: //p' || true)"
+fi
 if [ -z "$target" ]; then
   echo "release-bvault: could not read the host target from rustc" >&2
   exit 1
