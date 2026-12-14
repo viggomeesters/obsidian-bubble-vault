@@ -3,7 +3,9 @@
 # Does what .github/workflows/release.yml does, from a clean clone of origin/main:
 # check the version, run scripts/check.sh, tag, publish the plugin's main.js,
 # manifest.json and styles.css, the bvault binary (scripts/release-bvault.sh) and
-# SHA256SUMS.txt, and read the release back. Run it on a Mac with Apple silicon.
+# SHA256SUMS.txt, and read the release back. Run it on the development machine;
+# the bvault binary is built for that machine. A binary for another platform is
+# added afterwards on such a machine with scripts/release-add-binary.sh.
 #
 #   ./scripts/release-local.sh 0.1.0 --dry-run   # everything except tag and publish
 #   ./scripts/release-local.sh 0.1.0
@@ -115,3 +117,4 @@ gh release download "$version" --repo "$repo" -D "$work/download"
 (cd "$work/download" && sha256 -c SHA256SUMS.txt)
 GH_REPO="$repo" ./scripts/check-obsidian.sh --dir plugin --release
 printf 'release-local: %s published from %s\n' "$version" "$sha"
+printf 'release-local: for a bvault binary of another platform, run there: ./scripts/release-add-binary.sh %s\n' "$version"

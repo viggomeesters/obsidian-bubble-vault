@@ -7,7 +7,7 @@ A release is built by GitHub Actions from a version tag on `main`. The same `scr
 GitHub Actions is switched off on this account for now. Until it is back, CI and releases run locally with the same `scripts/check.sh`, and the workflows in `.github/workflows` stay as they are:
 
 - **CI:** after pushing a branch, run `./scripts/ci-local.sh`. It runs `scripts/check.sh` on a clean clone of the pushed branch head and reports the result as the commit status `ci/local`, which `main` requires before a pull request can merge. Logs go to `~/.cache/obsidian-bubble-vault/ci/`.
-- **Release:** instead of pushing a tag, run `./scripts/release-local.sh <version> --dry-run` and then `./scripts/release-local.sh <version>` on a Mac with Apple silicon. From a clean clone of `origin/main` it checks the version and the `CHANGELOG.md` section, runs `scripts/check.sh`, builds the `bvault` binary (`scripts/release-bvault.sh`), tags, creates the release with `main.js`, `manifest.json`, `styles.css`, the binary, its `.sha256` and `SHA256SUMS.txt`, and reads it back (`check-obsidian.sh --release` and the checksums). If publishing fails after the tag was pushed, it removes the tag and any draft, so the same command can run again. Once the release exists, a failed read-back leaves it as it is (see below).
+- **Release:** instead of pushing a tag, run `./scripts/release-local.sh <version> --dry-run` and then `./scripts/release-local.sh <version>` on the development machine. The `bvault` binary it ships is built for that machine; the binary for Apple silicon is added afterwards on a Mac with `./scripts/release-add-binary.sh <version>` (see below). From a clean clone of `origin/main` it checks the version and the `CHANGELOG.md` section, runs `scripts/check.sh`, builds the `bvault` binary (`scripts/release-bvault.sh`), tags, creates the release with `main.js`, `manifest.json`, `styles.css`, the binary, its `.sha256` and `SHA256SUMS.txt`, and reads it back (`check-obsidian.sh --release` and the checksums). If publishing fails after the tag was pushed, it removes the tag and any draft, so the same command can run again. Once the release exists, a failed read-back leaves it as it is (see below).
 
 A local release has no build provenance attestation; `SHA256SUMS.txt` and the commit in the release notes say what was built. When Actions is back, the steps below apply again and `ci/local` can give way to the CI check in branch protection.
 
@@ -57,13 +57,24 @@ The first release is submitted once at [community.obsidian.md](https://community
 
 ## The `bvault` binary
 
-For tools that call `bvault`, a release can also ship the CLI as one binary with its sha256. Build it on `main` at the release commit, on a Mac with Apple silicon:
+For tools that call `bvault`, a release can also ship the CLI as one binary with its sha256. Build it on `main` at the release commit:
 
 ```bash
-scripts/release-bvault.sh                 # dist/bvault-<version>-aarch64-apple-darwin and .sha256
+scripts/release-bvault.sh                 # dist/bvault-<version>-<this machine's target> and .sha256
 ```
 
-The script refuses a working tree with uncommitted changes, builds with `--locked`, and checks that the binary reports the version and commit it was built from. It does not tag or upload anything: attach both files to the release yourself, for example with `gh release upload "$VERSION" dist/bvault-*`. `scripts/release-local.sh` does this for you.
+The target is the machine the script runs on, for example `x86_64-unknown-linux-gnu`, or `aarch64-apple-darwin` on a Mac with Apple silicon, because the script runs the binary to check it.
+
+The script refuses a working tree with uncommitted changes, builds with `--locked`, and checks that the binary reports the version and commit it was built from. It does not tag or upload anything: attach both files to the release yourself, for example with `gh release upload "$VERSION" dist/bvault-*`. `scripts/release-local.sh` does this for you, for the machine that makes the release.
+
+A binary for another platform is added after the release, on a machine of that platform:
+
+```bash
+./scripts/release-add-binary.sh "$VERSION" --dry-run   # build and check, no upload
+./scripts/release-add-binary.sh "$VERSION"
+```
+
+From a clean clone of the release tag it builds `bvault`, checks the version and commit the binary reports, uploads the binary with its `.sha256` and reads both back. It does not run `scripts/check.sh` (the tag was checked when it was released), so it also runs on a Mac that is not the development machine. It adds files and never replaces one; `SHA256SUMS.txt` keeps listing what the release was published with, and the added binary carries its own `.sha256`.
 
 ### Pinning a version
 
