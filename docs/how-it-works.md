@@ -8,6 +8,7 @@ Bubble Vault is a way of keeping an Obsidian vault tidy and alive, packaged as o
 
 - **Dossiers.** Every ongoing topic is a folder with a wiki note of the same name (`dossiers/new-office/new-office.md`). No `README.md`, no `index.md`, no loose files.
 - **Event notes.** Anything that happens on a date gets its own package, `20261202-call-with-supplier/20261202-call-with-supplier.md`, next to the dossier it belongs to.
+- **Daily notes.** `daily/2026-12-02.md` is a timeline too: add bubbles to it, or write under headings and let Fix turn each section into a bubble.
 - **Activity bubbles.** Every note ends with an `## Activity` section: a dated timeline of short messages, written by you, by a launcher hotkey or by an assistant.
 - **Vault rules.** Empty folders, missing folder notes, mismatched event packages and other drift are found and, where it is safe, fixed with one click.
 

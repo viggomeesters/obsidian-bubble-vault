@@ -54,17 +54,17 @@ test("bubble time follows the profile's zone", () => {
 
 test("note to bubbles, whole note and selection", () => {
   const note = "# N\n\nOne.\n\nTwo.\n";
-  const all = JSON.parse(wasm.noteToBubbles("", note, "2026-12-02T14:05", "Note to Bubbles", -1, -1));
+  const all = JSON.parse(wasm.noteToBubbles("", "n.md", note, "2026-12-02T14:05", "Note to Bubbles", -1, -1));
   assert.equal(all.count, 2);
-  const one = JSON.parse(wasm.noteToBubbles("", note, "2026-12-02T14:05", "Note to Bubbles", 4, 4));
+  const one = JSON.parse(wasm.noteToBubbles("", "n.md", note, "2026-12-02T14:05", "Note to Bubbles", 4, 4));
   assert.equal(one.count, 1);
   assert.ok(one.note.startsWith("# N\n\nOne.\n\n## Activity"));
-  assert.throws(() => wasm.noteToBubbles("", "# N\n", "2026-12-02T14:05", "x", -1, -1), /no loose paragraph/);
-  assert.equal(wasm.looseCount("", note, "2026-12-02T14:05", "Note to Bubbles"), 2);
-  assert.equal(wasm.looseCount("", "# N\n", "2026-12-02T14:05", "Note to Bubbles"), 0);
+  assert.throws(() => wasm.noteToBubbles("", "n.md", "# N\n", "2026-12-02T14:05", "x", -1, -1), /no loose paragraph/);
+  assert.equal(wasm.looseCount("", "n.md", note, "2026-12-02T14:05", "Note to Bubbles"), 2);
+  assert.equal(wasm.looseCount("", "n.md", "# N\n", "2026-12-02T14:05", "Note to Bubbles"), 0);
   // Another heading after Activity: Note to Bubbles cannot run, which is
   // an error rather than "nothing to move".
-  assert.throws(() => wasm.looseCount("", "# N\n\nText.\n\n## Activity\n\n## After\n", "2026-12-02T14:05", "Note to Bubbles"), /Activity|heading/i);
+  assert.throws(() => wasm.looseCount("", "n.md", "# N\n\nText.\n\n## Activity\n\n## After\n", "2026-12-02T14:05", "Note to Bubbles"), /Activity|heading/i);
 });
 
 test("plan capture avoids taken folders", () => {

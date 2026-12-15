@@ -24,6 +24,7 @@ Bubble Vault puts the habits in one place:
 | **Event note** | `<dossier>/<YYYYMMDD>-<slug>/<YYYYMMDD>-<slug>.md` | A dated package. Attachments live in the same folder. Always shows up in the dossier's Events base. `processed: YYYY-MM-DD` in its frontmatter records that it was worked into the wiki; filter a base on `processed` being empty to see what is left. |
 | **Activity** | last `## Activity` section of a note | A day header callout followed by message bubbles, oldest first. |
 | **Bubble** | an `activity-message` callout | Author, text and a footer with time, author and source. |
+| **Daily note** | `<daily>/<YYYY-MM-DD>.md` | A loose file, not a package, so daily-note and calendar plugins keep finding it. It has an Activity timeline like an event, but no owner, wiki status or buttons, and the event rules skip it. Asked in the note itself (Fix, Note to bubbles), every section above Activity becomes one bubble on the day of the note, labelled with its heading path (text above the first heading: a bubble per paragraph); a check of a folder or the vault never does this. |
 | **Task** | an event note with a `status` field | States and labels come from the profile. |
 | **Capture** | a new event package in the inbox | Created by Quick Note or Quick Task, processed later. |
 | **Templates** | the folder in `folders.templates` | Left out of every rule; it can still be read as a source. |

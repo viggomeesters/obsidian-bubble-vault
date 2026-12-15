@@ -11,6 +11,7 @@ use bubble_vault_core::capture::{self, Capture, Kind};
 use bubble_vault_core::date::{Date, DateTime};
 use bubble_vault_core::move_note;
 use bubble_vault_core::profile::Locale;
+use bubble_vault_core::rules::layout::daily_date;
 use bubble_vault_core::task::{self, DateField, FromNote};
 use bubble_vault_core::to_bubbles::{self, Request};
 use bubble_vault_core::zone::{self, SourceTime};
@@ -116,15 +117,23 @@ pub fn add_bubble(
 
 /// How many loose paragraphs Note to Bubbles would move below the title:
 /// 0 when there are none. Other errors (such as an Activity section it
-/// cannot write to) are errors, not 0.
+/// cannot write to) are errors, not 0. `path` is the note's path: a daily
+/// note counts the bubbles its sections would become.
 #[wasm_bindgen(js_name = looseCount)]
-pub fn loose_count(toml: &str, note: &str, at_text: &str, source: &str) -> Result<u32, JsError> {
+pub fn loose_count(
+    toml: &str,
+    path: &str,
+    note: &str,
+    at_text: &str,
+    source: &str,
+) -> Result<u32, JsError> {
     let p = profile(toml)?;
     let request = Request {
         at: at(&p, at_text)?,
         author: &p.author,
         source,
         lines: None,
+        daily: daily_date(&p, path),
     };
     match to_bubbles::note_to_bubbles(&p, note, &request) {
         Ok(moved) => Ok(u32::try_from(moved.count).unwrap_or(u32::MAX)),
@@ -134,10 +143,12 @@ pub fn loose_count(toml: &str, note: &str, at_text: &str, source: &str) -> Resul
 }
 
 /// `{ "note": …, "count": n }`. `from`/`to` are zero-based lines of a
-/// selection; pass -1 for both to move the loose text below the title.
+/// selection; pass -1 for both to move the loose text below the title, or,
+/// when `path` is a daily note, to turn its sections into bubbles.
 #[wasm_bindgen(js_name = noteToBubbles)]
 pub fn note_to_bubbles(
     toml: &str,
+    path: &str,
     note: &str,
     at_text: &str,
     source: &str,
@@ -157,6 +168,7 @@ pub fn note_to_bubbles(
             author: &p.author,
             source,
             lines,
+            daily: daily_date(&p, path),
         },
     )
     .map_err(|e| JsError::new(&e.to_string()))?;

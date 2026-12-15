@@ -354,7 +354,8 @@ fn orphans(
     }
     let mut reached: BTreeSet<&str> = BTreeSet::new();
     for (path, text) in &snapshot.notes {
-        if note_kind(profile, path).is_none() {
+        // A daily mentions notes; it does not file them.
+        if matches!(note_kind(profile, path), None | Some(NoteKind::Daily)) {
             continue;
         }
         for link in wikilinks(text) {
