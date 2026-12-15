@@ -284,7 +284,7 @@ Every rule produces **findings**. A finding has a rule id, a path, an optional l
 | `readme-instead-of-folder-note` | `README.md` or `index.md` as folder note | rename to `<dir>.md` |
 | `event-package-mismatch` | `20261202-foo/20261201-bar.md` | rename the only note to match its folder; report when there are several |
 | `name-case` | names that break the naming case; agent files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), `__pycache__`, `node_modules` and `naming.keep` paths excepted | rename (report only by default) |
-| `activity-not-last` | a section after `## Activity` | move that part, unchanged, above Activity; report when it holds an open code fence or comment, another Activity heading or, in an event, a `#` heading |
+| `activity-not-last` | a section after `## Activity` | move that part, unchanged, above Activity; in an event its `##` sections become bubbles where they stand, below the bubbles there, unless Activity has no day yet or the part holds a section of `activity.event_sections` or a heading a note links to; report when it holds an open code fence or comment, another Activity heading or, in an event, a `#` heading |
 | `stray-file-in-area-root` | loose files directly in the inbox, dossiers or contacts root | move a note into its own inbox event package |
 | `folder-out-of-place` | a folder directly in the contacts root that is not `people` or `companies` | move it to its contact group (from `contact_kind`) or to the dossiers |
 | `bubble-malformed` | a bubble without footer or day header, an invalid or out-of-order day, callouts without a blank line between them | insert the missing blank lines; report the rest |

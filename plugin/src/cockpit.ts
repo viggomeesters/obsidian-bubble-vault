@@ -41,7 +41,7 @@ import {
 	planPassed,
 } from "./cockpitlogic.ts";
 import { vaultBase } from "./checker.ts";
-import { type ClipboardImage, clipboardImages } from "./images.ts";
+import { pasteShots, type Shots } from "./shots.ts";
 import { submitOnEnter } from "./keys.ts";
 import { logError } from "./log.ts";
 import { dayOf } from "./taskdates.ts";
@@ -1661,7 +1661,7 @@ class NewTaskModal extends Modal {
  * reason) and, for a date action, the date.
  */
 class ReasonModal extends Modal {
-	private images: (ClipboardImage & { url: string })[] = [];
+	private shots: Shots | null = null;
 	private settled = false;
 
 	constructor(
@@ -1698,31 +1698,7 @@ class ReasonModal extends Modal {
 			cls: "bv-input",
 			attr: { placeholder: this.text.reasonHint, rows: "3" },
 		});
-		const shots = this.contentEl.createDiv({ cls: "bv-ck-shots" });
-		const drawShots = () => {
-			shots.empty();
-			this.images.forEach((image, i) => {
-				const shot = shots.createDiv({ cls: "bv-ck-shot" });
-				shot.createEl("img", { attr: { src: image.url, alt: image.file.name } });
-				const remove = shot.createEl("button", { cls: "bv-ck-shot-remove clickable-icon" });
-				setIcon(remove, "x");
-				setTooltip(remove, this.text.reasonRemove);
-				remove.setAttr("aria-label", this.text.reasonRemove);
-				remove.addEventListener("click", () => {
-					URL.revokeObjectURL(image.url);
-					this.images.splice(i, 1);
-					drawShots();
-				});
-			});
-		};
-		area.addEventListener("paste", (event) => {
-			const pasted = clipboardImages(event.clipboardData);
-			if (!pasted.length) return;
-			event.preventDefault();
-			for (const image of pasted)
-				this.images.push({ ...image, url: URL.createObjectURL(image.file) });
-			drawShots();
-		});
+		this.shots = pasteShots(area, this.contentEl, this.text.reasonRemove);
 		const submit = () => void this.submit(area.value, day);
 		area.addEventListener("keydown", submitOnEnter(submit));
 		new Setting(this.contentEl)
@@ -1735,30 +1711,23 @@ class ReasonModal extends Modal {
 		const reason = typed.trim();
 		if (!reason || (this.date && !day)) return;
 		this.settled = true;
-		const images = this.images;
-		this.images = [];
+		const images = this.shots?.take() ?? [];
 		this.close();
-		const embeds: string[] = [];
+		let embeds: string[];
 		try {
-			for (const image of images) {
-				embeds.push(
-					await this.plugin.saveImage(await image.file.arrayBuffer(), image.file.name, image.ext, this.task.file.path),
-				);
-			}
+			embeds = await this.plugin.saveImages(images, this.task.file.path);
 		} catch (error) {
 			// Without its screenshot the reason would be incomplete: change nothing.
 			void logError("tasks.cockpit", error, this.task.file.path);
 			new Notice(this.text.reasonImageFailed);
 			this.resolve(null);
 			return;
-		} finally {
-			for (const image of images) URL.revokeObjectURL(image.url);
 		}
 		this.resolve({ reason: [reason, ...embeds].join("\n\n"), date: day });
 	}
 
 	onClose(): void {
-		for (const image of this.images) URL.revokeObjectURL(image.url);
+		this.shots?.discard();
 		this.contentEl.empty();
 		if (!this.settled) this.resolve(null);
 	}

@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- The popups of Quick note, Quick task, New task, Add bubble, Add event and the optional reason of a status or date change take a pasted screenshot: it shows as a thumbnail you can remove, and on save it becomes an attachment embedded with the text (#316).
+
+### Fixed
+
+- Fix on an event: `##` sections typed below the bubbles become bubbles where they stand, in the order typed, after the bubbles already there. Before, they moved above Activity and ended up on top of the day. The part still moves above Activity when Activity has no day yet, or when it holds a section the profile keeps above Activity or a heading a note links to (#316).
+
 ## [2.9.1] - 2026-12-14
 
 ### Changed
