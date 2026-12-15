@@ -16,10 +16,23 @@ This page describes `main`. Features not yet in a release are listed under `[Unr
 | **Task from selection** | Asks for a task name (the selection's first line is proposed), makes a task note next to the note with the selection in its first bubble, and replaces the selection with a link to the task. |
 | **New task** | On a wiki or event: asks what needs doing, makes a task note in the same dossier with a link back, and adds a bubble here that links to the task. |
 | **Quick bookmark** | Keeps a URL as a note in the inbox. The same URL anywhere in the vault (ignored folders and templates left out) opens that note instead. |
-| **Move note** | Moves the note, or its whole package folder, to another folder. Obsidian updates the links. On an event or task it does Assign to dossier, so the sidebar shows only Assign there. |
+| **Move note** | A command: moves the note, or its whole package folder, to another folder. Obsidian updates the links. On an event or task it does Assign to dossier; the sidebar has the dossier row for that. |
 | **Assign to dossier** | On an event or task: the same move into a dossier or contact wiki (or a new dossier), sets the task category for that wiki, puts the `[!event-owner]` block with the wiki below the buttons and adds the bubble "Assigned to [[wiki]]". `bvault assign <note> <owner> [--new]` does it from the command line. |
 | **Fix** | A click always runs a full round: it checks the note, applies every fix and shows what is left. The sidebar runs no check by itself, so before a click the button is neutral (`Fix`); loose text, read from the note itself, already shows as a red `Fix (1)`. After a click it is green ("In order") when the note has no checks and red while it has: `Fix (n)` or, when nothing can be fixed automatically, `n checks · see Details`. The result stays until the note changes or another note is opened. |
 | **Check: This folder / Whole vault** | Makes a check report note in the inbox: totals, then per rule every note with its message. The checker panel stays under the commands `check.*`. |
+
+### The sidebar
+
+The sidebar has one layout for every kind of note, so nothing moves when you open another note. A part that does not apply stays in its place, dimmed; a click on it says why it does nothing.
+
+- **Capture**: Note, Task and Bookmark, always at the top.
+- **The note**: its kind and name, then its dossier. An event or task in a dossier names it (click to move it to another dossier); one without a dossier shows the warning *No dossier yet* (click to assign one). On a wiki the row says the note is the dossier. Below it: the Fix state next to the button for the next item (**New bubble**, **New event** or **New wiki**), and the AI button.
+- **The AI button** says what it copies: **Pick up with AI** on an open task (the cockpit's prompt: the task is set in progress and planned for today; the arrow next to it copies the prompt that processes the task into its wiki), **Process with AI** on an event or a closed task, **Process events with AI** on a wiki.
+- **This note**: **New task**, **Sub task** (Task from selection) and **To task** / **To note** (Convert).
+- **Task**, on a task: the round check (done, or reopen), the status (a menu of the states), the plan date and the deadline, and **Start**, **Today**, **Plan** and **Wait**. They are the cockpit's buttons: each opens the popup that asks why (required), offers the same menus and writes the same bubble.
+- **The footer**: the profile, **Check** for a report on this folder or the whole vault, and reload.
+
+The commands keep their own behaviour: `task.today` and `task.wait` from the command palette or a hotkey write at once, without the popup.
 
 ## Action ids
 
@@ -39,7 +52,7 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 | Wait | `task.wait` | Sets the waiting state and plans the task 3 days ahead (`tasks.waiting_days`; workdays with `tasks.workdays`) |
 | Move note | `note.move` | Moves a package and updates links |
 | Assign to dossier | `note.assign` | Moves an event or task into a dossier or contact wiki |
-| AI prompt | `note.ai-prompt` | Copies a prompt to process the unprocessed events of a wiki, or one event, into the wiki |
+| AI prompt | `note.ai-prompt` | Copies a prompt: to process the unprocessed events of a wiki, or one event, into the wiki; on an open task, to pick the task up (it is set in progress and planned for today, as in the cockpit) |
 | Check | `check.note`, `check.folder`, `check.vault` | Runs the rules in the checker panel |
 | Task cockpit | `tasks.cockpit` | Opens the cockpit (tasks, unprocessed events and dossiers) in a tab, also the ribbon icon |
 | Check report | `report.folder`, `report.vault` | Runs the rules on a folder (and below it) or the whole vault and keeps the findings as a note in the inbox |

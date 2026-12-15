@@ -13,6 +13,8 @@ import {
 	weekStart,
 	needsLook,
 	planPassed,
+	quickActions,
+	targetsOf,
 	sortDossiers,
 } from "../src/cockpitlogic.ts";
 
@@ -264,4 +266,51 @@ test("briefOf is empty without content and ignores headings in code", () => {
 		first: said,
 		last: "",
 	});
+});
+
+const states = [
+	{ id: "backlog", closed: false },
+	{ id: "todo", closed: false },
+	{ id: "in-progress", closed: false },
+	{ id: "waiting", closed: false },
+	{ id: "done", closed: true },
+];
+
+test("targetsOf: the states Done, Start and Reopen set", () => {
+	assert.deepEqual(targetsOf(states, "waiting"), {
+		done: "done",
+		start: "in-progress",
+		reopen: "todo",
+		canWait: true,
+	});
+	// A profile with other ids: the first closed and the first open state.
+	assert.deepEqual(
+		targetsOf(
+			[
+				{ id: "open", closed: false },
+				{ id: "closed", closed: true },
+			],
+			"waiting",
+		),
+		{ done: "closed", start: null, reopen: "open", canWait: false },
+	);
+});
+
+test("quickActions: the same buttons in the cockpit and the sidebar", () => {
+	const targets = targetsOf(states, "waiting");
+	const of = (over: Partial<CockpitItem>) =>
+		quickActions(item(over), today, targets, "waiting");
+	assert.deepEqual(of({}), { start: "in-progress", today: true, wait: true });
+	// Already there: no Start for a started task, no Today for one planned
+	// today, no Wait for a waiting one.
+	assert.deepEqual(of({ state: "in-progress" }), { start: null, today: true, wait: true });
+	assert.deepEqual(of({ plan: today }), { start: "in-progress", today: false, wait: true });
+	assert.deepEqual(of({ state: "waiting" }), { start: "in-progress", today: true, wait: false });
+	// A closed task gets none.
+	assert.deepEqual(of({ state: "done", closed: true }), { start: null, today: false, wait: false });
+	// A profile without those states: no Start and no Wait.
+	assert.deepEqual(
+		quickActions(item({}), today, targetsOf([{ id: "todo", closed: false }], "waiting"), "waiting"),
+		{ start: null, today: true, wait: false },
+	);
 });

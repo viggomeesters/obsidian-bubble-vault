@@ -202,11 +202,11 @@ Every action has one id. The same id is used as the Obsidian command, the sideba
 | Adopt source | `raw adopt <file>` (CLI only) | no (`--into`) | new raw package with `id`, `source`, `adopted`; a bubble on the topic note with `layers.adopt_bubble` |
 | Resolve id | `resolve <id>` (CLI only) | no | none |
 | Find | `find <question>` (CLI only) | no (`--scope`) | none; ranked notes with path, heading and quote, or `no_evidence` |
-| AI prompt | `note.ai-prompt` (CLI: `prompt <note>`) | yes (a wiki or an event) | none; the prompt goes to the clipboard |
+| AI prompt | `note.ai-prompt` (CLI: `prompt <note>`) | yes (a wiki or an event) | none; the prompt goes to the clipboard. In the plugin an open task gets the prompt to pick it up, and is then set in progress and planned for today, as in the cockpit |
 | Check | `check.note`, `check.folder`, `check.vault` | scope | none |
 | Fix | `fix <finding>` / `fix --all` | scope | as planned by the rule |
 
-The sidebar shows the actions that apply to the open note. A wiki gets **+ Event**. A wiki or an event gets **AI prompt**; a navigation page does not. A task gets a **Task** section: its status (click to change it, with an optional reason) and **Plan**, **Today**, **Wait** and **Deadline** with their current dates. Every note gets **Add Bubble**, **Note to Bubbles**, **Task from selection**, **Move note** and **Check**.
+The sidebar has one layout for every kind of note: the capture buttons, a card for the open note (kind and name, its dossier, the Fix state next to **New bubble**, **New event** or **New wiki**, and the AI button), the tiles **New task**, **Sub task** (Task from selection) and **To task** / **To note**, and, on a task, a **Task** section. A part that does not apply stays in its place, dimmed and never disabled: a click says why it does nothing. The dossier row names the dossier of an event or task and warns when it has none. The Task section shows done, the status, the plan date and the deadline, and **Start**, **Today**, **Plan** and **Wait**; these are the cockpit's buttons, drawn from the same code (`taskactions.ts`, with the rules for which button applies in `cockpitlogic.ts`), so each asks why and writes the same bubble. **Check** of the folder or the vault is in the footer. **Move note** and **Note to Bubbles** stay commands.
 
 Task details, as built in M4:
 

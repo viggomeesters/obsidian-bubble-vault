@@ -6,7 +6,6 @@ import {
 	Component,
 	ItemView,
 	MarkdownRenderer,
-	Menu,
 	Modal,
 	Notice,
 	Setting,
@@ -18,12 +17,11 @@ import {
 	type ViewStateResult,
 	type WorkspaceLeaf,
 } from "obsidian";
-import { core, type ProfileInfo, type Shift } from "./core.ts";
+import { core, type ProfileInfo } from "./core.ts";
 import {
 	FOCUS,
 	TODAY,
 	VIEWS,
-	type CockpitItem,
 	type Focus,
 	type DossierSort,
 	type Roles,
@@ -39,13 +37,22 @@ import {
 	focusOf,
 	groupBy,
 	needsLook,
+	quickActions,
+	targetsOf,
+	type Targets,
 	planPassed,
 	SORTS,
 	sortDossiers,
 } from "./cockpitlogic.ts";
 import { vaultBase } from "./checker.ts";
-import { pasteShots, type Shots } from "./shots.ts";
-import { submitOnEnter } from "./keys.ts";
+import {
+	ACTION_TEXT,
+	copyTaskPrompt,
+	runner,
+	startTask,
+	taskMenu,
+	type TaskRef,
+} from "./taskactions.ts";
 import { logError } from "./log.ts";
 import { dayOf } from "./taskdates.ts";
 import { noteTitle, shortDate, todayText } from "./taskviews.ts";
@@ -89,6 +96,7 @@ const MONTH_CHIPS = 3;
 
 const TEXT = {
 	en: {
+		...ACTION_TEXT,
 		title: "Cockpit",
 		areas: { tasks: "Tasks", events: "Events", dossiers: "Dossiers" } satisfies Record<Area, string>,
 		areaHints: {
@@ -109,13 +117,6 @@ const TEXT = {
 		sortTasks: "tasks",
 		sortEvents: "events",
 		aiPrompt: "Copy the AI prompt to process these events",
-		taskPrompt: "Copy the AI prompt to pick up this task; plan today when overdue or undated",
-		taskPromptStart: "Copy the AI prompt and start this task; plan today when overdue or undated",
-		taskPromptClosed: "Copy the AI prompt for this task",
-		taskPromptCopied: "Prompt copied",
-		taskPromptStarted: "Prompt copied, in progress",
-		taskPromptToday: "Prompt copied, planned today",
-		taskPromptReason: "Picked up with AI.",
 		groupPrompt: "Copy the AI prompt to pick up all tasks of this group; plan today when overdue",
 		groupPromptCopied: (n: number, moved: number) =>
 			`Prompt copied (${n} ${n === 1 ? "task" : "tasks"})${moved ? `, ${moved} planned today` : ""}`,
@@ -157,36 +158,12 @@ const TEXT = {
 		newNote: "New note in this dossier",
 		newTaskIn: "New task in this dossier",
 		recent: "Recently closed",
-		inbox: "Inbox",
 		other: "Other status",
 		empty: "No open tasks.",
 		look: "Look again",
-		done: "Done",
-		reopen: "Reopen",
-		start: "Start: in progress, plan today when undated",
-		planToday: "Plan for today",
-		planMenu: "Plan…",
-		planDays: (n: number, workdays: boolean) =>
-			`Plan +${n} ${workdays ? "workday" : "day"}${n === 1 ? "" : "s"}`,
-		planWeekend: "Plan for the weekend",
-		planWeek: "Plan +1 week",
-		wait: "Wait: set to waiting and plan later",
-		more: "More actions",
-		menuStatus: "Status",
-		menuMonday: "Plan for next Monday",
-		menuPlan: "Pick a plan date…",
-		menuClearPlan: "Clear plan date",
-		menuDeadline: "Set a deadline…",
-		menuAssign: "Assign to a dossier…",
-		menuMove: "Move to another dossier…",
-		menuDetails: "Show details",
-		menuHideDetails: "Hide details",
 		lastUpdate: "Last update",
 		assignment: "Assignment",
 		noDetails: "This note has no bubbles yet.",
-		menuOpen: "Open in a new tab",
-		plan: "Plan date",
-		deadline: "Deadline",
 		modalTitle: "New task",
 		modalName: "Task",
 		modalNameHint: "What needs doing?",
@@ -194,14 +171,7 @@ const TEXT = {
 		modalDossierHint: "Empty: the inbox",
 		modalPlan: "Plan date",
 		modalCreate: "Create",
-		modalCancel: "Cancel",
-		reasonHint: "Why? Required. You can paste a screenshot here.",
-		reasonImageFailed: "Bubble Vault: a screenshot could not be saved; nothing changed.",
-		reasonSave: "Save",
-		saved: (action: string, task: string) => `✓ ${action}: ${task}`,
-		reasonRemove: "Remove screenshot",
 		unknownDossier: (name: string) => `No dossier named "${name}".`,
-		locale: "en-GB",
 	},
 } as const;
 
@@ -225,19 +195,6 @@ function isEventPackage(file: { path: string }): boolean {
 	return /^\d{8}-/.test(name) && parts.pop() === name;
 }
 
-/** A date the reason popup also asks for. */
-interface DateAsk {
-	label: string;
-	/** YYYY-MM-DD shown first. */
-	current: string;
-}
-
-/** What the reason popup returns: the reason with screenshot embeds, and the date. */
-interface Answer {
-	reason: string;
-	date: string;
-}
-
 /** An event that waits to be processed into its wiki. */
 interface CockpitEvent {
 	file: TFile;
@@ -252,23 +209,9 @@ interface CockpitEvent {
 }
 
 /** One task as the cockpit shows it. */
-interface CockpitTask extends CockpitItem {
-	file: TFile;
-	status: string;
-	/** The owning wiki note, or null in the inbox. */
-	owner: string | null;
+interface CockpitTask extends TaskRef {
 	changed: number;
 }
-
-/** Run an action with its element marked busy. */
-type Busy = (run: () => Promise<unknown>) => void;
-
-/** An action that first asks why (and a date when `date` is set). */
-type Why = (
-	title: string,
-	run: (reason: string, date: string) => Promise<unknown>,
-	date?: DateAsk,
-) => () => void;
 
 /** Midnight UTC of a YYYY-MM-DD day, for formatting. */
 function utc(day: string): Date {
@@ -301,14 +244,6 @@ interface TaskCount {
 interface EventCount {
 	path: string;
 	pending: boolean;
-}
-
-/** The state ids the buttons set; null when the profile has no such state. */
-interface Targets {
-	done: string | null;
-	start: string | null;
-	reopen: string | null;
-	canWait: boolean;
 }
 
 /** A dossier a new task can go in. */
@@ -454,7 +389,7 @@ class Cockpit {
 			waiting: info.waitingState,
 			backlog: info.taskStates.find((s) => s.id === "backlog")?.id ?? "",
 		};
-		const targets = this.targets(info);
+		const targets = targetsOf(info.taskStates, info.waitingState);
 		// Only owners the Dossiers area lists as rows count for its pill.
 		const wikis = new Set(this.plugin.wikis(profile.toml).map((w) => w.path));
 		const active = new Set(
@@ -777,31 +712,6 @@ class Cockpit {
 		}
 	}
 
-	/**
-	 * Run an action on a task with `el` marked busy; `why` first asks the
-	 * reason (and a date when asked), which goes into the bubble the core
-	 * writes for the change, with any pasted screenshot.
-	 */
-	private runner(el: HTMLElement, task: CockpitTask, text: Text): { busy: Busy; why: Why } {
-		const path = task.file.path;
-		const busy: Busy = (run) => {
-			el.addClass("is-busy");
-			void run()
-				.catch((error) => logError("tasks.cockpit", error, path))
-				.finally(() => el.removeClass("is-busy"));
-		};
-		const why: Why = (title, run, date) => () =>
-			busy(async () => {
-				const answer = await this.ask(text, title, task, date ?? null);
-				if (!answer) return;
-				// The task actions return true once the note is written; a
-				// failure shows its own notice.
-				if ((await run(answer.reason, answer.date)) === true)
-					new Notice(text.saved(title, task.title));
-			});
-		return { busy, why };
-	}
-
 	/** One row per dossier with its counts and buttons. */
 	private drawDossiers(
 		text: Text,
@@ -972,8 +882,8 @@ class Cockpit {
 			});
 			el.addEventListener("contextmenu", (e) => {
 				e.preventDefault();
-				const { why, busy } = this.runner(el, task, text);
-				this.menu(e, task, text, why, busy, today, "all");
+				const { why, busy } = runner(this.plugin, el, task, text);
+				taskMenu(this.plugin, e, task, text, why, busy, today, "all");
 			});
 			el.addEventListener("dragstart", (e) => {
 				e.dataTransfer?.setData("text/plain", task.file.path);
@@ -998,7 +908,7 @@ class Cockpit {
 				cell.removeClass("is-over");
 				const task = byPath.get(e.dataTransfer?.getData("text/plain") ?? "");
 				if (!task || task.plan === day) return;
-				const { why } = this.runner(cell, task, text);
+				const { why } = runner(this.plugin, cell, task, text);
 				why(text.planFor(shortDate(day, text.locale)), (r) =>
 					this.plugin.taskDate("plan", day, task.file.path, r),
 				)();
@@ -1102,64 +1012,6 @@ class Cockpit {
 		});
 	}
 
-	/**
-	 * Copy the task's AI prompt, with absolute paths, to the clipboard. With
-	 * `start`, a task not yet in that state moves to it with a bubble that
-	 * says AI picked it up. An open task whose plan date has passed or is
-	 * empty is planned for today.
-	 */
-	private async copyTaskPrompt(
-		task: CockpitTask,
-		text: Text,
-		start: string | null,
-	): Promise<void> {
-		const profile = await this.plugin.profile();
-		if (!profile) return;
-		try {
-			const prompt = core.taskPrompt(
-				profile.toml,
-				vaultBase(this.app) ?? "",
-				task.file.path,
-				task.owner ?? "",
-				todayText(),
-			);
-			await navigator.clipboard.writeText(prompt);
-			const path = task.file.path;
-			const done = start
-				? await this.plugin.taskStatus(start, text.taskPromptReason, path)
-				: false;
-			// The row may be stale: decide on the plan date the note has now.
-			const plan = dayOf(
-				core.taskInfo(profile.toml, await this.app.vault.read(task.file)).plan,
-			);
-			const moved =
-				!task.closed && (!start || done) && (!plan || plan < todayText())
-					? await this.plugin.taskDate("today", undefined, path, "")
-					: false;
-			new Notice(
-				done
-					? text.saved(text.taskPromptStarted, task.title)
-					: moved
-						? text.saved(text.taskPromptToday, task.title)
-						: text.taskPromptCopied,
-			);
-		} catch (error) {
-			void logError("tasks.cockpit", error, task.file.path);
-		}
-	}
-
-	/** Ask why (and a date when `date` is set); null when cancelled. */
-	private ask(
-		text: Text,
-		title: string,
-		task: CockpitTask,
-		date: DateAsk | null,
-	): Promise<Answer | null> {
-		return new Promise((resolve) =>
-			new ReasonModal(this.app, this.plugin, text, title, task, date, resolve).open(),
-		);
-	}
-
 	private ownerTitle(owner: string | null): string {
 		if (!owner) return "";
 		const slug = owner.replace(/\.md$/, "").split("/").pop() ?? "";
@@ -1167,19 +1019,6 @@ class Cockpit {
 		return file
 			? noteTitle(this.app.metadataCache.getFileCache(file), slug)
 			: slug;
-	}
-
-	private targets(info: ProfileInfo): Targets {
-		const has = (id: string) => info.taskStates.some((s) => s.id === id);
-		const firstClosed = info.taskStates.find((s) => s.closed)?.id ?? null;
-		const firstOpen =
-			info.taskStates.find((s) => !s.closed && s.id !== "backlog")?.id ?? null;
-		return {
-			done: has("done") ? "done" : firstClosed,
-			start: has("in-progress") ? "in-progress" : null,
-			reopen: has("todo") ? "todo" : firstOpen,
-			canWait: has(info.waitingState),
-		};
 	}
 
 	private head(text: Text, toml: string): void {
@@ -1293,7 +1132,7 @@ class Cockpit {
 		row.toggleClass("is-closed", task.closed);
 		if (task.state) row.dataset.state = task.state;
 		const path = task.file.path;
-		const { busy, why } = this.runner(row, task, text);
+		const { busy, why } = runner(this.plugin, row, task, text);
 
 		// The round check: done for an open task, reopen for a closed one.
 		const check = row.createEl("button", { cls: "bv-ck-check" });
@@ -1387,10 +1226,11 @@ class Cockpit {
 			b.setAttr("aria-label", label);
 			b.addEventListener("click", why(label, run));
 		};
+		const quick = quickActions(task, today, targets, roles.waiting);
 		if (!task.closed) {
-			if (targets.start && task.state !== targets.start)
-				act("play", text.start, (r) => this.startTask(task, targets.start ?? "", r));
-			if (task.plan !== today)
+			const state = quick.start;
+			if (state) act("play", text.start, (r) => startTask(this.plugin, task, state, r));
+			if (quick.today)
 				act("sun", text.planToday, (r) => this.plugin.taskShift("today", path, r));
 			const plan = actions.createEl("button", {
 				cls: "bv-ck-button clickable-icon",
@@ -1399,17 +1239,13 @@ class Cockpit {
 			setTooltip(plan, text.planMenu);
 			plan.setAttr("aria-label", text.planMenu);
 			plan.addEventListener("click", (e) =>
-				this.menu(e, task, text, why, busy, today, "plan"),
+				taskMenu(this.plugin, e, task, text, why, busy, today, "plan"),
 			);
-			if (targets.canWait && task.state !== roles.waiting)
-				act("hourglass", text.wait, (r) => this.plugin.taskWait(path, r));
+			if (quick.wait) act("hourglass", text.wait, (r) => this.plugin.taskWait(path, r));
 		}
 		// The AI button writes its own reason, so it asks none.
 		// Only an open task not yet started moves to the start state.
-		const start =
-			targets.start && !task.closed && task.state !== targets.start
-				? targets.start
-				: null;
+		const start = quick.start;
 		const aiLabel = start
 			? text.taskPromptStart
 			: task.closed
@@ -1422,7 +1258,7 @@ class Cockpit {
 		ai.addEventListener("click", () => {
 			if (ai.hasClass("is-busy")) return;
 			ai.addClass("is-busy");
-			void this.copyTaskPrompt(task, text, start).finally(() =>
+			void copyTaskPrompt(this.plugin, task, text, start).finally(() =>
 				ai.removeClass("is-busy"),
 			);
 		});
@@ -1433,7 +1269,10 @@ class Cockpit {
 		setTooltip(more, text.more);
 		more.setAttr("aria-label", text.more);
 		more.addEventListener("click", (e) =>
-			this.menu(e, task, text, why, busy, today, "more"),
+			taskMenu(this.plugin, e, task, text, why, busy, today, "more", {
+				open: this.opened.has(path),
+				toggle: () => this.toggleDetails(path),
+			}),
 		);
 	}
 
@@ -1446,112 +1285,6 @@ class Cockpit {
 		void this.render();
 	}
 
-	/**
-	 * Set the start state, and plan the task for today when it has no plan
-	 * date yet; true when the status was written.
-	 */
-	private async startTask(task: CockpitTask, state: string, reason: string): Promise<boolean> {
-		const path = task.file.path;
-		const done = await this.plugin.taskStatus(state, reason, path);
-		if (done && !task.plan) await this.plugin.taskDate("today", undefined, path, "");
-		return done;
-	}
-
-	/**
-	 * The task menu: `plan` holds the plan and deadline items, `more` the
-	 * status, assign or move and open items, `all` both (a right click).
-	 */
-	private menu(
-		event: MouseEvent,
-		task: CockpitTask,
-		text: Text,
-		why: Why,
-		busy: Busy,
-		today: string,
-		part: "plan" | "more" | "all",
-	): void {
-		const path = task.file.path;
-		const menu = new Menu();
-		void this.plugin.profile().then((profile) => {
-			if (!profile) return;
-			const add = (
-				section: string,
-				title: string,
-				icon: string,
-				click: (evt: MouseEvent | KeyboardEvent) => void,
-			) =>
-				menu.addItem((item) =>
-					item.setTitle(title).setIcon(icon).setSection(section).onClick(click),
-				);
-			if (part !== "plan")
-				for (const s of profile.info.taskStates) {
-					menu.addItem((item) =>
-						item
-							.setTitle(s.label)
-							.setSection("status")
-							.setChecked(s.id === task.state)
-							.onClick(why(s.label, (r) => this.plugin.taskStatus(s.id, r, path))),
-					);
-				}
-			if (part !== "more") {
-				const shift = (label: string, icon: string, to: Shift) =>
-					add("plan", label, icon, why(label, (r) => this.plugin.taskShift(to, path, r)));
-				const workdays = profile.info.workdays;
-				if (task.plan !== today) shift(text.planToday, "sun", "today");
-				shift(text.planDays(1, workdays), "calendar-plus", "tomorrow");
-				shift(text.planDays(3, workdays), "calendar-plus-2", "+3");
-				shift(text.planWeekend, "sofa", "weekend");
-				shift(text.menuMonday, "calendar-arrow-up", "next-monday");
-				shift(text.planWeek, "calendar-range", "next-week");
-				add(
-					"plan",
-					text.menuPlan,
-					"calendar",
-					why(text.menuPlan, (r, d) => this.plugin.taskDate("plan", d, path, r), {
-						label: text.plan,
-						current: task.plan || today,
-					}),
-				);
-				if (task.plan)
-					add(
-						"plan",
-						text.menuClearPlan,
-						"calendar-x",
-						why(text.menuClearPlan, (r) => this.plugin.taskDate("plan", "", path, r)),
-					);
-				add(
-					"deadline",
-					text.menuDeadline,
-					"flag",
-					why(text.menuDeadline, (r, d) => this.plugin.taskDate("deadline", d, path, r), {
-						label: text.deadline,
-						current: task.deadline,
-					}),
-				);
-			}
-			if (part !== "plan") {
-				// An inbox task is assigned; one with a dossier moves to another.
-				add("note", task.owner ? text.menuMove : text.menuAssign, "folder-input", () =>
-					busy(() => this.plugin.toOwner(!task.owner, undefined, path)),
-				);
-				// A calendar chip has no row to open.
-				if (part === "more")
-					add(
-						"note",
-						this.opened.has(path) ? text.menuHideDetails : text.menuDetails,
-						"chevrons-up-down",
-						() => this.toggleDetails(path),
-					);
-				add(
-					"note",
-					text.menuOpen,
-					"file-plus",
-					() => void this.app.workspace.getLeaf("tab").openFile(task.file),
-				);
-			}
-			menu.showAtMouseEvent(event);
-		});
-	}
 }
 
 /** The cockpit as a tab of its own. */
@@ -1703,83 +1436,5 @@ class NewTaskModal extends Modal {
 
 	onClose(): void {
 		this.contentEl.empty();
-	}
-}
-
-/**
- * The small popup every cockpit action opens: a required reason, pasted
- * screenshots (saved as attachments next to the task, embedded below the
- * reason) and, for a date action, the date.
- */
-class ReasonModal extends Modal {
-	private shots: Shots | null = null;
-	private settled = false;
-
-	constructor(
-		app: App,
-		private readonly plugin: BubbleVaultPlugin,
-		private readonly text: Text,
-		private readonly title: string,
-		/** The task the action and the screenshots belong to. */
-		private readonly task: CockpitTask,
-		private readonly date: DateAsk | null,
-		private readonly resolve: (answer: Answer | null) => void,
-	) {
-		super(app);
-	}
-
-	onOpen(): void {
-		this.titleEl.setText(this.title);
-		// Which task this is for: the popup covers the cockpit.
-		const about = this.contentEl.createDiv({ cls: "bv-ck-reason-task" });
-		about.createDiv({ cls: "bv-ck-reason-title", text: this.task.title });
-		about.createDiv({
-			cls: "bv-ck-reason-meta",
-			text: [this.task.dossier || this.text.inbox, this.task.status].filter(Boolean).join(" · "),
-		});
-		this.modalEl.addClass("bv-modal", "bv-ck-reason");
-		let day = this.date?.current ?? "";
-		if (this.date) {
-			new Setting(this.contentEl).setName(this.date.label).addText((t) => {
-				t.inputEl.type = "date";
-				t.setValue(day).onChange((v) => (day = v));
-			});
-		}
-		const area = this.contentEl.createEl("textarea", {
-			cls: "bv-input",
-			attr: { placeholder: this.text.reasonHint, rows: "3" },
-		});
-		this.shots = pasteShots(area, this.contentEl, this.text.reasonRemove);
-		const submit = () => void this.submit(area.value, day);
-		area.addEventListener("keydown", submitOnEnter(submit));
-		new Setting(this.contentEl)
-			.addButton((b) => b.setButtonText(this.text.modalCancel).onClick(() => this.close()))
-			.addButton((b) => b.setButtonText(this.text.reasonSave).setCta().onClick(submit));
-		window.setTimeout(() => area.focus(), 0);
-	}
-
-	private async submit(typed: string, day: string): Promise<void> {
-		const reason = typed.trim();
-		if (!reason || (this.date && !day)) return;
-		this.settled = true;
-		const images = this.shots?.take() ?? [];
-		this.close();
-		let embeds: string[];
-		try {
-			embeds = await this.plugin.saveImages(images, this.task.file.path);
-		} catch (error) {
-			// Without its screenshot the reason would be incomplete: change nothing.
-			void logError("tasks.cockpit", error, this.task.file.path);
-			new Notice(this.text.reasonImageFailed);
-			this.resolve(null);
-			return;
-		}
-		this.resolve({ reason: [reason, ...embeds].join("\n\n"), date: day });
-	}
-
-	onClose(): void {
-		this.shots?.discard();
-		this.contentEl.empty();
-		if (!this.settled) this.resolve(null);
 	}
 }

@@ -144,6 +144,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--size-4-2);
+  min-height: 100%;
   padding: var(--size-4-3);
 }
 
@@ -154,33 +155,6 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-top: var(--size-4-2);
-}
-
-/* Task: one row of four equal buttons. */
-.bv-task {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--size-4-2);
-}
-
-.bv-action {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--size-2-2);
-  min-width: 0;
-  height: auto;
-  min-height: 72px;
-  padding: var(--size-4-2) var(--size-4-1);
-  border-radius: var(--radius-m);
-  background: var(--interactive-normal);
-  box-shadow: var(--input-shadow);
-  cursor: pointer;
-}
-
-.bv-action:hover {
-  background: var(--interactive-hover);
 }
 
 /* Icons stay neutral; the accent is for Fix and the status chip only. */
@@ -199,71 +173,32 @@
   text-align: center;
 }
 
-.bv-action .bv-action-icon svg {
-  width: var(--icon-l);
-  height: var(--icon-l);
-}
-
-.bv-action-value,
-.bv-chip {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-ui-smaller);
-}
-
-.bv-action-value {
-  color: var(--text-muted);
-}
-
-.bv-chip {
-  padding: 0 var(--size-4-1);
-  border-radius: var(--radius-s);
-  background: hsla(var(--interactive-accent-hsl), 0.15);
-  color: var(--text-accent);
-  font-weight: var(--font-semibold);
-}
-
-/* Secondary actions: compact rows of icon and label. */
-.bv-rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-2-1);
-}
-
-.bv-row {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--size-4-2);
-  width: 100%;
-  height: auto;
-  min-height: 30px;
-  padding: var(--size-2-2) var(--size-4-2);
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-normal);
-  cursor: pointer;
-}
-
-.bv-row:hover {
-  background: var(--background-modifier-hover);
-}
-
 .bv-status {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--size-4-2);
-  margin-top: var(--size-4-4);
+  gap: var(--size-2-2);
+  margin-top: auto;
   padding-top: var(--size-4-2);
   border-top: 1px solid var(--background-modifier-border);
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
 }
 
+.bv-status-label {
+  flex: none;
+  margin-right: var(--size-2-1);
+}
+
+.bv-status-rule {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 var(--size-2-2);
+  background: var(--background-modifier-border);
+}
+
 .bv-status-text {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -449,25 +384,25 @@
   color: var(--text-error);
 }
 
-/* Capture bar: Quick note, task and bookmark, always at the top */
+/* One layout for every kind of note: the capture row, the note card, the
+   tiles of This note and, for a task, its state and the cockpit's buttons.
+   A part that does not apply keeps its place, so nothing jumps. */
+
+/* Capture: Quick note, task and bookmark, always at the top. */
 .bv-capture-bar {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--size-4-2);
-  padding-bottom: var(--size-4-3);
-  margin-bottom: var(--size-4-1);
-  border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .bv-capture {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--size-2-1);
-  height: auto;
-  min-height: 52px;
-  padding: var(--size-4-2) var(--size-2-2);
+  gap: var(--size-4-1);
+  min-width: 0;
+  height: 34px;
+  padding: 0 var(--size-4-1);
   font-size: var(--font-ui-small);
 }
 
@@ -475,18 +410,31 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 100%;
 }
 
-/* Open note: kind, Fix and Checks */
+/* The open note: kind and name, dossier, Fix next to the add button, AI. */
+.bv-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+}
+
 .bv-note-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--size-4-2);
   min-width: 0;
+  /* Two lines of the name, so a short name leaves the card as tall. */
+  min-height: calc(2 * 1.35em);
+  line-height: 1.35;
 }
 
 .bv-kind {
+  flex: none;
   padding: 0 var(--size-4-2);
   border-radius: var(--radius-s);
   background: var(--background-modifier-hover);
@@ -503,28 +451,237 @@
 .bv-kind-daily { color: var(--color-purple); }
 
 .bv-note-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-weight: var(--font-semibold);
 }
 
+/* The dossier of an event or task: named, or a warning when it has none. */
+.bv-sidebar .bv-dossier {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--size-4-2);
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--size-4-2);
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+  box-shadow: none;
+  font-size: var(--font-ui-small);
+}
+
+.bv-sidebar button.bv-dossier {
+  border: 1px solid var(--background-modifier-border);
+  cursor: pointer;
+}
+
+.bv-sidebar button.bv-dossier:hover {
+  background: var(--background-modifier-hover);
+}
+
+.bv-dossier-label {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.bv-dossier-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-weight: var(--font-semibold);
+}
+
+.bv-sidebar button.bv-dossier.is-missing {
+  border-color: rgba(var(--color-yellow-rgb), 0.6);
+  background: rgba(var(--color-yellow-rgb), 0.18);
+}
+
+.bv-sidebar button.bv-dossier.is-missing:hover {
+  background: rgba(var(--color-yellow-rgb), 0.28);
+}
+
+.bv-dossier.is-missing .bv-dossier-label {
+  color: var(--text-normal);
+}
+
+.bv-card-row {
+  display: flex;
+  gap: var(--size-4-2);
+  min-width: 0;
+}
+
 .bv-fix,
-.bv-add {
+.bv-add,
+.bv-ai {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--size-4-2);
-  width: 100%;
-  min-height: 44px;
-  font-size: var(--font-ui-medium);
+  gap: var(--size-4-1);
+  min-width: 0;
+  height: 34px;
+  font-size: var(--font-ui-small);
   font-weight: var(--font-semibold);
+}
+
+/* Fix is as wide as its label; the add button takes the rest. */
+.bv-fix { flex: 0 1 auto; }
+.bv-fix:only-child,
+.bv-add,
+.bv-ai { flex: 1; }
+
+.bv-fix .bv-action-label,
+.bv-add .bv-action-label,
+.bv-ai .bv-action-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bv-fix .bv-action-icon,
 .bv-add .bv-action-icon { color: inherit; }
 
-.bv-add { margin-top: var(--size-4-2); }
+.bv-ai .bv-action-icon { color: var(--text-accent); }
+
+.bv-ai-more {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+
+.bv-ai.is-busy,
+.bv-facts.is-busy {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* Tiles: the same square button in This note and in Task. */
+.bv-tile-row {
+  display: grid;
+  grid-template-columns: repeat(var(--bv-tiles, 4), minmax(0, 1fr));
+  gap: var(--size-4-2);
+}
+
+.bv-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--size-2-2);
+  min-width: 0;
+  height: 52px;
+  padding: 0 var(--size-2-1);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-tile .bv-action-icon svg {
+  width: var(--icon-m);
+  height: var(--icon-m);
+}
+
+.bv-tile .bv-action-label {
+  max-width: 100%;
+  font-size: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Not for this note: dimmed, never disabled; a click says why. */
+.bv-tile.is-off,
+.bv-fact-check.is-off {
+  opacity: 0.4;
+}
+
+/* A task: done, its status and its dates in one row. */
+.bv-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-2-2);
+  min-width: 0;
+  padding: var(--size-2-2) var(--size-4-1);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+}
+
+.bv-facts-gap { flex: 1; }
+
+.bv-sidebar button.bv-fact {
+  display: flex;
+  align-items: center;
+  gap: var(--size-2-2);
+  flex: none;
+  height: 26px;
+  padding: 0 var(--size-2-3);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}
+
+.bv-sidebar button.bv-fact:hover {
+  background: var(--background-modifier-hover);
+}
+
+.bv-fact .bv-action-icon svg {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+}
+
+.bv-fact.is-late { color: var(--text-error); }
+.bv-fact.is-today { color: var(--text-accent); }
+
+.bv-sidebar button.bv-fact-check {
+  padding: 0 var(--size-2-1);
+  color: var(--text-muted);
+}
+
+.bv-fact-check svg {
+  width: var(--icon-l);
+  height: var(--icon-l);
+}
+
+.bv-sidebar button.bv-chip {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--size-2-1);
+  max-width: 100%;
+  height: 24px;
+  padding: 0 var(--size-4-2);
+  border-radius: var(--radius-l);
+  background: hsla(var(--interactive-accent-hsl), 0.15);
+  box-shadow: none;
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  cursor: pointer;
+}
+
+.bv-chip > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bv-chip .bv-action-icon { color: inherit; }
+
+.bv-chip .bv-action-icon svg {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+}
 
 /* Fix shows the note's state after a click: green in order, red with
    checks. Before a check (.bv-fix-unchecked) it keeps the plain button. */
@@ -583,16 +740,6 @@
 
 @media (hover: none) {
   .bv-check-fix { opacity: 1; }
-}
-
-.bv-more > summary {
-  cursor: pointer;
-}
-
-.bv-more[open] {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-2-2);
 }
 
 /* ---- Summary and detail code blocks ------------------------------------
