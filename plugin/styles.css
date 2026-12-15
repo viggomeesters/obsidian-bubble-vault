@@ -1172,6 +1172,37 @@
   height: var(--icon-xs);
 }
 
+/* The view switch, or a hint, with the sort menu at the right. */
+.bv-ck-viewline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.bv-ck-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.bv-ck-sort-icon {
+  display: inline-flex;
+}
+
+.bv-ck-sort-icon svg {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+}
+
+.bv-ck-sort select.dropdown {
+  font-size: var(--font-ui-small);
+}
+
 .bv-ck-section {
   display: flex;
   flex-direction: column;

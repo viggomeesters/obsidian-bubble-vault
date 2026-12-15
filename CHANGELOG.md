@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Daily notes are timelines too. A note named `YYYY-MM-DD.md` directly in the daily folder (`folders.daily`) shows as Daily in the sidebar, with New bubble. Fix and Note to bubbles turn each section of the note into one bubble on the day of the note: the bubble starts with its heading path in bold (`**Today · Meetings**`), a section that starts with a time (`14:00 Call`) gets that time, a heading that is left with nothing below it goes too, and text above the first heading becomes a bubble per paragraph. Converted on a later day, a bubble without a time of its own shows `—`. The file stays where it is, and a check of a folder or the vault leaves the sections of a daily alone (#319).
 - Drop a file from the file explorer, or from another list of vault files, on an event or a daily, or under Activity of a dossier (anywhere on a dossier in reading view): it becomes a bubble that links to it. A selection becomes one bubble with a link per file. A dragged folder stands for its folder note (`folder/folder.md`), the note the file explorer shows for it; a folder without one is skipped with a notice (#323).
+- Cockpit: a sort menu at the top right of Tasks ▸ Dossier and of Events picks the order of the dossiers: name A–Z, name Z–A, most tasks (or events), fewest, or earliest date. The cockpit remembers the choice (#325).
+
+### Changed
+
+- Cockpit: the dossiers of Tasks ▸ Dossier and of Events are listed by name instead of largest first, so a dossier keeps its place while its tasks are closed. Pick *Most tasks* in the sort menu for the old order (#325).
 
 ## [2.10.0] - 2026-12-15
 

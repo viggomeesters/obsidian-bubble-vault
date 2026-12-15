@@ -100,17 +100,59 @@ export function groupBy<T extends CockpitItem>(
 		.map(([key, list]) => ({ key, items: list.sort(byDate) }));
 }
 
-/** Dossier groups: largest first, then by name; the inbox ("") last. */
+/** The ways a list of dossiers can be sorted, in the order the menu shows them. */
+export const SORTS = ["name", "name-desc", "count", "count-asc", "date"] as const;
+export type DossierSort = (typeof SORTS)[number];
+
+/** By name, without regard to case, numbers by value ("Phase 2" before "Phase 10"). */
+function byName(a: string, b: string): number {
+	return (
+		a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }) || a.localeCompare(b)
+	);
+}
+
+/**
+ * Groups of dossiers in the chosen order: by name (A–Z or Z–A), by number of
+ * items (most or fewest first) or by the earliest date `dateOf` gives for an
+ * item (a group without a date last; without `dateOf`, by name). Equal groups
+ * go by name; the inbox ("") is always last.
+ */
+export function sortDossiers<T>(
+	groups: { key: string; items: T[] }[],
+	sort: DossierSort,
+	dateOf?: (item: T) => string,
+): { key: string; items: T[] }[] {
+	const first = new Map<string, string>();
+	if (sort === "date" && dateOf)
+		for (const g of groups)
+			first.set(g.key, g.items.map(dateOf).filter(Boolean).sort()[0] ?? "9999");
+	const order = (
+		a: { key: string; items: T[] },
+		b: { key: string; items: T[] },
+	): number => {
+		if (sort === "name-desc") return byName(b.key, a.key);
+		if (sort === "count") return b.items.length - a.items.length;
+		if (sort === "count-asc") return a.items.length - b.items.length;
+		if (sort === "date") return (first.get(a.key) ?? "").localeCompare(first.get(b.key) ?? "");
+		return 0;
+	};
+	return [...groups].sort(
+		(a, b) =>
+			Number(a.key === "") - Number(b.key === "") || order(a, b) || byName(a.key, b.key),
+	);
+}
+
+/** The earliest of the plan date and the deadline of a task; "" without a date. */
+export function firstDate(item: CockpitItem): string {
+	return [item.plan, item.deadline].filter(Boolean).sort()[0] ?? "";
+}
+
+/** Dossier groups in the chosen order (by name unless told otherwise); the inbox ("") last. */
 export function byDossier<T extends CockpitItem>(
 	items: T[],
+	sort: DossierSort = "name",
 ): { key: string; items: T[] }[] {
-	const groups = groupBy(items, (i) => i.dossier, []);
-	return groups.sort(
-		(a, b) =>
-			Number(a.key === "") - Number(b.key === "") ||
-			b.items.length - a.items.length ||
-			a.key.localeCompare(b.key),
-	);
+	return sortDossiers(groupBy(items, (i) => i.dossier, []), sort, firstDate);
 }
 
 /** The Monday on or before `day`. */
