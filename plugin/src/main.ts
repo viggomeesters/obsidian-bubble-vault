@@ -4,6 +4,7 @@ import {
 	FuzzySuggestModal,
 	ItemView,
 	MarkdownView,
+	Menu,
 	Modal,
 	Notice,
 	type ObsidianProtocolData,
@@ -41,7 +42,17 @@ import {
 	type Shift,
 } from "./core.ts";
 import { registerBlocks } from "./blocks.ts";
-import { noteTitle, registerTaskViews } from "./taskviews.ts";
+import { noteTitle, registerTaskViews, shortDate, todayText } from "./taskviews.ts";
+import { quickActions, targetsOf } from "./cockpitlogic.ts";
+import {
+	ACTION_TEXT,
+	copyTaskPrompt,
+	ownerTitle,
+	runner,
+	startTask,
+	taskMenu,
+	taskRef,
+} from "./taskactions.ts";
 import {
 	COCKPIT_VIEW,
 	CockpitView,
@@ -544,9 +555,11 @@ export default class BubbleVaultPlugin extends Plugin {
 
 	/**
 	 * Copy the AI prompt of a wiki or an event to the clipboard. Nothing runs
-	 * an agent: you paste the prompt yourself.
+	 * an agent: you paste the prompt yourself. An open task gets the prompt
+	 * to pick it up, as its AI button in the cockpit does (started, planned
+	 * today); `wiki` asks for the prompt that processes it into its wiki.
 	 */
-	async aiPrompt(path?: string): Promise<void> {
+	async aiPrompt(path?: string, wiki = false): Promise<void> {
 		const file = path
 			? this.app.vault.getFileByPath(path)
 			: this.app.workspace.getActiveFile();
@@ -562,11 +575,41 @@ export default class BubbleVaultPlugin extends Plugin {
 			return;
 		}
 		try {
+			if (kind === "event" && !wiki) {
+				const info = core.taskInfo(profile.toml, await this.app.vault.cachedRead(file));
+				const task = info.isTask
+					? taskRef(
+							this.app,
+							profile.info.taskStates,
+							file,
+							info,
+							core.captureOwner(profile.toml, file.path),
+						)
+					: null;
+				if (task && !task.closed) {
+					const { start } = quickActions(
+						task,
+						todayText(),
+						targetsOf(profile.info.taskStates, profile.info.waitingState),
+						profile.info.waitingState,
+					);
+					await copyTaskPrompt(this, task, ACTION_TEXT, start);
+					return;
+				}
+			}
 			const built = await prompt(this.app, profile.toml, file.path);
 			await navigator.clipboard.writeText(built.text);
 			const nl = core.profileSettings(profile.toml).values.locale === "nl";
 			const n = built.events.length;
-			new Notice(nl ? `Prompt gekopieerd (${n} events)` : `Prompt copied (${n} events)`);
+			new Notice(
+				kind === "event"
+					? nl
+						? "Prompt gekopieerd: verwerken in de wiki"
+						: "Prompt copied: process into the wiki"
+					: nl
+						? `Prompt gekopieerd (${n} events)`
+						: `Prompt copied (${n} events)`,
+			);
 		} catch (error) {
 			fail(error);
 		}
@@ -1639,7 +1682,6 @@ class ActionsView extends ItemView {
 	}
 
 	private generation = 0;
-	private moreOpen = false;
 	/** Kept between notes: whether the check details are unfolded. */
 	private checksOpen = false;
 	/**
@@ -1694,6 +1736,8 @@ class ActionsView extends ItemView {
 		}
 		let kind: NoteKind | null = null;
 		let adds: AddTarget | null = null;
+		/** The wiki the note belongs to; null for none, or for a note that needs none. */
+		let owner: string | null = null;
 		// Only what a click on Fix found for this note; null until then.
 		if (
 			this.checked &&
@@ -1708,6 +1752,7 @@ class ActionsView extends ItemView {
 			try {
 				kind = core.noteKind(profile.toml, file.path);
 				adds = core.addTarget(profile.toml, file.path);
+				if (kind === "event") owner = core.captureOwner(profile.toml, file.path);
 			} catch (error) {
 				console.error("Bubble Vault", error);
 				logRenderError(error, file.path);
@@ -1736,9 +1781,17 @@ class ActionsView extends ItemView {
 		}
 		if (generation !== this.generation) return;
 
-		let root: HTMLElement = this.contentEl;
+		const root: HTMLElement = this.contentEl;
 		root.empty();
 		root.addClass("bv-sidebar");
+		const text = ACTION_TEXT;
+		const today = todayText();
+		const path = file?.path ?? "";
+		const isEvent = kind === "event";
+		const task =
+			profile && file && info?.isTask
+				? taskRef(this.app, profile.info.taskStates, file, info, owner)
+				: null;
 
 		// A button with an icon and a label. The tooltip names the command
 		// and its hotkey, when it has one.
@@ -1759,20 +1812,30 @@ class ActionsView extends ItemView {
 			el.addEventListener("click", run);
 			return el;
 		};
-		// Secondary actions: compact icon-and-label rows, so no grid leaves
-		// a lone tile behind.
-		const section = (title: string) => {
-			root.createDiv({ cls: "bv-section-title", text: title });
-			return root.createDiv({ cls: "bv-rows" });
-		};
-		const row = (
+		// A square tile: the same in This note and in Task. A tile that does
+		// not apply stays in its place, dimmed, so the panel keeps its shape.
+		// It is never disabled: a click on it says why it does nothing.
+		const tile = (
 			parent: HTMLElement,
 			icon: string,
 			label: string,
-			command: string,
-			run: () => void,
+			hint: string,
+			run: ((event: MouseEvent) => void) | null,
+			why = "",
 		) => {
-			button(parent, "bv-row", icon, label, command, run);
+			const el = parent.createEl("button", { cls: "bv-tile", attr: { "aria-label": hint } });
+			setIcon(el.createSpan({ cls: "bv-action-icon" }), icon);
+			el.createSpan({ cls: "bv-action-label", text: label });
+			el.toggleClass("is-off", !run);
+			if (!run) el.setAttr("aria-disabled", "true");
+			el.addEventListener("click", run ?? (() => new Notice(`Bubble Vault: ${why}`)));
+			return el;
+		};
+		const section = (title: string, columns: number) => {
+			root.createDiv({ cls: "bv-section-title", text: title });
+			const tiles = root.createDiv({ cls: "bv-tiles" });
+			tiles.setCssProps({ "--bv-tiles": String(columns) });
+			return tiles;
 		};
 
 		// Capture: always at the top, also without an open note.
@@ -1781,13 +1844,43 @@ class ActionsView extends ItemView {
 		button(bar, "bv-capture", "square-check", "Task", "capture.task", () => void this.plugin.capture(true));
 		button(bar, "bv-capture", "bookmark", "Bookmark", "capture.bookmark", () => void this.plugin.bookmark());
 
-		// The open note: its kind, Fix and Checks.
-		const head = root.createDiv({ cls: "bv-note-head" });
+		// The open note, in one card: its kind and name, its dossier, the Fix
+		// state next to the next item to add, and the AI prompt.
+		const card = root.createDiv({ cls: "bv-card" });
+		const head = card.createDiv({ cls: "bv-note-head" });
 		head.createSpan({
 			cls: `bv-kind bv-kind-${kind ?? "note"}`,
-			text: kind ? KIND_LABEL[kind] : "Note",
+			text: task ? "Task" : kind ? KIND_LABEL[kind] : "Note",
 		});
 		head.createSpan({ cls: "bv-note-name", text: file?.basename ?? "No note open" });
+
+		// Every event and task belongs in a dossier: the row names it, and
+		// warns when there is none. A wiki is the dossier itself.
+		if (file && isEvent) {
+			const dossier = card.createEl("button", { cls: "bv-dossier" });
+			dossier.toggleClass("is-missing", !owner);
+			setIcon(dossier.createSpan({ cls: "bv-action-icon" }), owner ? "folder" : "triangle-alert");
+			if (owner) {
+				dossier.createSpan({ cls: "bv-dossier-label", text: "Dossier" });
+				dossier.createSpan({ cls: "bv-dossier-name", text: ownerTitle(this.app, owner) });
+				setIcon(dossier.createSpan({ cls: "bv-action-icon" }), "chevron-down");
+				dossier.setAttr("aria-label", text.menuMove);
+			} else {
+				dossier.createSpan({ cls: "bv-dossier-name", text: "No dossier yet" });
+				dossier.createSpan({ cls: "bv-dossier-label", text: "Assign" });
+				setIcon(dossier.createSpan({ cls: "bv-action-icon" }), "chevron-right");
+				dossier.setAttr("aria-label", text.menuAssign);
+			}
+			dossier.addEventListener(
+				"click",
+				() => void this.plugin.toOwner(!owner, undefined, path).then(() => this.render()),
+			);
+		} else if (kind === "wiki") {
+			const dossier = card.createDiv({ cls: "bv-dossier is-self" });
+			setIcon(dossier.createSpan({ cls: "bv-action-icon" }), "folder");
+			dossier.createSpan({ cls: "bv-dossier-label", text: "This note is the dossier" });
+		}
+
 		const state = fixState(checks, loose);
 		const runFix = () => {
 			void this.plugin.fixNote(file?.path).then((left) => {
@@ -1798,8 +1891,9 @@ class ActionsView extends ItemView {
 		};
 		// Green when in order, red with checks, neutral before a check. The
 		// button only shows the state: a click always runs a full round.
+		const main = card.createDiv({ cls: "bv-card-row" });
 		const fix = button(
-			root,
+			main,
 			`bv-fix ${state.inOrder ? "bv-fix-ok" : state.checked || state.count > 0 ? "bv-fix-problem" : "bv-fix-unchecked"}`,
 			state.icon,
 			state.label,
@@ -1808,21 +1902,59 @@ class ActionsView extends ItemView {
 		);
 		fix.setAttr("aria-label", `${this.tooltip("note.fix")}: check again and apply every fix`);
 		if (adds && file) {
-			const path = file.path;
-			const add = button(root, "bv-add mod-cta", "plus", ADD_LABEL[adds], "note.add", () => {
+			const add = button(main, "bv-add mod-cta", "plus", ADD_LABEL[adds], "note.add", () => {
 				void this.plugin.add(path).then(() => this.render());
 			});
 			add.setAttr("aria-label", `${ADD_LABEL[adds]} (${this.tooltip("note.add")})`);
 		}
-		// Navigation pages and plain notes have nothing to process.
-		if (file && (kind === "wiki" || kind === "event")) {
-			const path = file.path;
-			button(root, "bv-add", "bot", "AI prompt", "note.ai-prompt", () => {
-				void this.plugin.aiPrompt(path);
-			});
+		// Navigation pages and plain notes have nothing to process. An open
+		// task is picked up, as in the cockpit; the wiki prompt stays one
+		// click away. Anything else is processed into its wiki.
+		const quick =
+			task && profile
+				? quickActions(
+						task,
+						today,
+						targetsOf(profile.info.taskStates, profile.info.waitingState),
+						profile.info.waitingState,
+					)
+				: null;
+		if (file && (kind === "wiki" || isEvent)) {
+			const row = card.createDiv({ cls: "bv-card-row" });
+			if (task && !task.closed) {
+				const start = quick?.start ?? null;
+				const ai = button(row, "bv-ai", "bot", "Pick up with AI", "note.ai-prompt", () => {
+					if (ai.hasClass("is-busy")) return;
+					ai.addClass("is-busy");
+					void copyTaskPrompt(this.plugin, task, text, start).finally(() =>
+						ai.removeClass("is-busy"),
+					);
+				});
+				ai.setAttr("aria-label", start ? text.taskPromptStart : text.taskPrompt);
+				const other = row.createEl("button", {
+					cls: "bv-ai-more",
+					attr: { "aria-label": "Other AI prompt" },
+				});
+				setIcon(other, "chevron-down");
+				other.addEventListener("click", (e) => {
+					const menu = new Menu();
+					menu.addItem((item) =>
+						item
+							.setTitle("Process into the wiki")
+							.setIcon("bot")
+							.onClick(() => void this.plugin.aiPrompt(path, true)),
+					);
+					menu.showAtMouseEvent(e);
+				});
+			} else {
+				const label = kind === "wiki" ? "Process events with AI" : "Process with AI";
+				button(row, "bv-ai", "bot", label, "note.ai-prompt", () => {
+					void this.plugin.aiPrompt(path, true);
+				});
+			}
 		}
 
-		// The checks themselves, folded away below the Fix button.
+		// The checks themselves, folded away below the card.
 		const rows = checks ?? [];
 		if (rows.length > 0 || loose > 0) {
 			const details = root.createEl("details", { cls: "bv-checks-details" });
@@ -1851,124 +1983,135 @@ class ActionsView extends ItemView {
 				});
 			};
 			if (loose > 0 && file) {
-				const path = file.path;
 				row(looseMessage(loose), () => this.plugin.noteToBubbles(path, true));
 			}
 			for (const f of rows) {
-				const path = file?.path;
-				row(f.message, f.fix && path ? () => this.plugin.fixFinding(path, f.id) : null);
+				row(f.message, f.fix && file ? () => this.plugin.fixFinding(path, f.id) : null);
 			}
 		}
 
-		if (profile && info?.isTask) {
-			root.createDiv({ cls: "bv-section-title", text: "Task" });
-			const task = root.createDiv({ cls: "bv-task" });
-			const status = button(
-				task,
-				"bv-action",
-				"circle-dot",
-				"Status",
-				"task.status",
-				() => void this.plugin.taskStatus(),
-			);
-			status.createSpan({
-				cls: info.status ? "bv-chip" : "bv-action-value",
-				text: info.status ?? "—",
-			});
-			const plan = button(
-				task,
-				"bv-action",
-				"calendar-clock",
-				"Plan",
-				"task.plan",
-				() => void this.plugin.taskDate("plan"),
-			);
-			plan.createSpan({ cls: "bv-action-value", text: info.plan ?? "—" });
-			button(
-				task,
-				"bv-action",
-				"sun",
-				"Today",
-				"task.today",
-				() => void this.plugin.taskDate("today"),
-			).createSpan({ cls: "bv-action-value", text: " " });
-			button(
-				task,
-				"bv-action",
-				"hourglass",
-				"Wait",
-				"task.wait",
-				() => void this.plugin.taskWait(),
-			).createSpan({ cls: "bv-action-value", text: " " });
-			const deadline = button(
-				task,
-				"bv-action",
-				"flag",
-				"Deadline",
-				"task.deadline",
-				() => void this.plugin.taskDate("deadline"),
-			);
-			deadline.createSpan({ cls: "bv-action-value", text: info.deadline ?? "—" });
-		}
-
-		// Everything else, folded away.
-		const details = root.createEl("details", { cls: "bv-more" });
-		details.open = this.moreOpen;
-		details.addEventListener("toggle", () => {
-			this.moreOpen = details.open;
-		});
-		details.createEl("summary", { cls: "bv-section-title", text: "More" });
-		const outer = root;
-		root = details;
-		const note = section("This note");
-		if (file && (kind === "wiki" || kind === "event")) {
-			const path = file.path;
-			row(note, "square-plus", "New task", "task.new", () => void this.plugin.newTask(undefined, path));
-		}
-		row(
+		// This note: always the same three tiles.
+		const note = section("This note", 3);
+		tile(
+			note,
+			"square-plus",
+			"New task",
+			this.tooltip("task.new"),
+			file && (kind === "wiki" || isEvent)
+				? () => void this.plugin.newTask(undefined, path)
+				: null,
+			"New task works on a wiki or an event.",
+		);
+		tile(
 			note,
 			"list-plus",
-			"Task from selection",
-			"task.from-selection",
-			() => void this.plugin.taskFromSelection(),
+			"Sub task",
+			this.tooltip("task.from-selection"),
+			file ? () => void this.plugin.taskFromSelection() : null,
+			"open a note first.",
 		);
-		if (file && kind === "event") {
-			const path = file.path;
-			const to = info?.isTask ? "note" : "task";
-			row(
-				note,
-				to === "task" ? "square-check" : "sticky-note",
-				to === "task" ? "Convert to task" : "Convert to note",
-				`task.convert-to-${to}`,
-				() => void this.plugin.convert(to, path).then(() => this.render()),
+		const to = task ? "note" : "task";
+		tile(
+			note,
+			to === "task" ? "square-check" : "sticky-note",
+			to === "task" ? "To task" : "To note",
+			this.tooltip(`task.convert-to-${to}`),
+			file && isEvent
+				? () => void this.plugin.convert(to, path).then(() => this.render())
+				: null,
+			"only an event becomes a task.",
+		);
+
+		// A task: its state and dates, and the cockpit's buttons. Every change
+		// asks why, as in the cockpit, and is logged as a bubble.
+		if (task && quick) {
+			root.createDiv({ cls: "bv-section-title", text: "Task" });
+			const facts = root.createDiv({ cls: "bv-facts" });
+			const { busy, why } = runner(this.plugin, facts, task, text);
+			const targets = targetsOf(profile?.info.taskStates ?? [], profile?.info.waitingState ?? "");
+			const flip = task.closed ? targets.reopen : targets.done;
+			const flipLabel = task.closed ? text.reopen : text.done;
+			const check = facts.createEl("button", {
+				cls: "bv-fact bv-fact-check",
+				attr: { "aria-label": flipLabel },
+			});
+			setIcon(check, task.closed ? "circle-check" : "circle");
+			check.toggleClass("is-off", !flip);
+			check.addEventListener(
+				"click",
+				flip
+					? why(flipLabel, (r) => this.plugin.taskStatus(flip, r, path))
+					: () => new Notice("Bubble Vault: the profile has no state for this."),
 			);
-		}
-		// An event always moves to a dossier: Assign covers it.
-		if (kind !== "event") {
-			row(note, "folder-input", "Move note", "note.move", () => void this.plugin.moveNote());
-		}
-		if (file && kind === "event") {
-			row(
-				note,
-				"folder-symlink",
-				"Assign to dossier",
-				"note.assign",
-				() => void this.plugin.toOwner(true, undefined, file.path),
+			const status = facts.createEl("button", {
+				cls: "bv-chip",
+				attr: { "aria-label": text.menuStatus },
+			});
+			if (task.state) status.dataset.state = task.state;
+			status.createSpan({ text: task.status || "—" });
+			setIcon(status.createSpan({ cls: "bv-action-icon" }), "chevron-down");
+			status.addEventListener("click", (e) =>
+				taskMenu(this.plugin, e, task, text, why, busy, today, "status"),
+			);
+			facts.createDiv({ cls: "bv-facts-gap" });
+			const fact = (icon: string, day: string, hint: string, run: (e: MouseEvent) => void) => {
+				const el = facts.createEl("button", { cls: "bv-fact", attr: { "aria-label": hint } });
+				setIcon(el.createSpan({ cls: "bv-action-icon" }), icon);
+				el.createSpan({ text: shortDate(day, text.locale) });
+				el.toggleClass("is-late", !task.closed && !!day && day < today);
+				el.toggleClass("is-today", !task.closed && day === today);
+				el.addEventListener("click", run);
+			};
+			const planMenu = (e: MouseEvent) =>
+				taskMenu(this.plugin, e, task, text, why, busy, today, "plan");
+			fact("calendar", task.plan, text.plan, planMenu);
+			fact(
+				"flag",
+				task.deadline,
+				text.deadline,
+				why(text.menuDeadline, (r, d) => this.plugin.taskDate("deadline", d, path, r), {
+					label: text.deadline,
+					current: task.deadline,
+				}),
+			);
+
+			const tiles = root.createDiv({ cls: "bv-tiles" });
+			tiles.setCssProps({ "--bv-tiles": "4" });
+			const start = quick.start;
+			// Why a dimmed tile does nothing: a closed task comes first.
+			const off = (open: string) =>
+				task.closed ? "this task is closed; reopen it first." : open;
+			tile(
+				tiles,
+				"play",
+				"Start",
+				text.start,
+				start ? why(text.start, (r) => startTask(this.plugin, task, start, r)) : null,
+				off("it is already started."),
+			);
+			tile(
+				tiles,
+				"sun",
+				"Today",
+				text.planToday,
+				quick.today
+					? why(text.planToday, (r) => this.plugin.taskShift("today", path, r))
+					: null,
+				off("it is already planned for today."),
+			);
+			tile(tiles, "calendar", "Plan", text.planMenu, task.closed ? null : planMenu, off(""));
+			tile(
+				tiles,
+				"hourglass",
+				"Wait",
+				text.wait,
+				quick.wait ? why(text.wait, (r) => this.plugin.taskWait(path, r)) : null,
+				off("it is already waiting, or the profile has no waiting state."),
 			);
 		}
 
-		const check = section("Check");
-		// Fix covers this note; folder and vault get a report note in the inbox.
-		row(
-			check,
-			"folder-search",
-			"This folder",
-			"report.folder",
-			() => void this.plugin.checkReport("folder"),
-		);
-		row(check, "scan-search", "Whole vault", "report.vault", () => void this.plugin.checkReport("vault"));
-		root = outer;
-
+		// The footer: the profile, a check of the folder or the vault (Fix
+		// covers this note; these write a report note in the inbox), reload.
 		const footer = root.createDiv({ cls: "bv-status" });
 		const profileText = footer.createSpan({ cls: "bv-status-text" });
 		if (profile) {
@@ -1981,12 +2124,19 @@ class ActionsView extends ItemView {
 			footer.addClass("bv-status-error");
 			profileText.setText(`Profile: error in ${PROFILE_PATH}`);
 		}
-		const reload = footer.createEl("button", {
-			cls: "bv-reload clickable-icon",
-			attr: { "aria-label": "Reload" },
-		});
-		setIcon(reload, "refresh-cw");
-		reload.addEventListener("click", () => void this.render());
+		const tool = (icon: string, hint: string, run: () => void) => {
+			const el = footer.createEl("button", {
+				cls: "bv-reload clickable-icon",
+				attr: { "aria-label": hint },
+			});
+			setIcon(el, icon);
+			el.addEventListener("click", run);
+		};
+		footer.createSpan({ cls: "bv-status-label", text: "Check" });
+		tool("folder-search", this.tooltip("report.folder"), () => void this.plugin.checkReport("folder"));
+		tool("scan-search", this.tooltip("report.vault"), () => void this.plugin.checkReport("vault"));
+		footer.createSpan({ cls: "bv-status-rule" });
+		tool("refresh-cw", "Reload", () => void this.render());
 	}
 
 	/** "Command name (hotkey)" for a command of this plugin. */

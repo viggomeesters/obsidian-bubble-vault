@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Sidebar: one layout for every kind of note, with the cockpit's task buttons. The open note is a card with its kind and name, its dossier, the Fix state next to New bubble / New event / New wiki, and the AI button. This note has three tiles (New task, Sub task, To task / To note) and a task gets done, status, plan date and deadline with Start, Today, Plan and Wait. A part that does not apply stays in place, dimmed; a click says why. More is gone: nothing is folded away, and Check of the folder or the vault moved to the footer (#328).
+- Sidebar: the task buttons are the cockpit's. Each asks why (required, with a pasted screenshot) and offers the same status and plan menus, Start also plans an undated task for today, and Done and Start are new in the sidebar. The commands `task.today` and `task.wait` still write at once (#328).
+- Sidebar: the dossier of an event or task has its own row. It names the dossier (click to move the note) or warns "No dossier yet" (click to assign). Move note and Assign to dossier are no longer buttons under More; both stay commands (#328).
+- AI prompt on an open task (the sidebar button, now "Pick up with AI", and the command `note.ai-prompt`) copies the prompt to pick the task up, sets it in progress and plans it for today, as the AI button of the cockpit does. Before, it copied the prompt to process the task into its wiki; that prompt is behind the arrow next to the button. On an event the button reads "Process with AI", on a wiki "Process events with AI" (#328).
+- Task from selection is called Sub task in the sidebar; the command keeps its name (#328).
+
 ## [2.11.0] - 2026-12-15
 
 ### Added

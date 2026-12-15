@@ -38,6 +38,56 @@ export interface Roles {
 	backlog: string;
 }
 
+/** The state ids the buttons set; null when the profile has no such state. */
+export interface Targets {
+	done: string | null;
+	start: string | null;
+	reopen: string | null;
+	canWait: boolean;
+}
+
+/** The states Done, Start and Reopen set, from the profile's task states. */
+export function targetsOf(
+	states: { id: string; closed: boolean }[],
+	waitingState: string,
+): Targets {
+	const has = (id: string) => states.some((s) => s.id === id);
+	const firstClosed = states.find((s) => s.closed)?.id ?? null;
+	const firstOpen = states.find((s) => !s.closed && s.id !== "backlog")?.id ?? null;
+	return {
+		done: has("done") ? "done" : firstClosed,
+		start: has("in-progress") ? "in-progress" : null,
+		reopen: has("todo") ? "todo" : firstOpen,
+		canWait: has(waitingState),
+	};
+}
+
+/** Which quick buttons a task gets, the same in the cockpit and the sidebar. */
+export interface QuickActions {
+	/** The state Start sets, and the AI button with it; null when it does not apply. */
+	start: string | null;
+	today: boolean;
+	wait: boolean;
+}
+
+/**
+ * A closed task gets none. Start is left out for a task already in that
+ * state, Today for one planned today and Wait for one already waiting.
+ */
+export function quickActions(
+	task: Pick<CockpitItem, "state" | "closed" | "plan">,
+	today: string,
+	targets: Targets,
+	waiting: string,
+): QuickActions {
+	if (task.closed) return { start: null, today: false, wait: false };
+	return {
+		start: targets.start && task.state !== targets.start ? targets.start : null,
+		today: task.plan !== today,
+		wait: targets.canWait && task.state !== waiting,
+	};
+}
+
 /** `day` plus `n` days, all YYYY-MM-DD. */
 export function addDays(day: string, n: number): string {
 	const d = new Date(`${day}T00:00:00Z`);
