@@ -4,7 +4,9 @@ The plugin works on its own; the `bvault` CLI is optional and adds capture from 
 
 ## Plugin
 
-Once the plugin is listed, install **Bubble Vault** from Settings → Community plugins. Until then, download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/viggomeesters/obsidian-bubble-vault/releases/latest) into `<vault>/.obsidian/plugins/bubble-vault/`, reload Obsidian and enable the plugin.
+Install **Bubble Vault** from Settings → Community plugins: choose **Browse**, search for **Bubble Vault**, then **Install** and **Enable**. The plugin is in Obsidian's [community directory](https://community.obsidian.md/plugins/bubble-vault), so updates arrive through Obsidian.
+
+To install by hand instead, download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/viggomeesters/obsidian-bubble-vault/releases/latest) into `<vault>/.obsidian/plugins/bubble-vault/`, reload Obsidian and enable the plugin.
 
 ## Build the plugin from source
 

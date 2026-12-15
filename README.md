@@ -41,11 +41,11 @@ Your folder names, language, task states and how strict the checks are come from
 
 ## Get started
 
-1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/viggomeesters/obsidian-bubble-vault/releases/latest) into `<your vault>/.obsidian/plugins/bubble-vault/`. Once the plugin is listed, install **Bubble Vault** from Settings → Community plugins instead.
-2. Reload Obsidian and enable **Bubble Vault** under Settings → Community plugins.
+1. In Obsidian, open Settings → Community plugins, turn on community plugins if they are off, and choose **Browse**.
+2. Search for **Bubble Vault** and choose **Install**, then **Enable**.
 3. Open the sidebar with its ribbon icon and click **Note** to make your first quick note; add to its timeline with **New bubble**.
 
-Building from source and the command-line tool are covered in the [install guide](docs/install.md).
+Bubble Vault is in Obsidian's [community directory](https://community.obsidian.md/plugins/bubble-vault), so updates arrive through Obsidian. Installing by hand from a release, building from source and the command-line tool are covered in the [install guide](docs/install.md).
 
 ## Under the hood
 
@@ -60,7 +60,7 @@ A small Rust core holds every rule and action. It runs as WebAssembly inside the
 
 ## Status
 
-Version 2.6.2 is the latest release. The plugin is not yet in the Community plugins list; until it is, install it from the latest release as above. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
+The plugin is in Obsidian's [Community plugins list](https://community.obsidian.md/plugins/bubble-vault), and each version is also a [release on GitHub](https://github.com/viggomeesters/obsidian-bubble-vault/releases/latest). See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
 
 ## Privacy
 

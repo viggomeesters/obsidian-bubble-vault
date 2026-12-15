@@ -53,7 +53,7 @@ When a step before "Create the release" fails, there is no release yet: fix the 
 
 ## Community plugins
 
-The first release is submitted once at [community.obsidian.md](https://community.obsidian.md), signed in with the maintainer's Obsidian account linked to GitHub. Before submitting: `./scripts/check.sh --release` is green for the version in the root `manifest.json` on `main`, and the id `bubble-vault` is not taken in `community-plugins.json` of `obsidianmd/obsidian-releases`. After submitting, the automated review shows its findings on the directory page; a fix gets a new version and release, never replaced assets. Later releases need no submission: Obsidian picks up a new release when the root `manifest.json` changes.
+The plugin is in the community directory as [Bubble Vault](https://community.obsidian.md/plugins/bubble-vault). It has been listed since 14 December 2026; the first release was submitted once at [community.obsidian.md](https://community.obsidian.md), signed in with the maintainer's Obsidian account linked to GitHub. After a release, the automated review shows its findings on the directory page; a fix gets a new version and release, never replaced assets. Later releases need no submission: Obsidian picks up a new release when the root `manifest.json` changes.
 
 ## The `bvault` binary
 
