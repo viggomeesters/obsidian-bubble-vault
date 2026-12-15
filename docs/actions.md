@@ -54,6 +54,8 @@ One place to work from (command *Open task cockpit* or the ribbon icon), always 
 
 Every button first opens a small popup that asks why (required); a screenshot pasted there (⌘V) is saved as an attachment next to the task. The change, the reason and the screenshot embeds become one bubble on the task, written through the same core actions as the commands and `bvault task`. The cockpit leaves out tasks in hidden, ignored and templates folders, and those that `tasks.hide_paths` and `tasks.hide_fields` hide (see [profile.md](profile.md)); `bvault task list` leaves out the same tasks.
 
+The text popups of Quick note, Quick task, New task, Add bubble, Add event and the optional reason of a status or date change take a pasted screenshot too. With an existing note it is embedded below the text in the same bubble; with a new note it becomes a bubble of its own in that note.
+
 ## Task views in Bases
 
 Bubble Vault adds two view types to Bases. Add them to a base that filters your tasks (for example `type == "task"`):

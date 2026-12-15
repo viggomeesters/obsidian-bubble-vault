@@ -836,6 +836,149 @@ fn plan(
     Ok(out)
 }
 
+/// The event with the `##` sections that follow Activity (from the 1-based
+/// line `tail` to the end of the note) turned into bubbles where they
+/// stand: in the order they were typed, below the bubbles already there,
+/// under the last day. Each bubble opens with its heading in bold and has
+/// an unknown time (`—`), as the bubbles of [`plan`] do. `None` leaves the
+/// part to the move above Activity: no day above it, a `#` heading, a
+/// section the profile allows above Activity, a heading some note links
+/// to, a callout start, an underlined heading, or an open comment or code
+/// fence.
+pub(super) fn trailing_as_bubbles(
+    profile: &Profile,
+    text: &str,
+    tail: usize,
+    linked: &HeadingLinks,
+) -> Option<String> {
+    let heading = format!("## {}", profile.activity.heading);
+    let lines = prose_lines(text);
+    let act = lines.iter().position(|(_, l)| l.trim_end() == heading)?;
+    let first = lines.iter().position(|(n, _)| *n == tail)?;
+    let day_prefix = format!("> [!{}|", profile.activity.day_callout);
+    let message_prefix = format!("> [!{}|", profile.activity.message_callout);
+    if first <= act
+        || !lines[act + 1..first]
+            .iter()
+            .any(|(_, l)| l.starts_with(&day_prefix))
+        || text.lines().any(open_comment)
+    {
+        return None;
+    }
+    let chunks: Vec<&str> = text.split_inclusive('\n').collect();
+    let bare = |i: usize| chunks[i].trim_end_matches(['\n', '\r']);
+    let mut fences = crate::links::Fences::default();
+    for i in tail - 1..chunks.len() {
+        fences.is_code(bare(i));
+    }
+    if fences.is_code("") {
+        return None;
+    }
+    let is_linked = |name: &str| {
+        let a = anchor(name);
+        linked.keys().any(|(_, x)| *x == a)
+    };
+    let mut sections: Vec<(usize, &str)> = Vec::new();
+    for (i, (_, l)) in lines.iter().enumerate().skip(first) {
+        let line = l.trim_end_matches('\r');
+        if let Some(rest) = line.strip_prefix("## ") {
+            let name = section_name(rest);
+            if name.is_empty()
+                || line.trim_end() == heading
+                || profile.activity.event_sections.iter().any(|a| a == name)
+                || is_linked(name)
+            {
+                return None;
+            }
+            sections.push((i, name));
+        } else if is_section_heading(line) {
+            return None;
+        }
+    }
+    if sections.first().map(|(i, _)| *i) != Some(first) {
+        return None;
+    }
+    let at = DateTime {
+        date: Date {
+            year: 2000,
+            month: 1,
+            day: 1,
+        },
+        time: Time { hour: 0, minute: 0 },
+    };
+    let provenance = Provenance {
+        time_unknown: true,
+        invocation: None,
+    };
+    let mut bubbles = Vec::new();
+    for (k, &(i, name)) in sections.iter().enumerate() {
+        let next = sections.get(k + 1).map_or(lines.len(), |(j, _)| *j);
+        let start = lines[i].0;
+        let end = sections
+            .get(k + 1)
+            .map_or(chunks.len(), |(j, _)| lines[*j].0 - 1);
+        let body: Vec<&str> = (start..end).map(bare).collect();
+        if body.iter().any(|l| {
+            let t = l.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+            t.starts_with(day_prefix.trim_start_matches(['>', ' ']))
+                || t.starts_with(message_prefix.trim_start_matches(['>', ' ']))
+                || l.trim_start().starts_with("[!")
+        }) {
+            return None;
+        }
+        let mut previous = "";
+        for &(_, line) in &lines[i + 1..next] {
+            let line = line.trim_end_matches('\r');
+            let t = line.trim_start_matches(' ');
+            if line.len() - t.len() <= 3 {
+                let hashes = t.len() - t.trim_start_matches('#').len();
+                let after = &t[hashes..];
+                if (1..=6).contains(&hashes)
+                    && (after.is_empty() || after.starts_with([' ', '\t']))
+                    && (hashes <= 2 || is_linked(section_name(after)))
+                {
+                    return None;
+                }
+                let underline = t.trim_end();
+                if !previous.trim().is_empty()
+                    && !underline.is_empty()
+                    && (underline.chars().all(|c| c == '=') || underline.chars().all(|c| c == '-'))
+                {
+                    return None;
+                }
+            }
+            previous = line;
+        }
+        // An empty section is only removed.
+        let Some(from) = body.iter().position(|l| !l.trim().is_empty()) else {
+            continue;
+        };
+        let to = body
+            .iter()
+            .rposition(|l| !l.trim().is_empty())
+            .unwrap_or(from);
+        let text = format!("**{name}**\n\n{}", body[from..=to].join("\n"));
+        let bubble = Bubble {
+            at,
+            speaker: Speaker::Human,
+            author: &profile.author,
+            source: "Note to Bubbles",
+            text: &text,
+        };
+        bubbles.push(render_bubble_with(profile, &bubble, &provenance).ok()?);
+    }
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = chunks[..tail - 1].concat();
+    out.truncate(out.trim_end_matches(['\n', '\r']).len());
+    for bubble in bubbles {
+        out.push_str(newline);
+        out.push_str(newline);
+        out.push_str(&bubble.replace('\n', newline));
+    }
+    out.push_str(newline);
+    Some(out)
+}
+
 /// The days of a section that holds nothing but day headers, each followed
 /// by bubbles, as (date, bubbles as written). `None` when any other line or
 /// block, a code fence, a day header with a block id or without its `> `,

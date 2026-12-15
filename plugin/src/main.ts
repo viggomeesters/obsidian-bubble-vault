@@ -58,6 +58,7 @@ import {
 	clipboardImages,
 } from "./images.ts";
 import { hotkeyLabel, submitOnEnter } from "./keys.ts";
+import { pasteShots, type Shots } from "./shots.ts";
 import { checkReport, fixState, looseMessage } from "./state.ts";
 import { BubbleVaultSettingTab, PROFILE_PATH } from "./settings.ts";
 
@@ -570,12 +571,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			await this.addBubble(undefined, file.path);
 			return;
 		}
-		const text = await askText(
-			this.app,
-			ADD_LABEL[what],
-			what === "wiki" ? "Name" : "What happened?",
-		);
-		if (!text?.trim()) return;
+		const entry =
+			what === "wiki"
+				? { text: await askText(this.app, ADD_LABEL[what], "Name"), images: [] }
+				: await askEntry(this.app, ADD_LABEL[what], "What happened?");
+		const text = entry?.text;
+		if (!entry || !text?.trim()) return;
 		try {
 			// A new wiki may land outside this folder, so every folder counts.
 			const taken = this.app.vault
@@ -593,10 +594,11 @@ export default class BubbleVaultPlugin extends Plugin {
 				await referenceTexts(this.app, profile.toml),
 			);
 			if ("bubble" in plan) {
-				await this.addBubble(text, file.path);
+				await this.addBubble(await this.withImages(text, entry.images, file.path), file.path);
 				return;
 			}
 			const made = await this.create(profile.toml, plan);
+			await this.attach(profile.toml, made, entry.images, SOURCE_ADD);
 			new Notice(`${ADD_LABEL[what]}: ${made.basename}`);
 			await this.app.workspace.getLeaf(false).openFile(made);
 		} catch (error) {
@@ -655,9 +657,18 @@ export default class BubbleVaultPlugin extends Plugin {
 	async addBubble(text?: string, path?: string, readPaths = true): Promise<void> {
 		const target = this.target(path);
 		if (!target) return;
-		const body =
-			text ?? (await askText(this.app, "Add bubble", "What happened?"));
-		if (!body?.trim()) return;
+		let body = text;
+		if (body === undefined) {
+			const entry = await askEntry(this.app, "Add bubble", "What happened?", { imagesAlone: true });
+			if (!entry) return;
+			try {
+				body = await this.withImages(entry.text, entry.images, target.file.path);
+			} catch (error) {
+				fail(error);
+				return;
+			}
+		}
+		if (!body.trim()) return;
 		const profile = await this.profile();
 		if (!profile) return;
 		const embed = readPaths ? await this.embedPath(body, target.file.path) : null;
@@ -696,12 +707,42 @@ export default class BubbleVaultPlugin extends Plugin {
 		return `!${this.app.fileManager.generateMarkdownLink(file, source)}`;
 	}
 
+	/** Save pasted images as attachments of `source`; returns their embeds. */
+	async saveImages(images: ClipboardImage[], source: string): Promise<string[]> {
+		const embeds: string[] = [];
+		for (const image of images)
+			embeds.push(await this.saveImage(await image.file.arrayBuffer(), image.file.name, image.ext, source));
+		return embeds;
+	}
+
+	/**
+	 * `text` with the screenshots pasted next to it saved as attachments of
+	 * `source` and embedded below it.
+	 */
+	async withImages(text: string, images: ClipboardImage[], source: string): Promise<string> {
+		const embeds = await this.saveImages(images, source);
+		return [text.trim(), ...embeds].filter(Boolean).join("\n\n");
+	}
+
+	/** The screenshots pasted with a new note, as one bubble in that note. */
+	async attach(toml: string, file: TFile, images: ClipboardImage[], source: string): Promise<void> {
+		if (!images.length) return;
+		// The note is there already: a failure here must not stop what follows.
+		try {
+			const embeds = await this.saveImages(images, file.path);
+			await this.app.vault.process(file, (note) =>
+				core.addBubble(toml, note, stamp(new Date()), embeds.join("\n\n"), source),
+			);
+		} catch (error) {
+			void logError("attach", error, file.path);
+			new Notice(`Bubble Vault: a screenshot could not be saved in ${file.basename}.`);
+		}
+	}
+
 	/** Pasted images, or else pasted text, as one new bubble. */
 	async pasteBubble(images: ClipboardImage[], text: string, path: string): Promise<void> {
 		try {
-			const embeds: string[] = [];
-			for (const image of images)
-				embeds.push(await this.saveImage(await image.file.arrayBuffer(), image.file.name, image.ext, path));
+			const embeds = await this.saveImages(images, path);
 			await this.addBubble(embeds.length ? embeds.join("\n\n") : text, path);
 		} catch (error) {
 			fail(error);
@@ -745,14 +786,12 @@ export default class BubbleVaultPlugin extends Plugin {
 	/** A quick note or task in the inbox, or in the wiki `owner` when given. */
 	async capture(task: boolean, text?: string, owner?: string): Promise<void> {
 		const title = task ? "Quick task" : "Quick note";
-		const body =
-			text ??
-			(await askText(
-				this.app,
-				title,
-				task ? "What needs doing?" : "What do you want to keep?",
-			));
-		if (!body?.trim()) return;
+		const entry =
+			text === undefined
+				? await askEntry(this.app, title, task ? "What needs doing?" : "What do you want to keep?")
+				: { text, images: [] };
+		const body = entry?.text;
+		if (!entry || !body?.trim()) return;
 		const profile = await this.profile();
 		if (!profile) return;
 		try {
@@ -773,6 +812,7 @@ export default class BubbleVaultPlugin extends Plugin {
 				await this.app.vault.createFolder(folder);
 			}
 			const file = await this.app.vault.create(plan.path, plan.content);
+			await this.attach(profile.toml, file, entry.images, task ? "Quick Task" : "Quick Note");
 			new Notice(`${title} saved: ${file.basename}`);
 			await this.app.workspace.getLeaf(false).openFile(file);
 		} catch (error) {
@@ -887,6 +927,22 @@ export default class BubbleVaultPlugin extends Plugin {
 		}
 	}
 
+	/**
+	 * Ask the optional reason for a change to the note at `path`; pasted
+	 * screenshots are saved next to it and embedded below the reason. Null
+	 * when cancelled or when a screenshot could not be saved.
+	 */
+	async askReason(path: string): Promise<string | null> {
+		const entry = await askEntry(this.app, "Reason", "Why? (optional)", { allowEmpty: true });
+		if (!entry) return null;
+		try {
+			return await this.withImages(entry.text, entry.images, path);
+		} catch (error) {
+			fail(error);
+			return null;
+		}
+	}
+
 	/** Set the status; asks for the state and an optional reason when missing. */
 	async taskStatus(state?: string, reason?: string, path?: string): Promise<boolean> {
 		const target = this.target(path);
@@ -904,9 +960,7 @@ export default class BubbleVaultPlugin extends Plugin {
 			if (!picked) return false;
 			id = picked.id;
 		}
-		const why =
-			reason ??
-			(await askText(this.app, "Reason", "Why? (optional)", true));
+		const why = reason ?? (await this.askReason(target.file.path));
 		if (why === null) return false;
 		const chosen = id;
 		return this.rewrite(target, (note) =>
@@ -964,7 +1018,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		// The core reads values without quotes; trim, and drop any quotes left.
 		const same = current?.trim().replace(/^(['"])(.*)\1$/, "$2") ?? null;
 		if (value !== "" && value === same && reason === undefined) {
-			const asked = await askText(this.app, "Reason", "Why? (optional)", true);
+			const asked = await this.askReason(target.file.path);
 			if (asked === null) return false;
 			why = asked;
 		}
@@ -1072,8 +1126,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			new Notice("Bubble Vault: New task works on a wiki or an event.");
 			return;
 		}
-		const body = text ?? (await askText(this.app, "New task", "What needs doing?"));
-		if (!body?.trim()) return;
+		const entry =
+			text === undefined
+				? await askEntry(this.app, "New task", "What needs doing?")
+				: { text, images: [] };
+		const body = entry?.text;
+		if (!entry || !body?.trim()) return;
 		try {
 			// The editor's text, as rewrite() compares against it.
 			const source = target.editor?.getValue() ?? (await this.app.vault.read(target.file));
@@ -1093,6 +1151,7 @@ export default class BubbleVaultPlugin extends Plugin {
 				await this.app.vault.createFolder(folder);
 			}
 			const file = await this.app.vault.create(plan.path, plan.content);
+			await this.attach(profile.toml, file, entry.images, "New Task");
 			const done = await this.rewrite(target, (note) => {
 				if (note !== plan.before)
 					throw new Error(`the note changed; task ${file.basename} has no bubble here`);
@@ -1861,21 +1920,54 @@ function askText(
 	initial = "",
 ): Promise<string | null> {
 	return new Promise((resolve) =>
-		new TextModal(app, title, placeholder, resolve, allowEmpty, initial).open(),
+		new TextModal(app, title, placeholder, (entry) => resolve(entry?.text ?? null), {
+			allowEmpty,
+			initial,
+			images: false,
+		}).open(),
 	);
+}
+
+/** What a text popup that takes screenshots was answered with. */
+interface Entry {
+	text: string;
+	images: ClipboardImage[];
+}
+
+/**
+ * Ask a text; screenshots pasted into the field come along. `imagesAlone`
+ * accepts screenshots without a text.
+ */
+function askEntry(
+	app: App,
+	title: string,
+	placeholder: string,
+	options: { allowEmpty?: boolean; imagesAlone?: boolean } = {},
+): Promise<Entry | null> {
+	return new Promise((resolve) =>
+		new TextModal(app, title, placeholder, resolve, { ...options, images: true }).open(),
+	);
+}
+
+interface TextOptions {
+	allowEmpty?: boolean;
+	initial?: string;
+	/** Take pasted screenshots. */
+	images: boolean;
+	imagesAlone?: boolean;
 }
 
 class TextModal extends Modal {
 	private value = "";
 	private settled = false;
+	private shots: Shots | null = null;
 
 	constructor(
 		app: App,
 		private readonly title: string,
 		private readonly placeholder: string,
-		private readonly resolve: (value: string | null) => void,
-		private readonly allowEmpty = false,
-		private readonly initial = "",
+		private readonly resolve: (entry: Entry | null) => void,
+		private readonly options: TextOptions,
 	) {
 		super(app);
 	}
@@ -1887,15 +1979,20 @@ class TextModal extends Modal {
 			cls: "bv-input",
 			attr: { placeholder: this.placeholder, rows: "5" },
 		});
-		area.value = this.initial;
-		this.value = this.initial;
+		area.value = this.options.initial ?? "";
+		this.value = area.value;
 		area.addEventListener("input", () => (this.value = area.value));
+		if (this.options.images) this.shots = pasteShots(area, this.contentEl, "Remove screenshot");
 		area.addEventListener(
 			"keydown",
 			submitOnEnter(() => this.submit()),
 		);
 		new Setting(this.contentEl)
-			.setDesc("Enter to save · Shift+Enter for a new line")
+			.setDesc(
+				this.options.images
+					? "Enter to save · Shift+Enter for a new line · you can paste a screenshot"
+					: "Enter to save · Shift+Enter for a new line",
+			)
 			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
 			.addButton((b) =>
 				b
@@ -1910,13 +2007,15 @@ class TextModal extends Modal {
 	}
 
 	private submit(): void {
-		if (!this.allowEmpty && !this.value.trim()) return;
+		const alone = this.options.imagesAlone && (this.shots?.count() ?? 0) > 0;
+		if (!this.options.allowEmpty && !alone && !this.value.trim()) return;
 		this.settled = true;
-		this.resolve(this.value);
+		this.resolve({ text: this.value, images: this.shots?.take() ?? [] });
 		this.close();
 	}
 
 	onClose(): void {
+		this.shots?.discard();
 		this.contentEl.empty();
 		if (!this.settled) this.resolve(null);
 	}

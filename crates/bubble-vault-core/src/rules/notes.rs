@@ -3,7 +3,8 @@
 //! - `activity-not-last`: a `#` or `##` heading follows the Activity section.
 //!   The fix moves everything from that heading to the end of the note, as
 //!   it is, above the Activity heading; not when that part holds an open
-//!   code fence or comment, or another Activity heading.
+//!   code fence or comment, or another Activity heading. In an event the
+//!   sections become bubbles where they stand, below the bubbles there.
 //! - `bubble-malformed`: callouts glued to the quote above them (Obsidian
 //!   merges them), bubbles without a footer or before the first day header,
 //!   and day headers out of order.
@@ -56,7 +57,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             time,
         });
         let event = note_kind(profile, path) == Some(NoteKind::Event);
-        activity(profile, path, text, at, event, &mut out);
+        activity(profile, path, text, at, event.then_some(&linked), &mut out);
         if event {
             event_loose(profile, path, text, at, &mut out);
             let ctx = super::event_sections::LinkContext {
@@ -200,9 +201,11 @@ fn activity(
     path: &str,
     text: &str,
     at: Option<DateTime>,
-    event: bool,
+    // The heading links of the vault when the note is an event.
+    event_links: Option<&super::event_sections::HeadingLinks>,
     out: &mut Vec<Finding>,
 ) {
+    let event = event_links.is_some();
     let heading = format!("## {}", profile.activity.heading);
     let lines = prose_lines(text);
     let Some(start) = lines.iter().position(|(_, l)| l.trim_end() == heading) else {
@@ -214,13 +217,19 @@ fn activity(
         .position(|(_, l)| is_section_heading(l))
         .unwrap_or(rest.len());
     if let Some((line, _)) = rest.get(end) {
-        let fix = activity_last(text, lines[start].0, *line, &heading, event).map(|after| {
-            WriteSet::single(Change::Replace {
-                path: path.to_string(),
-                before: text.to_string(),
-                after,
-            })
+        // An event's sections typed below its bubbles become bubbles there.
+        let in_place = event_links.and_then(|linked| {
+            super::event_sections::trailing_as_bubbles(profile, text, *line, linked)
         });
+        let fix = in_place
+            .or_else(|| activity_last(text, lines[start].0, *line, &heading, event))
+            .map(|after| {
+                WriteSet::single(Change::Replace {
+                    path: path.to_string(),
+                    before: text.to_string(),
+                    after,
+                })
+            });
         out.extend(finding(
             profile,
             ACTIVITY,
@@ -1120,22 +1129,63 @@ mod tests {
     }
 
     #[test]
-    fn activity_not_last_in_an_event_moves_only_level_two_parts() {
+    fn sections_below_the_bubbles_of_an_event_become_bubbles_in_place() {
         let path = "dossiers/house/20261202-call/20261202-call.md";
-        let note =
-            format!("# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n## Persons\n\n- Alex\n");
+        let note = format!(
+            "# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n## Review\n\n1. One\n   1. Sub\n\n## Open\n\n- Alex\n\n## Empty\n"
+        );
         let found = run(&[(path, &note)], &[]);
         let after = apply(found.iter().find(|f| f.rule == ACTIVITY).unwrap());
-        assert!(
-            after.starts_with("# Call\n\n## Persons\n\n- Alex\n\n## Activity"),
-            "{after}"
+        // In the order typed, after the bubble that was there.
+        assert_eq!(
+            after,
+            format!(
+                "# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n> [!activity-message|human] Me\n> **Review**\n>\n> 1. One\n>    1. Sub\n>\n> *— · Me · Note to Bubbles*\n\n> [!activity-message|human] Me\n> **Open**\n>\n> - Alex\n>\n> *— · Me · Note to Bubbles*\n"
+            )
         );
-        assert!(
-            run(&[(path, &after)], &[])
-                .iter()
-                .all(|f| f.rule != ACTIVITY && f.rule != LOOSE),
-            "{after}"
-        );
+        assert!(run(&[(path, &after)], &[]).is_empty(), "{after}");
+        // Line endings stay.
+        let crlf = note.replace('\n', "\r\n");
+        let found = run(&[(path, &crlf)], &[]);
+        let fixed = apply(found.iter().find(|f| f.rule == ACTIVITY).unwrap());
+        assert_eq!(fixed, after.replace('\n', "\r\n"));
+        // Outside an event the part still moves above Activity.
+        let found = run(&[("n.md", &note)], &[]);
+        let moved = apply(found.iter().find(|f| f.rule == ACTIVITY).unwrap());
+        assert!(moved.starts_with("# Call\n\n## Review\n"), "{moved}");
+    }
+
+    #[test]
+    fn activity_not_last_in_an_event_moves_what_cannot_be_a_bubble() {
+        let path = "dossiers/house/20261202-call/20261202-call.md";
+        // No day to stand under, a section the profile keeps above Activity,
+        // a heading another note links to: the part moves above Activity.
+        let linked = ("o/Other.md", "[[20261202-call#Persons]]");
+        for (note, others) in [
+            (
+                "# Call\n\n## Activity\n\n## Persons\n\n- Alex\n".to_string(),
+                vec![],
+            ),
+            (
+                format!(
+                    "# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n## Persons\n\n- Alex\n\n## Context\n\nWhy.\n"
+                ),
+                vec![],
+            ),
+            (
+                format!("# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n## Persons\n\n- Alex\n"),
+                vec![linked],
+            ),
+        ] {
+            let mut notes = vec![(path, note.as_str())];
+            notes.extend(others);
+            let found = run(&notes, &[]);
+            let after = apply(found.iter().find(|f| f.rule == ACTIVITY).unwrap());
+            assert!(
+                after.starts_with("# Call\n\n## Persons\n\n- Alex\n\n## "),
+                "{after}"
+            );
+        }
         // A `#` part would count as loose text above Activity: report only.
         let note = format!("# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n# Other\n\ntext\n");
         let found = run(&[(path, &note)], &[]);
