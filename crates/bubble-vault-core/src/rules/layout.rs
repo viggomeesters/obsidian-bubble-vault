@@ -16,6 +16,7 @@
 
 use super::folders::dated;
 use super::{EntryKind, Finding, Snapshot, callout_lines, finding, is_skipped, split};
+use crate::date::Date;
 use crate::links::{LinkIndex, link_to, wikilinks, without_md};
 use crate::profile::{FinderMode, Locale, Profile};
 use crate::writeset::{Change, WriteSet};
@@ -36,6 +37,9 @@ pub enum NoteKind {
     Wiki,
     /// The note of a dated event package.
     Event,
+    /// A daily note: `YYYY-MM-DD.md` directly in the daily folder. It has an
+    /// Activity timeline like an event, but no package, owner or wiki.
+    Daily,
 }
 
 impl NoteKind {
@@ -44,13 +48,28 @@ impl NoteKind {
             Self::Navigation => "navigation",
             Self::Wiki => "wiki",
             Self::Event => "event",
+            Self::Daily => "daily",
         }
     }
 }
 
+/// The date of the daily note at `path`: a note named `YYYY-MM-DD.md`
+/// directly in the daily folder. `None` for any other note.
+pub fn daily_date(profile: &Profile, path: &str) -> Option<Date> {
+    let daily = profile.folders.daily.trim_matches('/');
+    if daily.is_empty() || is_skipped(path, &profile.folders.ignore) {
+        return None;
+    }
+    let (folder, name) = split(path.strip_suffix(".md")?);
+    (folder == daily).then(|| Date::parse(name).ok()).flatten()
+}
+
 /// The kind of the note at `path`; `None` for notes that are not folder
-/// notes, and for hidden, ignored and system notes.
+/// notes or daily notes, and for hidden, ignored and system notes.
 pub fn note_kind(profile: &Profile, path: &str) -> Option<NoteKind> {
+    if daily_date(profile, path).is_some() {
+        return Some(NoteKind::Daily);
+    }
     let system = profile.folders.system.trim_matches('/');
     if is_skipped(path, &profile.folders.ignore)
         || path == system
@@ -841,6 +860,27 @@ mod tests {
             Change::Replace { after, .. } => after.clone(),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_dated_note_in_the_daily_folder_is_a_daily() {
+        let p = Profile::default();
+        let date = crate::date::Date::parse("2026-12-02").ok();
+        assert_eq!(note_kind(&p, "daily/2026-12-02.md"), Some(NoteKind::Daily));
+        assert_eq!(daily_date(&p, "daily/2026-12-02.md"), date);
+        // Not a date, deeper, elsewhere or ignored: a plain note.
+        for path in [
+            "daily/2026-13-02.md",
+            "daily/notes.md",
+            "daily/2026/2026-12-02.md",
+            "inbox/2026-12-02.md",
+        ] {
+            assert_eq!(note_kind(&p, path), None, "{path}");
+        }
+        assert_eq!(note_kind(&p, "daily/daily.md"), Some(NoteKind::Navigation));
+        let mut ignored = Profile::default();
+        ignored.folders.ignore = vec!["daily".into()];
+        assert_eq!(note_kind(&ignored, "daily/2026-12-02.md"), None);
     }
 
     #[test]

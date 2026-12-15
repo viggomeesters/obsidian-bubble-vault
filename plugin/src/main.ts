@@ -67,6 +67,7 @@ const KIND_LABEL: Record<NoteKind, string> = {
 	navigation: "Navigation",
 	wiki: "Wiki",
 	event: "Event",
+	daily: "Daily",
 };
 const ADD_LABEL: Record<AddTarget, string> = {
 	wiki: "New wiki",
@@ -471,9 +472,9 @@ export default class BubbleVaultPlugin extends Plugin {
 			let moved = 0;
 			if (this.app.vault.getFileByPath(file.path)) {
 				await this.app.vault.process(file, (note) => {
-					moved = looseCount(profile.toml, note);
+					moved = looseCount(profile.toml, file.path, note);
 					if (moved === 0) return note;
-					return core.noteToBubbles(profile.toml, note, stamp(new Date()), SOURCE_TO_BUBBLES, null)
+					return core.noteToBubbles(profile.toml, file.path, note, stamp(new Date()), SOURCE_TO_BUBBLES, null)
 						.note;
 				});
 			}
@@ -768,6 +769,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		const done = await this.rewrite(target, (note) => {
 			const moved = core.noteToBubbles(
 				profile.toml,
+				target.file.path,
 				note,
 				stamp(new Date()),
 				SOURCE_TO_BUBBLES,
@@ -1485,8 +1487,8 @@ function fail(error: unknown, duration = 8000, action = "error", path?: string):
  * How many loose paragraphs Note to Bubbles would move; 0 when none. Throws
  * when Note to Bubbles cannot run on the note, so that is not "in order".
  */
-function looseCount(toml: string, note: string): number {
-	return core.looseCount(toml, note, stamp(new Date()), SOURCE_TO_BUBBLES);
+function looseCount(toml: string, path: string, note: string): number {
+	return core.looseCount(toml, path, note, stamp(new Date()), SOURCE_TO_BUBBLES);
 }
 
 // ---- Sidebar -------------------------------------------------------------
@@ -1599,7 +1601,7 @@ class ActionsView extends ItemView {
 			// Note to Bubbles that cannot run shows as a check without a fix,
 			// so the note is not "In order" and the reason is visible.
 			try {
-				loose = looseCount(profile.toml, await this.app.vault.cachedRead(file));
+				loose = looseCount(profile.toml, file.path, await this.app.vault.cachedRead(file));
 			} catch (error) {
 				console.error("Bubble Vault", error);
 				checks = [

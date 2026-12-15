@@ -500,6 +500,7 @@
 .bv-kind-navigation { color: var(--color-blue); }
 .bv-kind-wiki { color: var(--color-green); }
 .bv-kind-event { color: var(--color-orange); }
+.bv-kind-daily { color: var(--color-purple); }
 
 .bv-note-name {
   overflow: hidden;

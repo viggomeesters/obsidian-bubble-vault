@@ -125,7 +125,7 @@ export interface NoteOwners {
 }
 
 export type AddTarget = "wiki" | "event" | "bubble";
-export type NoteKind = "navigation" | "wiki" | "event";
+export type NoteKind = "navigation" | "wiki" | "event" | "daily";
 
 export type SettingValue = string | boolean | string[];
 
@@ -184,18 +184,19 @@ export const core = {
   addBubble(toml: string, note: string, at: string, text: string, source: string): string {
     return init().addBubble(toml, note, at, text, source, false);
   },
-  looseCount(toml: string, note: string, at: string, source: string): number {
-    return init().looseCount(toml, note, at, source);
+  looseCount(toml: string, path: string, note: string, at: string, source: string): number {
+    return init().looseCount(toml, path, note, at, source);
   },
   noteToBubbles(
     toml: string,
+    path: string,
     note: string,
     at: string,
     source: string,
     lines: [number, number] | null,
   ): { note: string; count: number } {
     const [from, to] = lines ?? [-1, -1];
-    return JSON.parse(init().noteToBubbles(toml, note, at, source, from, to)) as {
+    return JSON.parse(init().noteToBubbles(toml, path, note, at, source, from, to)) as {
       note: string;
       count: number;
     };

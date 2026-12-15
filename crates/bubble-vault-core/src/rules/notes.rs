@@ -820,6 +820,9 @@ fn loose(
         author: &profile.author,
         source: "Note to Bubbles",
         lines,
+        // A daily turns its sections into bubbles when asked in the note
+        // (Fix, Note to Bubbles), never from a check of a folder or vault.
+        daily: None,
     };
     // The clock only stamps the bubbles; without it the finding has no fix.
     let probe = DateTime {
@@ -1781,6 +1784,24 @@ mod tests {
             run(&[("dossiers/house/house.md", note)], &[])
                 .iter()
                 .all(|f| f.rule != LOOSE)
+        );
+    }
+
+    #[test]
+    fn a_check_leaves_the_sections_of_a_daily_alone() {
+        let path = "daily/2026-12-01.md";
+        let note = "## Today\n\n10:30 Call with Sam\n";
+        assert!(run(&[(path, note)], &[]).is_empty());
+        // Text typed in its Activity section is loose, as in any note.
+        let note = format!("{note}\n## Activity\n\nTyped here.\n");
+        let found = run(&[(path, &note)], &[]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let Change::Replace { after, .. } = &found[0].fix.as_ref().unwrap().changes[0] else {
+            panic!()
+        };
+        assert!(
+            after.starts_with("## Today\n\n10:30 Call with Sam\n\n## Activity\n"),
+            "{after}"
         );
     }
 

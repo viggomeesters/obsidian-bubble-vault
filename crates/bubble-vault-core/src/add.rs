@@ -57,7 +57,7 @@ impl std::error::Error for AddError {}
 /// or None.
 pub fn target(profile: &Profile, path: &str) -> Option<&'static str> {
     match note_kind(profile, path)? {
-        NoteKind::Event => Some("bubble"),
+        NoteKind::Event | NoteKind::Daily => Some("bubble"),
         NoteKind::Wiki => Some("event"),
         NoteKind::Navigation if folder(path) == clean(&profile.folders.inbox) => Some("event"),
         NoteKind::Navigation => Some("wiki"),

@@ -1,9 +1,15 @@
 //! Note to Bubbles: loose paragraphs move into the Activity section, one
 //! bubble per paragraph. A list stays one bubble. All bubbles get the same
 //! time stamp, because the text has no time of its own.
+//!
+//! A daily note (`Request::daily`) is converted by its headings: the text
+//! of each section becomes one bubble that starts with the heading path in
+//! bold (`**Today · Meetings**`), on the day of the note. A section that
+//! starts with a time (`14:00 Call`) gets that time. A heading whose text
+//! all moved goes too; an empty heading that nothing moved from stays.
 
-use crate::activity::{ActivityError, Bubble, Speaker, add_bubble};
-use crate::date::DateTime;
+use crate::activity::{ActivityError, Bubble, Provenance, Speaker, add_bubble_with};
+use crate::date::{Date, DateTime, Time};
 use crate::profile::Profile;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +22,10 @@ pub struct Request<'a> {
     /// loose paragraphs between the title and the first `##` section move,
     /// and those typed inside the Activity section.
     pub lines: Option<(usize, usize)>,
+    /// The day of a daily note (`rules::layout::daily_date`). Without a
+    /// selection the note is then converted by its headings, and the
+    /// bubbles land on this day.
+    pub daily: Option<Date>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,17 +87,34 @@ pub fn note_to_bubbles(
     let start = frontmatter_end(&lines);
     let blocks = blocks(&lines, start, &heading);
 
-    let mut taken: Vec<Block> = Vec::new();
+    let by_heading = request.lines.is_none() && request.daily.is_some();
+    // One entry per bubble: its label and its blocks, in note order.
+    let mut groups: Vec<Group> = Vec::new();
+    // The `##` and deeper headings above the current block, with the index
+    // of the innermost one in `blocks`.
+    let mut path: Vec<(usize, &str)> = Vec::new();
+    let mut section: Option<usize> = None;
     // Whole note: past the first `##` section, until the Activity heading.
     let mut skipping = false;
-    for block in blocks {
+    for (at, block) in blocks.iter().enumerate() {
         // A setext `##` heading ends the Activity section, like `## X` does.
         if block.activity && block.subsection {
             break;
         }
+        if let Some((level, title)) = block.heading
+            && !block.activity
+        {
+            path.retain(|(l, _)| *l < level);
+            if level > 1 {
+                path.push((level, title));
+                section = Some(at);
+            } else {
+                section = None;
+            }
+        }
         let wanted = match request.lines {
             Some((from, to)) => block.inner.start <= to && block.inner.end > from,
-            None if block.activity => true,
+            None if block.activity || by_heading => true,
             None => {
                 skipping |= block.subsection;
                 !skipping
@@ -96,61 +123,181 @@ pub fn note_to_bubbles(
         if !wanted || !block.inner.movable {
             continue;
         }
-        // Lists separated only by blank lines stay one bubble.
-        match taken.last_mut() {
-            Some(last)
-                if last.list
-                    && block.inner.list
-                    && lines[last.end..block.inner.start]
-                        .iter()
-                        .all(|l| l.trim().is_empty()) =>
-            {
-                last.end = block.inner.end
+        let section = section.filter(|_| by_heading && !block.activity);
+        match groups.last_mut() {
+            // The text of one section is one bubble.
+            Some(last) if section.is_some() && last.section == section => {
+                last.parts.push(block.inner)
             }
-            _ => taken.push(block.inner),
+            // Lists separated only by blank lines stay one bubble.
+            Some(last)
+                if section.is_none()
+                    && last.section.is_none()
+                    && last.parts.last().is_some_and(|p| {
+                        p.list
+                            && block.inner.list
+                            && lines[p.end..block.inner.start]
+                                .iter()
+                                .all(|l| l.trim().is_empty())
+                    }) =>
+            {
+                if let Some(p) = last.parts.last_mut() {
+                    p.end = block.inner.end
+                }
+            }
+            _ => groups.push(Group {
+                section,
+                label: section.map(|_| {
+                    let titles: Vec<&str> = path.iter().map(|(_, t)| *t).collect();
+                    titles.join(" · ")
+                }),
+                parts: vec![block.inner],
+            }),
         }
     }
-    if taken.is_empty() {
+    if groups.is_empty() {
         return Err(ToBubblesError::NothingToMove);
     }
 
+    // Lines that leave the note: the moved blocks and, in a daily, the
+    // headings they leave empty.
+    let mut gone: Vec<(usize, usize)> = groups
+        .iter()
+        .flat_map(|g| g.parts.iter().map(|p| (p.start, p.end)))
+        .collect();
+    if by_heading {
+        gone.extend(emptied_headings(&blocks, &gone));
+    }
+    gone.sort_unstable();
+
     let mut kept: Vec<&str> = Vec::with_capacity(lines.len());
-    let mut next = taken.iter().peekable();
+    let mut next = gone.iter().peekable();
     let mut index = 0;
     while index < lines.len() {
-        if let Some(block) = next.peek()
-            && block.start == index
+        if let Some((start, end)) = next.peek()
+            && *start == index
         {
-            index = block.end;
+            index = *end;
             next.next();
             continue;
         }
         let line = lines[index];
         // Collapse the blank lines a removed block leaves behind.
         let blank = line.trim().is_empty();
-        if !(blank && kept.last().is_some_and(|l: &&str| l.trim().is_empty())) {
+        // Nor does a note start with the blank line below a removed block.
+        let leading = kept.is_empty() && index > 0;
+        if !(blank && (leading || kept.last().is_some_and(|l: &&str| l.trim().is_empty()))) {
             kept.push(line);
         }
         index += 1;
     }
     let mut out = kept.join("\n");
 
-    for block in &taken {
-        let text = lines[block.start..block.end].join("\n");
-        let bubble = Bubble {
-            at: request.at,
-            speaker: Speaker::Human,
-            author: request.author,
-            source: request.source,
-            text: &text,
+    let mut day = request.daily.filter(|_| by_heading);
+    for group in &groups {
+        let body = group
+            .parts
+            .iter()
+            .map(|p| lines[p.start..p.end].join("\n"))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let text = match &group.label {
+            Some(label) if !label.is_empty() => format!("**{label}**\n\n{body}"),
+            _ => body,
         };
-        out = add_bubble(profile, &out, &bubble)?;
+        let own_time = day
+            .and(group.label.as_ref())
+            .and(leading_time(&text_start(&group.parts, &lines)));
+        loop {
+            let date = day.unwrap_or(request.at.date);
+            let bubble = Bubble {
+                at: DateTime {
+                    date,
+                    time: own_time.unwrap_or(request.at.time),
+                },
+                speaker: Speaker::Human,
+                author: request.author,
+                source: request.source,
+                text: &text,
+            };
+            // Converted on another day: the hour it was written is not known.
+            let provenance = Provenance {
+                time_unknown: own_time.is_none() && date != request.at.date,
+                ..Provenance::default()
+            };
+            match add_bubble_with(profile, &out, &bubble, &provenance) {
+                Ok(added) => {
+                    out = added;
+                    break;
+                }
+                // The timeline already runs past the day of the note: the
+                // bubble joins its newest day.
+                Err(ActivityError::DayOutOfOrder { newest }) if day.is_some_and(|d| d < newest) => {
+                    day = Some(newest)
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
     let out = format!("{bom}{out}");
     Ok(Moved {
         note: if crlf { out.replace('\n', "\r\n") } else { out },
-        count: taken.len(),
+        count: groups.len(),
     })
+}
+
+/// The blocks of one bubble.
+struct Group {
+    /// The index in the scanned blocks of the heading the text sits under;
+    /// `None` for text that is its own bubble.
+    section: Option<usize>,
+    /// The heading path, in a daily.
+    label: Option<String>,
+    parts: Vec<Block>,
+}
+
+/// The first line of a group's text.
+fn text_start(parts: &[Block], lines: &[&str]) -> String {
+    parts
+        .first()
+        .map(|p| lines[p.start].trim().to_string())
+        .unwrap_or_default()
+}
+
+/// `14:05` at the start of a line, followed by a space or the end.
+fn leading_time(line: &str) -> Option<Time> {
+    let (clock, _) = line.split_once(' ').unwrap_or((line, ""));
+    let (hour, minute) = clock.split_once(':')?;
+    if !(1..=2).contains(&hour.len()) || minute.len() != 2 {
+        return None;
+    }
+    let (hour, minute) = (hour.parse().ok()?, minute.parse().ok()?);
+    (hour < 24 && minute < 60).then_some(Time { hour, minute })
+}
+
+/// The line ranges of the `##` and deeper headings above the Activity
+/// section that `gone` leaves without text: something below the heading
+/// moved, and nothing but headings is left until the next heading of its
+/// level or higher.
+fn emptied_headings(blocks: &[Scanned], gone: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let moved = |b: &Scanned| gone.contains(&(b.inner.start, b.inner.end));
+    let mut out = Vec::new();
+    for (at, block) in blocks.iter().enumerate() {
+        let Some((level, _)) = block.heading else {
+            continue;
+        };
+        if block.activity || level < 2 {
+            continue;
+        }
+        let below: Vec<&Scanned> = blocks[at + 1..]
+            .iter()
+            .take_while(|b| !b.activity && b.heading.is_none_or(|(l, _)| l > level))
+            .collect();
+        if below.iter().any(|b| moved(b)) && below.iter().all(|b| b.heading.is_some() || moved(b)) {
+            out.push((block.inner.start, block.inner.end));
+        }
+    }
+    out
 }
 
 /// First line after the frontmatter, or 0 when there is none.
@@ -166,19 +313,21 @@ fn frontmatter_end(lines: &[&str]) -> usize {
         .map_or(0, |(i, _)| i + 1)
 }
 
-struct Scanned {
+struct Scanned<'a> {
     inner: Block,
     /// At or below the Activity heading: loose text there becomes bubbles.
     activity: bool,
     /// A `##` heading: the end of the loose text below the title.
     subsection: bool,
+    /// A heading: its level and title.
+    heading: Option<(usize, &'a str)>,
 }
 
 /// Split the body into blocks separated by blank lines. A fenced code block
 /// is one block, blank lines included. Scanning ends at a `#` or `##`
 /// heading after the Activity section.
-fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
-    let mut out: Vec<Scanned> = Vec::new();
+fn blocks<'a>(lines: &[&'a str], start: usize, activity: &str) -> Vec<Scanned<'a>> {
+    let mut out: Vec<Scanned<'a>> = Vec::new();
     let mut index = start;
     let mut in_activity = false;
     while index < lines.len() {
@@ -194,6 +343,7 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
                 inner: block(index, index + 1, false, false),
                 activity: true,
                 subsection: false,
+                heading: None,
             });
             index += 1;
             continue;
@@ -207,6 +357,10 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
                 inner: block(index, index + 1, false, false),
                 activity: in_activity,
                 subsection: hashes == 2,
+                heading: Some((
+                    hashes,
+                    trimmed[hashes..].trim().trim_end_matches('#').trim_end(),
+                )),
             });
             index += 1;
             continue;
@@ -224,6 +378,7 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
                 inner: block(index, end, closer == "$$", false),
                 activity: in_activity,
                 subsection: false,
+                heading: None,
             });
             index = end;
             continue;
@@ -242,6 +397,7 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
                 inner: block(index, end, false, false),
                 activity: in_activity,
                 subsection: false,
+                heading: None,
             });
             index = end;
             continue;
@@ -282,6 +438,7 @@ fn blocks(lines: &[&str], start: usize, activity: &str) -> Vec<Scanned> {
             ),
             activity: in_activity,
             subsection: setext == Some(true),
+            heading: setext.map(|dashes| (if dashes { 2 } else { 1 }, lines[index].trim())),
         });
         index = end;
     }
@@ -373,6 +530,7 @@ mod tests {
             author: "Alex",
             source: "Note to Bubbles",
             lines,
+            daily: None,
         }
     }
 
@@ -484,6 +642,71 @@ mod tests {
         let moved = run("\u{feff}# N\r\n\r\nText.\r\n", None).unwrap();
         assert!(moved.note.starts_with("\u{feff}# N\r\n\r\n## Activity\r\n"));
         assert!(!moved.note.replace("\r\n", "").contains('\n'));
+    }
+
+    fn daily(note: &str, at: &str) -> Result<Moved, ToBubblesError> {
+        let request = Request {
+            at: DateTime::parse(at).unwrap(),
+            daily: Some(Date::parse("2026-12-02").unwrap()),
+            ..request(None)
+        };
+        note_to_bubbles(&Profile::default(), note, &request)
+    }
+
+    const DAILY: &str = "---\ntype: note\n---\n\nLoose line.\n\n## Yesterday\n\n- [x] Sam\n\n- Kim\n\n## Today\n\n### Meetings\n\n14:00 Call with Robin\n- [ ] Prepare\n\n### Notes\n\n> [!info] stays\n\nA thought.\n\n## Tomorrow\n";
+
+    #[test]
+    fn daily_sections_become_labelled_bubbles() {
+        let moved = daily(DAILY, "2026-12-02T16:30").unwrap();
+        assert_eq!(moved.count, 4);
+        assert_eq!(
+            moved.note,
+            "---\ntype: note\n---\n\n## Today\n\n### Notes\n\n> [!info] stays\n\n## Tomorrow\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> Loose line.\n>\n> *16:30 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> **Yesterday**\n>\n> - [x] Sam\n>\n> - Kim\n>\n> *16:30 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> **Today · Meetings**\n>\n> 14:00 Call with Robin\n> - [ ] Prepare\n>\n> *14:00 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> **Today · Notes**\n>\n> A thought.\n>\n> *16:30 · Alex · Note to Bubbles*\n"
+        );
+        // A second run finds nothing: the headings that are left are empty.
+        assert_eq!(
+            daily(&moved.note, "2026-12-02T17:00"),
+            Err(ToBubblesError::NothingToMove)
+        );
+    }
+
+    #[test]
+    fn daily_converted_later_keeps_its_day_without_a_time() {
+        let moved = daily(
+            "## Today\n\nDone.\n\n## Plan\n\n9:15 Stand-up\n",
+            "2026-12-05T10:00",
+        )
+        .unwrap();
+        assert_eq!(
+            moved.note,
+            "## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> **Today**\n>\n> Done.\n>\n> *— · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> **Plan**\n>\n> 9:15 Stand-up\n>\n> *09:15 · Alex · Note to Bubbles*\n"
+        );
+        // A timeline that already runs past the day of the note: the bubble
+        // joins its newest day.
+        let later = "## Today\n\nMore.\n\n## Activity\n\n> [!activity-day|2026-12-04] Friday 4 December 2026\n";
+        let moved = daily(later, "2026-12-05T10:00").unwrap();
+        assert!(moved.note.ends_with(
+            "> [!activity-day|2026-12-04] Friday 4 December 2026\n\n> [!activity-message|human] Alex\n> **Today**\n>\n> More.\n>\n> *— · Alex · Note to Bubbles*\n"
+        ));
+    }
+
+    #[test]
+    fn daily_selection_and_other_notes_ignore_headings() {
+        // A selection moves those lines only, as in any note.
+        let request = Request {
+            daily: Some(Date::parse("2026-12-02").unwrap()),
+            ..request(Some((2, 2)))
+        };
+        let moved =
+            note_to_bubbles(&Profile::default(), "## Today\n\nOne.\n\nTwo.\n", &request).unwrap();
+        assert_eq!(moved.count, 1);
+        assert!(moved.note.starts_with("## Today\n\nTwo.\n\n## Activity\n"));
+        assert!(moved.note.contains("> One.\n>\n> *14:05"));
+        // Without a day, text under a heading stays.
+        assert_eq!(
+            run("## Today\n\nOne.\n", None),
+            Err(ToBubblesError::NothingToMove)
+        );
     }
 
     #[test]
