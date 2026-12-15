@@ -139,6 +139,18 @@ test("sortDossiers orders any groups, by name when there are no dates", () => {
 	assert.deepEqual(groups.map((g) => g.key), ["Phase 10", "Phase 2", ""]);
 });
 
+test("sortDossiers by date keeps two dossiers with one title apart", () => {
+	const groups = [
+		{ key: "Notes", items: ["2026-12-01"] },
+		{ key: "Other", items: ["2026-06-01"] },
+		{ key: "Notes", items: ["2026-01-01"] },
+	];
+	assert.deepEqual(
+		sortDossiers(groups, "date", (d) => d).map((g) => g.items[0]),
+		["2026-01-01", "2026-06-01", "2026-12-01"],
+	);
+});
+
 test("weekStart goes back to Monday", () => {
 	assert.equal(weekStart("2026-12-13"), "2026-12-07"); // Sunday
 	assert.equal(weekStart("2026-12-14"), "2026-12-14"); // Monday

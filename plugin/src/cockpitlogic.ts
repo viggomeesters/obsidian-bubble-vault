@@ -122,10 +122,11 @@ export function sortDossiers<T>(
 	sort: DossierSort,
 	dateOf?: (item: T) => string,
 ): { key: string; items: T[] }[] {
-	const first = new Map<string, string>();
+	// Per group, not per key: two dossiers may share a title.
+	const first = new Map<T[], string>();
 	if (sort === "date" && dateOf)
 		for (const g of groups)
-			first.set(g.key, g.items.map(dateOf).filter(Boolean).sort()[0] ?? "9999");
+			first.set(g.items, g.items.map(dateOf).filter(Boolean).sort()[0] ?? "9999");
 	const order = (
 		a: { key: string; items: T[] },
 		b: { key: string; items: T[] },
@@ -133,7 +134,8 @@ export function sortDossiers<T>(
 		if (sort === "name-desc") return byName(b.key, a.key);
 		if (sort === "count") return b.items.length - a.items.length;
 		if (sort === "count-asc") return a.items.length - b.items.length;
-		if (sort === "date") return (first.get(a.key) ?? "").localeCompare(first.get(b.key) ?? "");
+		if (sort === "date")
+			return (first.get(a.items) ?? "").localeCompare(first.get(b.items) ?? "");
 		return 0;
 	};
 	return [...groups].sort(
