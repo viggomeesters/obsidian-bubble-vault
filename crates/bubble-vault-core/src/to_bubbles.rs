@@ -193,7 +193,11 @@ pub fn note_to_bubbles(
     }
     let mut out = kept.join("\n");
 
-    let mut day = request.daily.filter(|_| by_heading);
+    // A daily of a day still to come is written today.
+    let mut day = request
+        .daily
+        .filter(|_| by_heading)
+        .map(|d| d.min(request.at.date));
     for group in &groups {
         let body = group
             .parts
@@ -205,7 +209,7 @@ pub fn note_to_bubbles(
             Some(label) if !label.is_empty() => format!("**{label}**\n\n{body}"),
             _ => body,
         };
-        let own_time = day
+        let mut own_time = day
             .and(group.label.as_ref())
             .and(leading_time(&text_start(&group.parts, &lines)));
         loop {
@@ -233,7 +237,9 @@ pub fn note_to_bubbles(
                 // The timeline already runs past the day of the note: the
                 // bubble joins its newest day.
                 Err(ActivityError::DayOutOfOrder { newest }) if day.is_some_and(|d| d < newest) => {
-                    day = Some(newest)
+                    // A time in the text belongs to the day of the note.
+                    day = Some(newest);
+                    own_time = None;
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -268,7 +274,8 @@ fn text_start(parts: &[Block], lines: &[&str]) -> String {
 fn leading_time(line: &str) -> Option<Time> {
     let (clock, _) = line.split_once(' ').unwrap_or((line, ""));
     let (hour, minute) = clock.split_once(':')?;
-    if !(1..=2).contains(&hour.len()) || minute.len() != 2 {
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if !(1..=2).contains(&hour.len()) || minute.len() != 2 || !digits(hour) || !digits(minute) {
         return None;
     }
     let (hour, minute) = (hour.parse().ok()?, minute.parse().ok()?);
@@ -277,12 +284,13 @@ fn leading_time(line: &str) -> Option<Time> {
 
 /// The line ranges of the `##` and deeper headings above the Activity
 /// section that `gone` leaves without text: something below the heading
-/// moved, and nothing but headings is left until the next heading of its
-/// level or higher.
+/// moved, and nothing is left until the next heading of its level or
+/// higher. A deeper heading that stays keeps the headings above it.
 fn emptied_headings(blocks: &[Scanned], gone: &[(usize, usize)]) -> Vec<(usize, usize)> {
     let moved = |b: &Scanned| gone.contains(&(b.inner.start, b.inner.end));
-    let mut out = Vec::new();
-    for (at, block) in blocks.iter().enumerate() {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    // Innermost first: a heading below is decided before the one above it.
+    for (at, block) in blocks.iter().enumerate().rev() {
         let Some((level, _)) = block.heading else {
             continue;
         };
@@ -293,7 +301,12 @@ fn emptied_headings(blocks: &[Scanned], gone: &[(usize, usize)]) -> Vec<(usize, 
             .iter()
             .take_while(|b| !b.activity && b.heading.is_none_or(|(l, _)| l > level))
             .collect();
-        if below.iter().any(|b| moved(b)) && below.iter().all(|b| b.heading.is_some() || moved(b)) {
+        let left = |b: &Scanned| match b.heading {
+            Some(_) => out.contains(&(b.inner.start, b.inner.end)),
+            None => moved(b),
+        };
+        let empty = below.iter().any(|b| moved(b)) && below.iter().all(|b| left(b));
+        if empty {
             out.push((block.inner.start, block.inner.end));
         }
     }
@@ -663,6 +676,19 @@ mod tests {
             moved.note,
             "---\ntype: note\n---\n\n## Today\n\n### Notes\n\n> [!info] stays\n\n## Tomorrow\n\n## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> Loose line.\n>\n> *16:30 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> **Yesterday**\n>\n> - [x] Sam\n>\n> - Kim\n>\n> *16:30 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> **Today · Meetings**\n>\n> 14:00 Call with Robin\n> - [ ] Prepare\n>\n> *14:00 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> **Today · Notes**\n>\n> A thought.\n>\n> *16:30 · Alex · Note to Bubbles*\n"
         );
+        // An empty subheading keeps the heading above it.
+        let nested = daily(
+            "## A\n\nKeep\n\n## B\n\n### C\n\nText\n\n### D\n\n## E\n",
+            "2026-12-02T16:30",
+        )
+        .unwrap();
+        assert!(
+            nested
+                .note
+                .starts_with("## B\n\n### D\n\n## E\n\n## Activity\n"),
+            "{}",
+            nested.note
+        );
         // A second run finds nothing: the headings that are left are empty.
         assert_eq!(
             daily(&moved.note, "2026-12-02T17:00"),
@@ -688,6 +714,21 @@ mod tests {
         assert!(moved.note.ends_with(
             "> [!activity-day|2026-12-04] Friday 4 December 2026\n\n> [!activity-message|human] Alex\n> **Today**\n>\n> More.\n>\n> *— · Alex · Note to Bubbles*\n"
         ));
+        // There a time in the text is not the time of the bubble.
+        let moved = daily(&later.replace("More.", "8:00 More."), "2026-12-05T10:00").unwrap();
+        assert!(
+            moved
+                .note
+                .ends_with("> 8:00 More.\n>\n> *— · Alex · Note to Bubbles*\n")
+        );
+        // A daily of a later day is written today, so New bubble keeps working.
+        let moved = daily("## Plan\n\n+1:30 no time\n", "2026-11-30T09:00").unwrap();
+        assert!(
+            moved.note.contains("> [!activity-day|2026-11-30]"),
+            "{}",
+            moved.note
+        );
+        assert!(moved.note.contains("*09:00 · Alex"), "{}", moved.note);
     }
 
     #[test]

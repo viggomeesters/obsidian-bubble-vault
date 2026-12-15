@@ -200,6 +200,10 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         let Some(kind) = note_kind(profile, path) else {
             continue;
         };
+        // A daily is a loose file: no buttons, no blocks.
+        if kind == NoteKind::Daily {
+            continue;
+        }
         let folder = split(path).0;
         shortcuts(profile, snapshot, path, folder, text, &mut out);
         if kind == NoteKind::Wiki && !in_event_package(path) {
@@ -878,6 +882,9 @@ mod tests {
             assert_eq!(note_kind(&p, path), None, "{path}");
         }
         assert_eq!(note_kind(&p, "daily/daily.md"), Some(NoteKind::Navigation));
+        // No buttons or blocks are asked of it.
+        let s = snap("daily/2026-12-02.md", "## Today\n\nText.\n", None);
+        assert!(check(&p, &s).is_empty());
         let mut ignored = Profile::default();
         ignored.folders.ignore = vec!["daily".into()];
         assert_eq!(note_kind(&ignored, "daily/2026-12-02.md"), None);
