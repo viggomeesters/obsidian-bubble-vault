@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-15
+
 ### Added
 
 - The popups of Quick note, Quick task, New task, Add bubble, Add event and the optional reason of a status or date change take a pasted screenshot: it shows as a thumbnail you can remove, and on save it becomes an attachment embedded with the text (#316).
@@ -340,7 +342,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.9.1...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.10.0...HEAD
+[2.10.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.9.1...2.10.0
 [2.9.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.9.0...2.9.1
 [2.9.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.8.0...2.9.0
 [2.8.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.7.1...2.8.0
