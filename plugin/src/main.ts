@@ -1788,8 +1788,9 @@ class ActionsView extends ItemView {
 		const today = todayText();
 		const path = file?.path ?? "";
 		const isEvent = kind === "event";
+		// Only an event is a task here: a template with task fields is not.
 		const task =
-			profile && file && info?.isTask
+			profile && file && isEvent && info?.isTask
 				? taskRef(this.app, profile.info.taskStates, file, info, owner)
 				: null;
 
@@ -1823,7 +1824,9 @@ class ActionsView extends ItemView {
 			run: ((event: MouseEvent) => void) | null,
 			why = "",
 		) => {
-			const el = parent.createEl("button", { cls: "bv-tile", attr: { "aria-label": hint } });
+			// The name a screen reader hears holds the label on the tile.
+			const name = hint.startsWith(label) ? hint : `${label}: ${hint}`;
+			const el = parent.createEl("button", { cls: "bv-tile", attr: { "aria-label": name } });
 			setIcon(el.createSpan({ cls: "bv-action-icon" }), icon);
 			el.createSpan({ cls: "bv-action-label", text: label });
 			el.toggleClass("is-off", !run);
@@ -1833,7 +1836,7 @@ class ActionsView extends ItemView {
 		};
 		const section = (title: string, columns: number) => {
 			root.createDiv({ cls: "bv-section-title", text: title });
-			const tiles = root.createDiv({ cls: "bv-tiles" });
+			const tiles = root.createDiv({ cls: "bv-tile-row" });
 			tiles.setCssProps({ "--bv-tiles": String(columns) });
 			return tiles;
 		};
@@ -2045,7 +2048,7 @@ class ActionsView extends ItemView {
 			);
 			const status = facts.createEl("button", {
 				cls: "bv-chip",
-				attr: { "aria-label": text.menuStatus },
+				attr: { "aria-label": `${text.menuStatus}: ${task.status || "—"}` },
 			});
 			if (task.state) status.dataset.state = task.state;
 			status.createSpan({ text: task.status || "—" });
@@ -2055,7 +2058,10 @@ class ActionsView extends ItemView {
 			);
 			facts.createDiv({ cls: "bv-facts-gap" });
 			const fact = (icon: string, day: string, hint: string, run: (e: MouseEvent) => void) => {
-				const el = facts.createEl("button", { cls: "bv-fact", attr: { "aria-label": hint } });
+				const el = facts.createEl("button", {
+					cls: "bv-fact",
+					attr: { "aria-label": `${hint}: ${shortDate(day, text.locale)}` },
+				});
 				setIcon(el.createSpan({ cls: "bv-action-icon" }), icon);
 				el.createSpan({ text: shortDate(day, text.locale) });
 				el.toggleClass("is-late", !task.closed && !!day && day < today);
@@ -2075,7 +2081,7 @@ class ActionsView extends ItemView {
 				}),
 			);
 
-			const tiles = root.createDiv({ cls: "bv-tiles" });
+			const tiles = root.createDiv({ cls: "bv-tile-row" });
 			tiles.setCssProps({ "--bv-tiles": "4" });
 			const start = quick.start;
 			// Why a dimmed tile does nothing: a closed task comes first.
@@ -2087,7 +2093,11 @@ class ActionsView extends ItemView {
 				"Start",
 				text.start,
 				start ? why(text.start, (r) => startTask(this.plugin, task, start, r)) : null,
-				off("it is already started."),
+				off(
+					targets.start
+						? "it is already started."
+						: "the profile has no in-progress state.",
+				),
 			);
 			tile(
 				tiles,

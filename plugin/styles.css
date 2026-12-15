@@ -461,7 +461,7 @@
 }
 
 /* The dossier of an event or task: named, or a warning when it has none. */
-.bv-dossier {
+.bv-sidebar .bv-dossier {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -565,7 +565,7 @@
 }
 
 /* Tiles: the same square button in This note and in Task. */
-.bv-tiles {
+.bv-tile-row {
   display: grid;
   grid-template-columns: repeat(var(--bv-tiles, 4), minmax(0, 1fr));
   gap: var(--size-4-2);

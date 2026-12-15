@@ -81,14 +81,14 @@ interface Answer {
 /** Run an action with its element marked busy. */
 export type Busy = (run: () => Promise<unknown>) => void;
 
-/** An action that first asks why (and a date when Tue Dec 15 12:04:11 PM CET 2026 is set). */
+/** An action that first asks why (and a date when `date` is set). */
 export type Why = (
 	title: string,
 	run: (reason: string, date: string) => Promise<unknown>,
 	date?: DateAsk,
 ) => () => void;
 
-/** Ask why (and a date when Tue Dec 15 12:04:11 PM CET 2026 is set); null when cancelled. */
+/** Ask why (and a date when `date` is set); null when cancelled. */
 function ask(
 	plugin: BubbleVaultPlugin,
 	text: ActionText,
