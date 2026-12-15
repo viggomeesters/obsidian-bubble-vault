@@ -7,12 +7,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/viggomeesters/obsidian-bubble-vault/releases/latest"><strong>Download the latest release</strong></a> · <a href="docs/install.md">Install guide</a>
+  <a href="https://community.obsidian.md/plugins/bubble-vault"><strong>Get it in the Obsidian community directory</strong></a> · <a href="https://github.com/viggomeesters/obsidian-bubble-vault/releases/latest">Download the latest release</a> · <a href="docs/install.md">Install guide</a>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a78bfa"></a>
-  <a href="CHANGELOG.md"><img alt="Version 2.6.2" src="https://img.shields.io/badge/version-2.6.2-60a5fa"></a>
+  <a href="CHANGELOG.md"><img alt="Latest release" src="https://img.shields.io/github/v/release/viggomeesters/obsidian-bubble-vault?label=version&color=60a5fa"></a>
 </p>
 
 ## See it
