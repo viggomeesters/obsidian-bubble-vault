@@ -727,10 +727,16 @@ export default class BubbleVaultPlugin extends Plugin {
 	/** The screenshots pasted with a new note, as one bubble in that note. */
 	async attach(toml: string, file: TFile, images: ClipboardImage[], source: string): Promise<void> {
 		if (!images.length) return;
-		const embeds = await this.saveImages(images, file.path);
-		await this.app.vault.process(file, (note) =>
-			core.addBubble(toml, note, stamp(new Date()), embeds.join("\n\n"), source),
-		);
+		// The note is there already: a failure here must not stop what follows.
+		try {
+			const embeds = await this.saveImages(images, file.path);
+			await this.app.vault.process(file, (note) =>
+				core.addBubble(toml, note, stamp(new Date()), embeds.join("\n\n"), source),
+			);
+		} catch (error) {
+			void logError("attach", error, file.path);
+			new Notice(`Bubble Vault: a screenshot could not be saved in ${file.basename}.`);
+		}
 	}
 
 	/** Pasted images, or else pasted text, as one new bubble. */
