@@ -56,6 +56,8 @@ Every button first opens a small popup that asks why (required); a screenshot pa
 
 The text popups of Quick note, Quick task, New task, Add bubble, Add event and the optional reason of a status or date change take a pasted screenshot too. With an existing note it is embedded below the text in the same bubble; with a new note it becomes a bubble of its own in that note.
 
+Vault files dropped on a note become one bubble that links to them: on an event or a daily anywhere, on a dossier anywhere in reading view and under Activity in the editor (elsewhere the editor inserts its own link). A dragged folder stands for its folder note, `folder/folder.md`; a folder without one is skipped with a notice. The drag is read from the app's drag manager, so it works from the file explorer and from any list that starts a file drag the same way.
+
 ## Task views in Bases
 
 Bubble Vault adds two view types to Bases. Add them to a base that filters your tasks (for example `type == "task"`):

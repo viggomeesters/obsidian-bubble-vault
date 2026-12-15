@@ -57,6 +57,7 @@ import {
 	type ClipboardImage,
 	clipboardImages,
 } from "./images.ts";
+import { type Dragged, dropLinks } from "./drops.ts";
 import { hotkeyLabel, submitOnEnter } from "./keys.ts";
 import { pasteShots, type Shots } from "./shots.ts";
 import { checkReport, fixState, looseMessage } from "./state.ts";
@@ -316,6 +317,34 @@ export default class BubbleVaultPlugin extends Plugin {
 			evt.preventDefault();
 			void this.pasteBubble(images, text, view.file.path);
 		});
+		// Drop vault files (from the file explorer or another file list) on an
+		// event or a daily, or under Activity of a dossier, and they become one
+		// bubble that links to them. Capture: the editor and the workspace
+		// would take the drop first.
+		this.registerDomEvent(
+			activeDocument,
+			"dragover",
+			(evt) => {
+				if (!this.dropTarget(evt)) return;
+				// Without this a dragged folder may not be dropped at all.
+				evt.preventDefault();
+				evt.stopPropagation();
+				if (evt.dataTransfer) evt.dataTransfer.dropEffect = "link";
+			},
+			{ capture: true },
+		);
+		this.registerDomEvent(
+			activeDocument,
+			"drop",
+			(evt) => {
+				const drop = this.dropTarget(evt);
+				if (!drop) return;
+				evt.preventDefault();
+				evt.stopPropagation();
+				void this.dropBubble(drop.items, drop.path);
+			},
+			{ capture: true },
+		);
 		this.app.workspace.onLayoutReady(() => void this.profile());
 		// Keep the cached profile current for the paste handlers.
 		this.registerEvent(this.app.workspace.on("file-open", () => void this.profile()));
@@ -748,6 +777,59 @@ export default class BubbleVaultPlugin extends Plugin {
 		} catch (error) {
 			fail(error);
 		}
+	}
+
+	/**
+	 * The note a drag of vault files would become a bubble in, with what is
+	 * dragged; null when the drop is not ours to take.
+	 */
+	dropTarget(evt: DragEvent): { path: string; items: Dragged[] } | null {
+		if (evt.defaultPrevented || this.toml === null) return null;
+		const into = evt.target;
+		if (!(into instanceof Node)) return null;
+		const items = draggedItems(this.app);
+		if (!items.length) return null;
+		const view = this.app.workspace
+			.getLeavesOfType("markdown")
+			.map((leaf) => leaf.view)
+			.find((v): v is MarkdownView => v instanceof MarkdownView && v.contentEl.contains(into));
+		if (!view?.file) return null;
+		// Properties and the title take a dropped file themselves.
+		const el = into.instanceOf(HTMLElement) ? into : into.parentElement;
+		if (el?.closest("input, textarea, .metadata-container, .inline-title")) return null;
+		const kind = core.noteKind(this.toml, view.file.path);
+		const path = view.file.path;
+		// Nothing to link to and nothing to report (the note dragged onto itself).
+		if (!items.some((item) => item.folder || item.path !== path)) return null;
+		if (kind === "event" || kind === "daily") return { path, items };
+		if (kind !== "wiki") return null;
+		// A dossier in reading view takes it anywhere, as it does a paste; in
+		// the editor only under Activity, so a link can still go in the text.
+		if (view.getMode() === "preview") return { path, items };
+		const line = lineAt(view.editor, evt);
+		if (line === null) return null;
+		// A drag asks this many times a second: the answer for a line is kept briefly.
+		const key = `${path}:${line}`;
+		const now = Date.now();
+		if (this.dropLine?.key !== key || now - this.dropLine.at > 1000) {
+			const heading = core.loadProfile(this.toml).heading;
+			this.dropLine = { key, at: now, activity: inActivity(view.editor.getValue(), line, heading) };
+		}
+		return this.dropLine.activity ? { path, items } : null;
+	}
+
+	private dropLine: { key: string; at: number; activity: boolean } | null = null;
+
+	/** Dropped vault files as one new bubble that links to them. */
+	async dropBubble(items: Dragged[], path: string): Promise<void> {
+		const { paths, missing } = dropLinks(items, path, (p) => this.app.vault.getFileByPath(p) !== null);
+		if (missing.length)
+			new Notice(`Bubble Vault: no folder note in ${missing.map((m) => `"${m}"`).join(", ")}.`);
+		const links = paths.flatMap((p) => {
+			const file = this.app.vault.getFileByPath(p);
+			return file ? [this.app.fileManager.generateMarkdownLink(file, path)] : [];
+		});
+		if (links.length) await this.addBubble(links.join("\n\n"), path, false);
 	}
 
 	/**
@@ -1454,6 +1536,38 @@ function navigationTiles(block: HTMLElement, icon: string): void {
 		setIcon(span, icon);
 		link.prepend(span);
 	}
+}
+
+/**
+ * The vault files and folders of the drag in progress. Obsidian keeps them in
+ * its drag manager (not in the public API); a drag from outside has none.
+ */
+function draggedItems(app: App): Dragged[] {
+	const dragging = (
+		app as unknown as { dragManager?: { draggable?: { type?: unknown; file?: unknown; files?: unknown } | null } }
+	).dragManager?.draggable;
+	if (!dragging) return [];
+	const found =
+		dragging.type === "files" && Array.isArray(dragging.files)
+			? (dragging.files as unknown[])
+			: dragging.type === "file" || dragging.type === "folder"
+				? [dragging.file]
+				: [];
+	return found.flatMap((item) =>
+		item instanceof TFile || item instanceof TFolder
+			? [{ path: item.path, folder: item instanceof TFolder }]
+			: [],
+	);
+}
+
+/** The editor line under the mouse, or null when the editor cannot tell. */
+function lineAt(editor: Editor, evt: MouseEvent): number | null {
+	const cm = (
+		editor as unknown as { cm?: { posAtCoords?: (at: { x: number; y: number }) => number | null } }
+	).cm;
+	if (typeof cm?.posAtCoords !== "function") return null;
+	const offset = cm.posAtCoords({ x: evt.clientX, y: evt.clientY });
+	return offset === null ? null : editor.offsetToPos(offset).line;
 }
 
 /** Node's file reading and home folder on desktop; null on mobile. */
