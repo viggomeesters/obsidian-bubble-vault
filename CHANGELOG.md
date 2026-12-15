@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-15
+
 ### Changed
 
 - Sidebar: one layout for every kind of note, with the cockpit's task buttons. The open note is a card with its kind and name, its dossier, the Fix state next to New bubble / New event / New wiki, and the AI button. This note has three tiles (New task, Sub task, To task / To note) and a task gets done, status, plan date and deadline with Start, Today, Plan and Wait. A part that does not apply stays in place, dimmed; a click says why. More is gone: nothing is folded away, and Check of the folder or the vault moved to the footer (#328).
@@ -362,7 +364,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.11.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.12.0...HEAD
+[2.12.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.11.0...2.12.0
 [2.11.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.10.0...2.11.0
 [2.10.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.9.1...2.10.0
 [2.9.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.9.0...2.9.1
