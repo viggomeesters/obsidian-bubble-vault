@@ -25,6 +25,7 @@ import {
 	VIEWS,
 	type CockpitItem,
 	type Focus,
+	type DossierSort,
 	type Roles,
 	type View,
 	addDays,
@@ -39,6 +40,8 @@ import {
 	groupBy,
 	needsLook,
 	planPassed,
+	SORTS,
+	sortDossiers,
 } from "./cockpitlogic.ts";
 import { vaultBase } from "./checker.ts";
 import { pasteShots, type Shots } from "./shots.ts";
@@ -61,6 +64,8 @@ export interface CockpitState {
 	area: Area;
 	view: View;
 	span: Span;
+	/** The order of the dossiers in Tasks ▸ Dossier and in Events. */
+	sort: DossierSort;
 }
 
 const AREAS: Area[] = ["tasks", "events", "dossiers"];
@@ -93,6 +98,16 @@ const TEXT = {
 		} satisfies Record<Area, string>,
 		eventsEmpty: "Every event is processed into its wiki.",
 		eventsHint: "Events not yet processed into their dossier's wiki.",
+		sort: "Sort dossiers",
+		sorts: {
+			name: "Name A–Z",
+			"name-desc": "Name Z–A",
+			count: (items: string) => `Most ${items}`,
+			"count-asc": (items: string) => `Fewest ${items}`,
+			date: "Earliest date",
+		} satisfies Record<DossierSort, string | ((items: string) => string)>,
+		sortTasks: "tasks",
+		sortEvents: "events",
 		aiPrompt: "Copy the AI prompt to process these events",
 		taskPrompt: "Copy the AI prompt to pick up this task; plan today when overdue or undated",
 		taskPromptStart: "Copy the AI prompt and start this task; plan today when overdue or undated",
@@ -307,6 +322,8 @@ export interface Dossier {
 class Cockpit {
 	private view: View = "focus";
 	private span: Span = "week";
+	/** The order of the dossiers; by name, so a dossier keeps its place as tasks close. */
+	private sort: DossierSort = "name";
 	/** A day in the week or month the calendar shows; "" = today. */
 	private anchor = "";
 	/** Dossiers: every wiki instead of the active ones, and the filter text. */
@@ -333,7 +350,7 @@ class Cockpit {
 	constructor(
 		private readonly plugin: BubbleVaultPlugin,
 		private readonly root: HTMLElement,
-		/** Called when the area, view or span changes, so the leaf keeps it. */
+		/** Called when the area, view, span or sort changes, so the leaf keeps it. */
 		private readonly remember: () => void = () => {},
 	) {}
 
@@ -342,13 +359,14 @@ class Cockpit {
 	}
 
 	get state(): CockpitState {
-		return { area: this.area, view: this.view, span: this.span };
+		return { area: this.area, view: this.view, span: this.span, sort: this.sort };
 	}
 
 	set state(state: Partial<CockpitState>) {
 		if (state.area && AREAS.includes(state.area)) this.area = state.area;
 		if (state.view && VIEWS.includes(state.view)) this.view = state.view;
 		if (state.span === "week" || state.span === "month") this.span = state.span;
+		if (state.sort && SORTS.includes(state.sort)) this.sort = state.sort;
 	}
 
 	/** Change what is shown, remember it and draw again. */
@@ -659,7 +677,8 @@ class Cockpit {
 
 	/** The views of the Tasks area as a segmented switch. */
 	private views(text: Text): void {
-		const bar = this.root.createDiv({
+		const line = this.root.createDiv({ cls: "bv-ck-viewline" });
+		const bar = line.createDiv({
 			cls: "bv-ck-views",
 			attr: { role: "group", "aria-label": "View" },
 		});
@@ -674,21 +693,53 @@ class Cockpit {
 			b.createSpan({ text: text.views[view] });
 			b.addEventListener("click", () => this.go(() => (this.view = view)));
 		}
+		if (this.view === "dossier") this.sorter(line, text, text.sortTasks);
 	}
 
-	/** Unprocessed events per dossier: largest first, newest event first. */
+	/** The menu that picks the order of the dossiers; `items` names what a dossier holds. */
+	private sorter(parent: HTMLElement, text: Text, items: string): void {
+		const label = parent.createEl("label", { cls: "bv-ck-sort" });
+		setIcon(label.createSpan({ cls: "bv-ck-sort-icon" }), "arrow-up-down");
+		const select = label.createEl("select", {
+			cls: "dropdown",
+			attr: { "aria-label": text.sort },
+		});
+		setTooltip(label, text.sort);
+		for (const sort of SORTS) {
+			const name = text.sorts[sort];
+			select.createEl("option", {
+				value: sort,
+				text: typeof name === "string" ? name : name(items),
+			});
+		}
+		select.value = this.sort;
+		select.addEventListener("change", () => {
+			const sort = SORTS.find((s) => s === select.value);
+			if (!sort) return;
+			this.sort = sort;
+			this.remember();
+			// The redraw makes a new menu: the keyboard stays on it.
+			void this.render().then(() =>
+				this.root.querySelector<HTMLSelectElement>(".bv-ck-sort select")?.focus(),
+			);
+		});
+	}
+
+	/** Unprocessed events per dossier in the chosen order, newest event first. */
 	private drawEvents(text: Text, events: CockpitEvent[]): void {
 		if (!events.length) {
 			this.root.createDiv({ cls: "bv-ck-empty", text: text.eventsEmpty });
 			return;
 		}
-		this.root.createDiv({ cls: "bv-ck-hint", text: text.eventsHint });
+		const line = this.root.createDiv({ cls: "bv-ck-viewline" });
+		line.createDiv({ cls: "bv-ck-hint", text: text.eventsHint });
+		this.sorter(line, text, text.sortEvents);
 		const groups = new Map<string, CockpitEvent[]>();
 		for (const e of events) groups.set(e.owner, [...(groups.get(e.owner) ?? []), e]);
-		const ordered = [...groups.entries()].sort(
-			([, a], [, b]) => b.length - a.length || a[0].dossier.localeCompare(b[0].dossier),
-		);
-		for (const [owner, items] of ordered) {
+		// Sorted on the title of the dossier; two dossiers may share one.
+		const titled = [...groups.values()].map((items) => ({ key: items[0].dossier, items }));
+		for (const { items } of sortDossiers(titled, this.sort, (e) => e.day)) {
+			const owner = items[0].owner;
 			const section = this.section(`events-${owner}`, items[0].dossier, items.length, null, true);
 			const tools = section.head.createDiv({ cls: "bv-ck-section-tools" });
 			const tool = (icon: string, label: string, run: () => void) => {
@@ -1172,7 +1223,7 @@ class Cockpit {
 			}));
 		}
 		if (this.view === "dossier") {
-			return byDossier(open).map((g) => ({
+			return byDossier(open, this.sort).map((g) => ({
 				id: `dossier-${g.key}`,
 				title: g.key || text.inbox,
 				tone: null,

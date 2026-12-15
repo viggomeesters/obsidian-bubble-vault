@@ -13,6 +13,7 @@ import {
 	weekStart,
 	needsLook,
 	planPassed,
+	sortDossiers,
 } from "../src/cockpitlogic.ts";
 
 const roles = { waiting: "waiting", backlog: "backlog" };
@@ -86,22 +87,67 @@ test("groupBy keeps the given order, drops empty groups and sorts by date", () =
 	);
 });
 
-test("byDossier puts the largest dossier first and the inbox last", () => {
-	const groups = byDossier([
+test("byDossier sorts by name unless told otherwise, the inbox last", () => {
+	const items = [
 		item({ dossier: "" }),
 		item({ dossier: "" }),
 		item({ dossier: "" }),
-		item({ dossier: "House" }),
-		item({ dossier: "Garden" }),
-		item({ dossier: "Garden" }),
-	]);
+		item({ dossier: "House", plan: "2026-12-20" }),
+		item({ dossier: "garden", plan: "2026-12-14" }),
+		item({ dossier: "garden", deadline: "2026-12-30" }),
+		item({ dossier: "Attic" }),
+		item({ dossier: "Attic" }),
+	];
+	const keys = (sort?: Parameters<typeof byDossier>[1]) =>
+		byDossier(items, sort).map((g) => g.key);
+	assert.deepEqual(keys(), ["Attic", "garden", "House", ""]);
+	assert.deepEqual(keys("name"), ["Attic", "garden", "House", ""]);
+	assert.deepEqual(keys("name-desc"), ["House", "garden", "Attic", ""]);
+	// Equal counts go by name.
+	assert.deepEqual(keys("count"), ["Attic", "garden", "House", ""]);
+	assert.deepEqual(keys("count-asc"), ["House", "Attic", "garden", ""]);
+	// A dossier without a date comes after those with one.
+	assert.deepEqual(keys("date"), ["garden", "House", "Attic", ""]);
+});
+
+test("byDossier by name stays in place when a dossier loses a task", () => {
+	const before = [
+		item({ dossier: "Beta" }),
+		item({ dossier: "Beta" }),
+		item({ dossier: "Alpha" }),
+		item({ dossier: "Alpha" }),
+		item({ dossier: "Alpha" }),
+	];
+	const after = before.slice(0, 3);
+	const keys = (list: CockpitItem[]) => byDossier(list).map((g) => g.key);
+	assert.deepEqual(keys(before), ["Alpha", "Beta"]);
+	assert.deepEqual(keys(after), ["Alpha", "Beta"]);
+});
+
+test("sortDossiers orders any groups, by name when there are no dates", () => {
+	const groups = [
+		{ key: "Phase 10", items: [1] },
+		{ key: "Phase 2", items: [1, 2] },
+		{ key: "", items: [1, 2, 3] },
+	];
+	const keys = (sort: Parameters<typeof sortDossiers>[1]) =>
+		sortDossiers(groups, sort).map((g) => g.key);
+	assert.deepEqual(keys("name"), ["Phase 2", "Phase 10", ""]);
+	assert.deepEqual(keys("count-asc"), ["Phase 10", "Phase 2", ""]);
+	assert.deepEqual(keys("date"), ["Phase 2", "Phase 10", ""]);
+	// The list handed in keeps its order.
+	assert.deepEqual(groups.map((g) => g.key), ["Phase 10", "Phase 2", ""]);
+});
+
+test("sortDossiers by date keeps two dossiers with one title apart", () => {
+	const groups = [
+		{ key: "Notes", items: ["2026-12-01"] },
+		{ key: "Other", items: ["2026-06-01"] },
+		{ key: "Notes", items: ["2026-01-01"] },
+	];
 	assert.deepEqual(
-		groups.map((g) => [g.key, g.items.length]),
-		[
-			["Garden", 2],
-			["House", 1],
-			["", 3],
-		],
+		sortDossiers(groups, "date", (d) => d).map((g) => g.items[0]),
+		["2026-01-01", "2026-06-01", "2026-12-01"],
 	);
 });
 
