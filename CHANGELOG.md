@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-16
+
 ### Added
 
 - Plugin API for other plugins: `app.plugins.getPlugin("bubble-vault")?.api` with `version` (1.0.0), `eventPath`, `createEvent`, `addBubble` and `createWiki`. Events come from the vault's profile like Add makes them, with the caller's properties; nothing is overwritten and every call is logged. `wiki: false` marks an event that needs no wiki processing (`wiki_status: "skip"`): it stays out of the cockpit's Events, the AI prompt and the open count of new events Bases. See [docs/plugin-api.md](docs/plugin-api.md) (#245).
@@ -372,7 +374,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.12.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.13.0...HEAD
+[2.13.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.12.0...2.13.0
 [2.12.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.11.0...2.12.0
 [2.11.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.10.0...2.11.0
 [2.10.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.9.1...2.10.0
