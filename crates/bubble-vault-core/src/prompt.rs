@@ -138,6 +138,8 @@ pub struct Prompt {
 /// True when `text` records that the event was processed.
 pub fn is_processed(text: &str) -> bool {
     frontmatter::get(text, "processed").is_some_and(|v| !v.trim().is_empty())
+        || frontmatter::get(text, "wiki_status")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case(crate::api::WIKI_SKIP))
 }
 
 /// The nearest wiki above the folder note `note`, not counting itself. A
@@ -510,6 +512,17 @@ mod tests {
         assert_eq!(
             build(&Profile::default(), &s, sub),
             Err(PromptError::NotWikiOrEvent(sub.into()))
+        );
+    }
+
+    #[test]
+    fn an_event_that_needs_no_wiki_processing_gets_no_prompt() {
+        assert!(is_processed("---\nwiki_status: \"skip\"\n---\n"));
+        assert!(!is_processed("---\nwiki_status: pending\n---\n"));
+        let s = snap(&[(E1, "---\nwiki_status: skip\n---\n")]);
+        assert_eq!(
+            build(&Profile::default(), &s, WIKI),
+            Err(PromptError::NothingToProcess(WIKI.into()))
         );
     }
 }

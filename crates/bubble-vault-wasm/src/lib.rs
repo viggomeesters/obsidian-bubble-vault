@@ -1032,3 +1032,111 @@ pub fn profile_set(toml: &str, key: &str, value_json: &str) -> Result<String, Js
 pub fn example_profile() -> String {
     include_str!("../../../examples/profile.toml").to_string()
 }
+
+/// A frontmatter value of the plugin API: text, number, boolean or a list
+/// of those. `null` is refused, as are objects.
+fn api_value(key: &str, v: &Value) -> Result<bubble_vault_core::api::Value, JsError> {
+    use bubble_vault_core::api::Value as V;
+    Ok(match v {
+        Value::String(s) => V::Text(s.clone()),
+        Value::Bool(b) => V::Bool(*b),
+        Value::Number(n) => V::Number(
+            n.as_f64()
+                .ok_or_else(|| JsError::new(&format!("frontmatter {key}: not a number")))?,
+        ),
+        Value::Array(items) => V::List(
+            items
+                .iter()
+                .map(|i| match i {
+                    Value::Array(_) => Err(JsError::new(&format!(
+                        "frontmatter {key}: a list holds no lists"
+                    ))),
+                    i => api_value(key, i),
+                })
+                .collect::<Result<_, _>>()?,
+        ),
+        _ => {
+            return Err(JsError::new(&format!(
+                "frontmatter {key}: text, number, boolean or a list of those"
+            )));
+        }
+    })
+}
+
+/// The plugin API's new event (`docs/plugin-api.md`): `request` is JSON
+/// `{ title, parent, name?, at, source, author?, base?, frontmatter? (pairs),
+/// bubble?, wiki }`, `taken` the vault's folders, `files` its files. Returns
+/// `{ "path": …, "content": … }`.
+#[wasm_bindgen(js_name = planEvent)]
+pub fn plan_event(
+    toml: &str,
+    request: &str,
+    taken: Vec<String>,
+    files: Vec<String>,
+) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let r: Value = serde_json::from_str(request).map_err(|e| JsError::new(&e.to_string()))?;
+    let text = |key: &str| r.get(key).and_then(Value::as_str);
+    let need = |key: &str| text(key).ok_or_else(|| JsError::new(&format!("{key} is required")));
+    let mut frontmatter = Vec::new();
+    // `[[key, value], …]`, in the caller's order.
+    if let Some(pairs) = r.get("frontmatter").and_then(Value::as_array) {
+        for pair in pairs {
+            let (Some(key), Some(value)) = (pair.get(0).and_then(Value::as_str), pair.get(1))
+            else {
+                return Err(JsError::new("frontmatter: pairs of key and value"));
+            };
+            frontmatter.push((key.to_string(), api_value(key, value)?));
+        }
+    }
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let event = bubble_vault_core::api::NewEvent {
+        title: need("title")?,
+        parent: text("parent").unwrap_or(""),
+        name: text("name"),
+        at: at(&p, need("at")?)?,
+        author: text("author")
+            .filter(|a| !a.trim().is_empty())
+            .unwrap_or(&p.author),
+        source: need("source")?,
+        base: text("base"),
+        frontmatter: &frontmatter,
+        bubble: text("bubble"),
+        wiki: r.get("wiki").and_then(Value::as_bool).unwrap_or(true),
+        files: &files,
+    };
+    let change = bubble_vault_core::api::plan_event(&p, &event, |f| taken.iter().any(|t| t == f))
+        .map_err(|e| JsError::new(&e.to_string()))?;
+    match change {
+        Change::Create { path, content } => {
+            Ok(json!({ "path": path, "content": content }).to_string())
+        }
+        _ => Err(JsError::new("the event planned an unexpected change")),
+    }
+}
+
+/// A human bubble by `author` (the profile's author when empty): the
+/// plugin API's `addBubble`.
+#[wasm_bindgen(js_name = addBubbleBy)]
+pub fn add_bubble_by(
+    toml: &str,
+    note: &str,
+    at_text: &str,
+    text: &str,
+    source: &str,
+    author: &str,
+) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let bubble = Bubble {
+        at: at(&p, at_text)?,
+        speaker: Speaker::Human,
+        author: if author.trim().is_empty() {
+            &p.author
+        } else {
+            author
+        },
+        source,
+        text,
+    };
+    activity::add_bubble(&p, note, &bubble).map_err(|e| JsError::new(&e.to_string()))
+}

@@ -181,6 +181,14 @@ export const core = {
   loadProfile(toml: string): ProfileInfo {
     return JSON.parse(init().loadProfile(toml)) as ProfileInfo;
   },
+  /** The plugin API's new event (`api::plan_event`); `request` is JSON from `eventJson`. */
+  planEvent(toml: string, request: string, taken: string[], files: string[]): { path: string; content: string } {
+    return JSON.parse(init().planEvent(toml, request, taken, files)) as { path: string; content: string };
+  },
+  /** A human bubble by `author` (empty: the profile's author). */
+  addBubbleBy(toml: string, note: string, at: string, text: string, source: string, author: string): string {
+    return init().addBubbleBy(toml, note, at, text, source, author);
+  },
   addBubble(toml: string, note: string, at: string, text: string, source: string): string {
     return init().addBubble(toml, note, at, text, source, false);
   },

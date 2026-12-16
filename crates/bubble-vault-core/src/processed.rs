@@ -20,6 +20,10 @@ pub fn pending(
         return false;
     }
     let plain = |key: &str| value(key).map(|v| v.trim().trim_matches(['"', '\'']).to_string());
+    // An event that needs no wiki processing (see `api::WIKI_SKIP`).
+    if plain("wiki_status").is_some_and(|v| v.eq_ignore_ascii_case(crate::api::WIKI_SKIP)) {
+        return false;
+    }
     if !plain("wiki_status").is_some_and(|v| v.eq_ignore_ascii_case("processed")) {
         return true;
     }
@@ -127,6 +131,12 @@ mod tests {
         assert!(pending(&p, ev, fm(&[])));
         assert!(pending(&p, ev, fm(&[("wiki_status", "pending")])));
         assert!(!pending(&p, ev, fm(&[("wiki_status", "processed")])));
+        assert!(!pending(&p, ev, fm(&[("wiki_status", "skip")])));
+        assert!(!pending(
+            &p,
+            ev,
+            fm(&[("wiki_status", "\"skip\""), ("updated", "2026-12-05")])
+        ));
         assert!(!pending(
             &p,
             ev,
