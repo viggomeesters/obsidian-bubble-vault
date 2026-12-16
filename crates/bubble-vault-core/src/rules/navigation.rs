@@ -40,6 +40,9 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                 missing_children(profile, snapshot, &files, &index, path, text, &mut out);
                 dead_links(profile, &index, path, text, &mut out);
             }
+            // Also for a folder note inside an event package: it owns no
+            // events (see `layout::is_wiki`), but its children must still be
+            // reachable from it, so this rule stays on there on purpose.
             Some(NoteKind::Wiki) => {
                 wiki_missing_children(profile, snapshot, &index, path, text, &mut out)
             }
@@ -597,5 +600,38 @@ mod tests {
             .collect();
         assert_eq!(f.len(), 1);
         assert!(f[0].fix.is_none());
+    }
+
+    #[test]
+    fn a_folder_note_inside_an_event_package_still_links_its_children() {
+        // Deliberate: such a note owns no events, but its subfolders must
+        // stay reachable from it.
+        let sub = "dossiers/house/20261129-interior/kitchen/kitchen.md";
+        let s = snap(
+            &[
+                (
+                    "dossiers/house/20261129-interior/20261129-interior.md",
+                    "# Interior\n",
+                ),
+                (sub, "# Kitchen\n"),
+                (
+                    "dossiers/house/20261129-interior/kitchen/tiles/tiles.md",
+                    "# Tiles\n",
+                ),
+            ],
+            &[
+                "dossiers/house/20261129-interior",
+                "dossiers/house/20261129-interior/kitchen",
+                "dossiers/house/20261129-interior/kitchen/tiles",
+            ],
+        );
+        let mut p = Profile::default();
+        p.rules
+            .insert(WIKI_MISSING_CHILD.into(), crate::profile::RuleMode::Report);
+        assert!(
+            check(&p, &s)
+                .iter()
+                .any(|f| f.rule == WIKI_MISSING_CHILD && f.path == sub)
+        );
     }
 }

@@ -6,7 +6,7 @@
 use crate::frontmatter;
 use crate::links::link_to;
 use crate::profile::Profile;
-use crate::rules::layout::{NoteKind, note_kind};
+use crate::rules::layout::{NoteKind, is_wiki, note_kind};
 use crate::rules::{EntryKind, Snapshot, join, split};
 
 /// The default prompt for a wiki.
@@ -141,7 +141,9 @@ pub fn is_processed(text: &str) -> bool {
 }
 
 /// The nearest wiki above the folder note `note`, not counting itself. A
-/// folder without its folder note is passed over.
+/// folder without its folder note is passed over, and so is a folder note
+/// inside an event package (it belongs to that event, see
+/// [`crate::rules::layout::is_wiki`]).
 fn wiki_above(profile: &Profile, snapshot: &Snapshot, note: &str) -> Option<String> {
     let mut folder = split(split(note).0).0;
     while !folder.is_empty() {
@@ -150,7 +152,7 @@ fn wiki_above(profile: &Profile, snapshot: &Snapshot, note: &str) -> Option<Stri
             .entries
             .iter()
             .any(|e| e.kind == EntryKind::File && e.path == candidate);
-        if exists && note_kind(profile, &candidate) == Some(NoteKind::Wiki) {
+        if exists && is_wiki(profile, &candidate) {
             return Some(candidate);
         }
         folder = split(folder).0;
@@ -167,7 +169,7 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
     };
     let unprocessed = |path: &str| snapshot.notes.get(path).is_none_or(|t| !is_processed(t));
     let (wiki, events, template) = match note_kind(profile, note) {
-        Some(NoteKind::Wiki) => {
+        Some(NoteKind::Wiki) if is_wiki(profile, note) => {
             let mut events: Vec<String> = snapshot
                 .entries
                 .iter()
@@ -474,6 +476,40 @@ mod tests {
         assert_eq!(
             tasks(&own, None, &list[..1], "2026-12-14"),
             "Do:\n- dossiers/house/20261201-fix/20261201-fix.md (dossier: dossiers/house/house.md)"
+        );
+    }
+
+    #[test]
+    fn a_folder_note_inside_an_event_package_is_no_wiki() {
+        let pkg = "dossiers/house/20261129-interior/20261129-interior.md";
+        let sub = "dossiers/house/20261129-interior/kitchen/kitchen.md";
+        let nested = "dossiers/house/20261129-interior/kitchen/20261201-tiles/20261201-tiles.md";
+        let mut s = snap(&[(pkg, "# Interior\n"), (nested, "# Tiles\n")]);
+        for path in [
+            "dossiers/house/20261129-interior",
+            "dossiers/house/20261129-interior/kitchen",
+        ] {
+            s.entries.push(Entry {
+                path: path.into(),
+                kind: EntryKind::Folder,
+            });
+        }
+        s.entries.push(Entry {
+            path: sub.into(),
+            kind: EntryKind::File,
+        });
+        // The nested event belongs to the wiki around the package.
+        let prompt = build(&Profile::default(), &s, nested).unwrap();
+        assert_eq!(prompt.wiki, WIKI);
+        assert!(
+            build(&Profile::default(), &s, WIKI)
+                .unwrap()
+                .events
+                .contains(&nested.to_string())
+        );
+        assert_eq!(
+            build(&Profile::default(), &s, sub),
+            Err(PromptError::NotWikiOrEvent(sub.into()))
         );
     }
 }

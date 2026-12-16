@@ -518,9 +518,9 @@ pub fn plan_owner_move(
         .map_or(String::new(), |(d, _)| d.to_string());
     let package = note.rsplit_once('/').map_or("", |(d, _)| d).to_string();
     let old_owner = current_owner(profile, &note);
-    if old_owner.as_deref().map(str::to_lowercase) == Some(owner.to_lowercase())
-        || package.rsplit_once('/').map(|(p, _)| p.to_lowercase()) == Some(owner.to_lowercase())
-    {
+    // Only the folder the package is in counts: an event nested inside
+    // another event package may still move up to the wiki that owns both.
+    if package.rsplit_once('/').map(|(p, _)| p.to_lowercase()) == Some(owner.to_lowercase()) {
         return Err(MoveError::AlreadyThere(owner));
     }
     let low_package = package.to_lowercase();
@@ -1490,6 +1490,44 @@ mod tests {
             assert_eq!(
                 plan("dossiers/house/house.md", "dossiers/garden"),
                 Err(MoveError::NotAnEvent("dossiers/house/house.md".into()))
+            );
+        }
+
+        #[test]
+        fn an_event_nested_in_a_package_moves_up_to_its_wiki() {
+            let p = Profile::default();
+            let mut snap = vault(&p);
+            let event = note_in(&snap, "dossiers/house").to_string();
+            let package = event.rsplit_once('/').unwrap().0.to_string();
+            let nested = format!("{package}/kitchen/20261203-tiles/20261203-tiles.md");
+            for (path, kind) in [
+                (format!("{package}/kitchen"), EntryKind::Folder),
+                (format!("{package}/kitchen/kitchen.md"), EntryKind::File),
+                (
+                    format!("{package}/kitchen/20261203-tiles"),
+                    EntryKind::Folder,
+                ),
+                (nested.clone(), EntryKind::File),
+            ] {
+                snap.entries.push(Entry { path, kind });
+            }
+            let text = snap.notes[&event].clone();
+            snap.notes.insert(nested.clone(), text.clone());
+            // The kitchen folder note belongs to the package, not a wiki.
+            assert_eq!(
+                current_owner(&p, &nested).as_deref(),
+                Some("dossiers/house")
+            );
+            let plan = plan_owner_move(
+                &p,
+                &snap.entries,
+                &owner_move(&nested, &text, "dossiers/house", OwnerAction::Move),
+            )
+            .unwrap();
+            assert!(
+                plan.iter().any(|c| matches!(c,
+                    Change::Rename { to, .. } if to == "dossiers/house/20261203-tiles")),
+                "{plan:?}"
             );
         }
 
