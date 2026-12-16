@@ -58,6 +58,8 @@ impl std::error::Error for AddError {}
 pub fn target(profile: &Profile, path: &str) -> Option<&'static str> {
     match note_kind(profile, path)? {
         NoteKind::Event | NoteKind::Daily => Some("bubble"),
+        // A folder note inside an event package belongs to that event.
+        NoteKind::Wiki if crate::rules::layout::in_event_package(path) => None,
         NoteKind::Wiki => Some("event"),
         NoteKind::Navigation if folder(path) == clean(&profile.folders.inbox) => Some("event"),
         NoteKind::Navigation => Some("wiki"),
@@ -551,5 +553,17 @@ mod tests {
             Ok(Plan::Bubble)
         );
         assert_eq!(target(&p, "dossiers/garden/notes.md"), None);
+    }
+
+    #[test]
+    fn a_folder_note_inside_an_event_package_gets_no_event() {
+        let p = Profile::default();
+        assert_eq!(target(&p, "dossiers/house/house.md"), Some("event"));
+        let sub = "dossiers/house/20261129-interior/16-kitchen/16-kitchen.md";
+        assert_eq!(target(&p, sub), None);
+        assert_eq!(
+            plan(&p, sub, "x", at(), "", None, |_| false),
+            Err(AddError::NotANote)
+        );
     }
 }

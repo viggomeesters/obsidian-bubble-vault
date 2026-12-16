@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- A folder note inside an event package (such as `dossier/20261129-interior/kitchen/kitchen.md`) is no longer treated as a wiki of its own. Add there makes no event inside the event, a capture or task from it goes to the wiki around the package and takes that wiki's category, and the AI prompt never picks it as the wiki of a nested event. Its subfolders must still be linked from it (`wiki-missing-child`), so they stay reachable (#152).
+
 ## [2.12.0] - 2026-12-15
 
 ### Changed
