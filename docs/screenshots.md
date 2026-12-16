@@ -31,4 +31,6 @@ screencapture -x -o -l <window id> docs/images/event-sidebar.png
 | `images/dossier-wiki.png` | `dossiers/new-office/new-office.md`, scrolled to Activity | the dossier's timeline |
 | `images/task-waiting.png` | `dossiers/new-office/…-confirm-the-floor-plan/…`, scrolled to Activity | status history of a waiting task and the task buttons |
 
-Get the window id with a window-listing tool of your choice (for example `GetWindowID Obsidian --list`). Check every image for personal data before committing it.
+Get the window id with a window-listing tool of your choice (for example `GetWindowID Obsidian --list`). On Linux, start Obsidian with `--remote-debugging-port=9223`, set the page to 1024 × 800 at scale 2 with the DevTools protocol (`Emulation.setDeviceMetricsOverride`), capture with `Page.captureScreenshot` and scale the result down to 1024 × 800; the window then has Obsidian's own Linux title bar.
+
+`assets/hero.png` is rendered from `assets/hero.svg`: `rsvg-convert -w 1280 -h 640 assets/hero.svg -o assets/hero.png`. Update the drawn sidebar in the SVG when the real one changes. Check every image for personal data before committing it.

@@ -43,7 +43,7 @@ echo '["bubble-vault"]' >"$dest/.obsidian/community-plugins.json"
 echo '{"theme":"obsidian"}' >"$dest/.obsidian/appearance.json"
 echo '{"showInlineTitle":false,"readableLineLength":true,"propertiesInDocument":"hidden","defaultViewMode":"preview"}' >"$dest/.obsidian/app.json"
 
-printf '# Home\n\n- [[inbox]]\n- [[dossiers]]\n' >"$dest/HOME.md"
+printf '# Home\n\n> [!navigation]\n> - [[inbox]]\n> - [[dossiers]]\n' >"$dest/HOME.md"
 printf '# Inbox\n' >"$dest/inbox/inbox.md"
 printf '# Dossiers\n' >"$dest/dossiers/dossiers.md"
 
