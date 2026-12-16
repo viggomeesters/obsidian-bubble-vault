@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.png" alt="Bubble Vault. Every topic in one place, with a running log you add to in a second. A note with an Activity timeline of message bubbles, next to a sidebar with actions and task states" width="100%">
+  <img src="assets/hero.png" alt="Bubble Vault. Every topic in one place, with a running log you add to in a second. A note with an Activity timeline of message bubbles, next to the sidebar with the note's dossier and actions" width="100%">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 **See the story of a topic at a glance.** The topic note keeps its own timeline: what was decided, and when.
 
-![A task waiting on the landlord: its history shows to-do, in progress, then waiting with the reason, and the sidebar offers Status, Plan, Today, Wait and Deadline](docs/images/task-waiting.png)
+![A task waiting on the landlord: its history shows to-do, in progress, then waiting with the reason, and the sidebar shows its status, plan date and deadline with the buttons Start, Today, Plan and Wait](docs/images/task-waiting.png)
 
 **Tasks remember why they are stuck.** Change a status or a date and the task logs it, with the reason, so you never wonder what you were waiting for.
 
