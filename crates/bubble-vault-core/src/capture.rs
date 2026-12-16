@@ -171,6 +171,10 @@ pub fn plan_in(
 pub(crate) struct Extra<'a> {
     pub frontmatter: &'a [String],
     pub fallback_slug: Option<&'a str>,
+    /// The name after the date in the package name, instead of the title's slug.
+    pub slug: Option<&'a str>,
+    /// No first bubble: the event starts without an Activity.
+    pub no_bubble: bool,
 }
 
 /// [`plan_in`] with [`Extra`] frontmatter and fallback slug.
@@ -188,7 +192,7 @@ pub(crate) fn plan_with(
         .trim_start_matches('\u{feff}')
         .replace("\r\n", "\n")
         .replace('\r', "\n");
-    if text.trim().is_empty() {
+    if text.trim().is_empty() && !extra.no_bubble {
         return Err(CaptureError::EmptyText);
     }
     let title = match capture.title {
@@ -200,12 +204,17 @@ pub(crate) fn plan_with(
         Kind::Task => Some(task_status(profile)?),
     };
 
-    let slug = slugify(&title).map(|s| shorten(&s)).unwrap_or_else(|| {
-        extra
-            .fallback_slug
-            .unwrap_or(capture.kind.as_str())
-            .to_string()
-    });
+    let slug = extra
+        .slug
+        .and_then(slugify)
+        .or_else(|| slugify(&title))
+        .map(|s| shorten(&s))
+        .unwrap_or_else(|| {
+            extra
+                .fallback_slug
+                .unwrap_or(capture.kind.as_str())
+                .to_string()
+        });
     let base = format!("{}-{slug}", capture.at.date.compact());
     let parent = parent
         .split('/')
@@ -251,6 +260,12 @@ pub(crate) fn plan_with(
         source,
         text: &text,
     };
+    if extra.no_bubble {
+        return Ok(Change::Create {
+            path: format!("{}/{name}.md", folder(&name)),
+            content: header,
+        });
+    }
     let mut content = add_bubble(profile, &header, &bubble).map_err(CaptureError::Activity)?;
     // A task shows its status in the Activity too, as the Status button does.
     if let Some((_, label)) = status {
@@ -318,6 +333,7 @@ pub fn plan_placed(
     let extra = Extra {
         frontmatter: &extra,
         fallback_slug: None,
+        ..Extra::default()
     };
     let change = plan_with(profile, capture, parent, source, &extra, taken)?;
     let Change::Create { path, mut content } = change else {

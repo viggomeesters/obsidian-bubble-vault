@@ -59,6 +59,8 @@ import {
 	type Dossier,
 } from "./cockpit.ts";
 import { log, logError, startLog } from "./log.ts";
+import { createApi } from "./api.ts";
+import type { BubbleVaultApi } from "./apilogic.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
 import {
 	attachmentName,
@@ -107,7 +109,12 @@ interface Profile {
 type Target = { editor: Editor; file: TFile } | { editor: null; file: TFile };
 
 export default class BubbleVaultPlugin extends Plugin {
+	/** The plugin API for other plugins (docs/plugin-api.md); set on load. */
+	api: BubbleVaultApi | null = null;
+
 	async onload(): Promise<void> {
+		this.api = createApi(this.app, (toml, title) => this.makeWiki(toml, title));
+		this.register(() => (this.api = null));
 		startLog(this.app.vault.adapter);
 		this.register(() => startLog(null));
 		this.registerView(VIEW_TYPE, (leaf) => new ActionsView(leaf, this));
@@ -677,6 +684,29 @@ export default class BubbleVaultPlugin extends Plugin {
 		} catch (error) {
 			fail(error);
 		}
+	}
+
+	/** A new dossier wiki titled `title`, as New dossier makes it; returns its note's path. */
+	async makeWiki(toml: string, title: string): Promise<string> {
+		const page = core.noteOwners(toml, "", []).dossiers;
+		if (!(this.app.vault.getAbstractFileByPath(page) instanceof TFile))
+			throw new Error(`Bubble Vault API: the dossiers page ${page} is missing`);
+		const taken = this.app.vault
+			.getAllLoadedFiles()
+			.filter((f) => f instanceof TFolder)
+			.map((f) => f.path);
+		const plan = core.planAdd(
+			toml,
+			page,
+			title,
+			stamp(new Date()),
+			crypto.randomUUID(),
+			taken,
+			vaultBase(this.app),
+			await referenceTexts(this.app, toml),
+		);
+		if ("bubble" in plan) throw new Error(`Bubble Vault API: ${page} is not a navigation page`);
+		return (await this.create(toml, plan)).path;
 	}
 
 	/**

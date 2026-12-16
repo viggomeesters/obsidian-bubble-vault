@@ -611,7 +611,7 @@ formulas:
   total: if(file.path == "{note}", 0, 1)
   processedDay: if(note.wiki_processed_on, date(note.wiki_processed_on).date(), null)
   stale: formula.processedDay && note.updated && date(note.updated).date() > formula.processedDay
-  processed: if(formula.total == 1 && note.wiki_status == "processed" && !formula.stale, 1, 0)
+  processed: if(formula.total == 1 && ((note.wiki_status == "processed" && !formula.stale) || note.wiki_status == "skip"), 1, 0)
   unprocessed: formula.total - formula.processed
   open_zero: formula.unprocessed
   event_day: if(note.event_date, date(note.event_date).format("YYYY-MM-DD"), file.name.slice(0, 4) + "-" + file.name.slice(4, 6) + "-" + file.name.slice(6, 8))

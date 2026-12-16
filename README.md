@@ -55,6 +55,7 @@ A small Rust core holds every rule and action. It runs as WebAssembly inside the
 - [Actions](docs/actions.md): every sidebar action and command, the Bases views and code blocks
 - [Profile](docs/profile.md): the settings file, its schema rules and the settings tab
 - [Rules](docs/rules.md): every check and its quick fix
+- [Plugin API](docs/plugin-api.md): create events and add bubbles from another plugin
 - [CLI](docs/cli.md) and [launchers](docs/launchers.md): `bvault` for terminals, launchers and scripts; [JSON formats](docs/cli-json.md)
 - [Design](docs/design.md) and [screenshots](docs/screenshots.md): the full design and how the images above are made
 

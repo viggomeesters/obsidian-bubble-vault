@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Plugin API for other plugins: `app.plugins.getPlugin("bubble-vault")?.api` with `version` (1.0.0), `eventPath`, `createEvent`, `addBubble` and `createWiki`. Events come from the vault's profile like Add makes them, with the caller's properties; nothing is overwritten and every call is logged. `wiki: false` marks an event that needs no wiki processing (`wiki_status: "skip"`): it stays out of the cockpit's Events, the AI prompt and the open count of new events Bases. See [docs/plugin-api.md](docs/plugin-api.md) (#245).
+
 ### Fixed
 
 - A folder note inside an event package (such as `dossier/20261129-interior/kitchen/kitchen.md`) is no longer treated as a wiki of its own. Add there makes no event inside the event, a capture or task from it goes to the wiki around the package and takes that wiki's category, and the AI prompt never picks it as the wiki of a nested event. Its subfolders must still be linked from it (`wiki-missing-child`), so they stay reachable (#152).

@@ -341,6 +341,7 @@ pub fn plan(
         &Extra {
             frontmatter: &frontmatter,
             fallback_slug: Some(FALLBACK_SLUG),
+            ..Extra::default()
         },
         taken,
     )
