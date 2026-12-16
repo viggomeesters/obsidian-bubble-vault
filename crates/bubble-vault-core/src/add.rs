@@ -59,7 +59,7 @@ pub fn target(profile: &Profile, path: &str) -> Option<&'static str> {
     match note_kind(profile, path)? {
         NoteKind::Event | NoteKind::Daily => Some("bubble"),
         // A folder note inside an event package belongs to that event.
-        NoteKind::Wiki if crate::rules::layout::in_event_package(path) => None,
+        NoteKind::Wiki if !crate::rules::layout::is_wiki(profile, path) => None,
         NoteKind::Wiki => Some("event"),
         NoteKind::Navigation if folder(path) == clean(&profile.folders.inbox) => Some("event"),
         NoteKind::Navigation => Some("wiki"),
