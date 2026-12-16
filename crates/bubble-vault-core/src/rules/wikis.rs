@@ -30,7 +30,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::layout::{NoteKind, after_buttons, in_event_package, meta_field, note_kind};
+use super::layout::{after_buttons, is_wiki, meta_field};
 use super::{EntryKind, Finding, Snapshot, callout_head, finding, split};
 use crate::bases::{
     Anchor, align_anchors, anchors, copy_reference, normalised, reference, reference_note,
@@ -87,7 +87,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
     }
     let peers = peers(profile, snapshot);
     for (path, text) in &snapshot.notes {
-        if note_kind(profile, path) == Some(NoteKind::Wiki) && !in_event_package(path) {
+        if is_wiki(profile, path) {
             fields(profile, &peers, path, text, &mut out);
             let folder = split(path).0;
             let template = wiki_template(
@@ -133,7 +133,7 @@ fn wiki_texts<'s>(
                 .iter()
                 .filter(|(p, _)| !snapshot.notes.contains_key(*p)),
         )
-        .filter(|(p, _)| note_kind(profile, p) == Some(NoteKind::Wiki) && !in_event_package(p))
+        .filter(|(p, _)| is_wiki(profile, p))
 }
 
 /// A wiki reduced to what the rules comparing wikis read: its `category`

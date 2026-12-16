@@ -9,7 +9,6 @@ use crate::event::is_package_note;
 use crate::frontmatter::{self, FrontmatterError, yaml_string};
 use crate::links::link_to;
 use crate::profile::Profile;
-use crate::rules::layout::{NoteKind, note_kind};
 use crate::writeset::{Change, WriteSet};
 
 /// Source label on bubbles written by a status change.
@@ -725,7 +724,7 @@ fn linked_task(
     // When the source is the wiki the task goes in, its category is the owner's.
     let (_, name) = crate::rules::split(&parent);
     let own = (input.source_path == format!("{parent}/{name}.md")
-        && note_kind(profile, input.source_path) == Some(NoteKind::Wiki))
+        && crate::rules::layout::is_wiki(profile, input.source_path))
     .then(|| frontmatter::get(input.source, "category"))
     .flatten();
     let capture = Capture {
@@ -1743,5 +1742,39 @@ mod tests {
         );
         assert_eq!(review(Some(today), true, today), Some(Review::Today));
         assert_eq!(review(Some(d("2026-12-08")), true, today), None);
+    }
+
+    #[test]
+    fn a_folder_note_inside_an_event_package_gives_no_owner_category() {
+        let source = "---\ncategory: \"dossier\"\n---\n# Kitchen\n\n- Order tiles\n";
+        let category = |path: &str| {
+            let files = [path];
+            let set = from_note(
+                &profile(),
+                &FromNote {
+                    source_path: path,
+                    source,
+                    from: 5,
+                    to: 5,
+                    at: at(),
+                    author: "Alex",
+                    base: Some("/vault"),
+                    files: &files,
+                    title: None,
+                    owner: None,
+                },
+                |_| false,
+            )
+            .unwrap();
+            let Change::Create { content, .. } = &set.changes[0] else {
+                panic!("{set:?}")
+            };
+            frontmatter::get(content, "category").unwrap()
+        };
+        assert_eq!(category("dossiers/kitchen/kitchen.md"), "dossier-task");
+        assert_eq!(
+            category("dossiers/house/20261129-interior/16-kitchen/16-kitchen.md"),
+            "task"
+        );
     }
 }

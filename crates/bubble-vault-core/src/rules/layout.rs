@@ -108,6 +108,27 @@ pub(crate) fn in_event_package(path: &str) -> bool {
     split(path).0.split('/').any(|part| dated(part).is_some())
 }
 
+/// True when the folder note at `path` is a wiki of its own: a
+/// [`NoteKind::Wiki`] outside any event package. A folder note inside an
+/// event package ([`in_event_package`]) belongs to that event: it owns no
+/// events, captures or tasks and gets no wiki prompt.
+pub fn is_wiki(profile: &Profile, path: &str) -> bool {
+    note_kind(profile, path) == Some(NoteKind::Wiki) && !in_event_package(path)
+}
+
+/// `folder` cut off before its first dated segment: the folder an event
+/// package lives in, or `folder` itself when no segment is dated.
+pub(crate) fn above_event_package(folder: &str) -> &str {
+    let mut end = 0;
+    for part in folder.split('/') {
+        if dated(part).is_some() {
+            return folder[..end].trim_end_matches('/');
+        }
+        end += part.len() + 1;
+    }
+    folder
+}
+
 /// The note the Back button of a folder note points at, without `.md`.
 pub(crate) fn back_target(profile: &Profile, folder: &str) -> String {
     let parent = split(folder).0;
@@ -1454,5 +1475,18 @@ mod tests {
             locations_fix(list),
             "# A\n\n> [!navigation|locations]\n> - [Finder](file:///x)\n\n## Relations\n- [[ann]]\n- [[house]]\n\n### Family\n"
         );
+    }
+
+    #[test]
+    fn wiki_and_folder_above_an_event_package() {
+        let p = Profile::default();
+        assert!(is_wiki(&p, "dossiers/house/house.md"));
+        assert!(!is_wiki(&p, "dossiers/house/20261129-x/kitchen/kitchen.md"));
+        assert_eq!(above_event_package("dossiers/house"), "dossiers/house");
+        assert_eq!(
+            above_event_package("dossiers/house/20261129-x/kitchen"),
+            "dossiers/house"
+        );
+        assert_eq!(above_event_package("20261129-x/kitchen"), "");
     }
 }

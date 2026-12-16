@@ -689,10 +689,14 @@ pub fn plan_owner_move(
 /// The kind of the note at `path`: "navigation", "wiki", "event" or "".
 #[wasm_bindgen(js_name = noteKind)]
 pub fn note_kind(toml: &str, path: &str) -> Result<String, JsError> {
+    use bubble_vault_core::rules::layout::{NoteKind, is_wiki, note_kind};
     let p = profile(toml)?;
-    Ok(bubble_vault_core::rules::layout::note_kind(&p, path)
-        .map_or("", |k| k.as_str())
-        .to_string())
+    // A folder note inside an event package belongs to that event: no wiki.
+    Ok(match note_kind(&p, path) {
+        Some(NoteKind::Wiki) if !is_wiki(&p, path) => "",
+        kind => kind.map_or("", |k| k.as_str()),
+    }
+    .to_string())
 }
 
 /// What Add makes for the note at `path`: "wiki", "event", "bubble" or "".

@@ -4,7 +4,7 @@
 use crate::activity::{ActivityError, Bubble, Speaker, add_bubble};
 use crate::date::DateTime;
 use crate::profile::Profile;
-use crate::rules::layout::{NoteKind, note_kind};
+use crate::rules::layout::is_wiki;
 use crate::slug::slugify;
 use crate::task::STATUS_SOURCE;
 use crate::template;
@@ -99,12 +99,14 @@ pub fn title(text: &str) -> String {
 
 /// The wiki folder a capture made while the note `from` is open goes in:
 /// that wiki, or the wiki around an event or loose note; `None` (the inbox)
-/// for anything else.
+/// for anything else. Anything inside an event package, its subfolders
+/// included, belongs to the wiki around that package.
 pub fn owner(profile: &Profile, from: &str) -> Option<String> {
-    let folder = crate::task::task_parent(from);
-    let (_, name) = crate::rules::split(&folder);
+    let parent = crate::task::task_parent(from);
+    let folder = crate::rules::layout::above_event_package(&parent);
+    let (_, name) = crate::rules::split(folder);
     let note = format!("{folder}/{name}.md");
-    (!name.is_empty() && note_kind(profile, &note) == Some(NoteKind::Wiki)).then_some(folder)
+    (!name.is_empty() && is_wiki(profile, &note)).then(|| folder.to_string())
 }
 
 /// The `category` of the wiki a note in `from` belongs to (see [`owner`]),
@@ -707,6 +709,37 @@ mod tests {
         assert!(
             content.contains("> Geplaatst in [[gardening]] door Sorter\n"),
             "{content}"
+        );
+    }
+
+    #[test]
+    fn capture_inside_an_event_package_goes_to_the_wiki_around_it() {
+        let p = Profile::default();
+        for from in [
+            "dossiers/house/20261129-interior/16-kitchen/16-kitchen.md",
+            "dossiers/house/20261129-interior/16-kitchen/offer.md",
+            "dossiers/house/20261129-interior/16-kitchen/20261201-tiles/20261201-tiles.md",
+        ] {
+            assert_eq!(owner(&p, from).as_deref(), Some("dossiers/house"), "{from}");
+        }
+        let read = |path: &str| {
+            (path == "dossiers/house/20261129-interior/16-kitchen/16-kitchen.md")
+                .then_some("---\ncategory: \"kitchen\"\n---\n")
+                .or((path == "dossiers/house/house.md")
+                    .then_some("---\ncategory: \"house\"\n---\n"))
+        };
+        assert_eq!(
+            owner_category(
+                &p,
+                "dossiers/house/20261129-interior/16-kitchen/offer.md",
+                read
+            )
+            .as_deref(),
+            Some("house")
+        );
+        assert_eq!(
+            owner(&p, "inbox/20261129-interior/16-kitchen/16-kitchen.md"),
+            None
         );
     }
 }
