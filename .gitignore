@@ -5,3 +5,4 @@ node_modules/
 plugin/main.js
 plugin/src/wasm-gen/
 dist/
+/main.js

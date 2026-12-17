@@ -1,0 +1,9 @@
+{
+  "name": "obsidian-bubble-vault-build",
+  "private": true,
+  "description": "Builds the Obsidian plugin in plugin/ and copies main.js to the repository root, so `npm ci && npm run build` here reproduces the released main.js. Needs Rust with the wasm32-unknown-unknown target and wasm-bindgen-cli 0.2.130.",
+  "license": "MIT",
+  "scripts": {
+    "build": "npm ci --prefix plugin --no-audit --no-fund && npm run build --prefix plugin && node -e \"require('node:fs').copyFileSync('plugin/main.js', 'main.js')\""
+  }
+}
