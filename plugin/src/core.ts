@@ -1,11 +1,14 @@
 // The Rust core, compiled to WebAssembly and inlined into main.js.
-import bytes from "./wasm-gen/core_bg.wasm";
+import base64 from "./wasm-gen/core_bg_wasm";
 import * as wasm from "./wasm-gen/core.js";
 
 let ready = false;
 
 function init(): typeof wasm {
   if (!ready) {
+    const text = atob(base64);
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
     wasm.initSync({ module: bytes });
     ready = true;
   }

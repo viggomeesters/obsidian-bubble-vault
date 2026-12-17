@@ -22,6 +22,8 @@ npm test               # diff helper and the WebAssembly bindings
 npm run install:vault -- ~/Notes
 ```
 
+To reproduce a released `main.js` without entering `plugin/`, run `npm ci && npm run build` in the repository root: it builds the plugin the same way and copies `main.js` to the root.
+
 Then enable **Bubble Vault** under Settings → Community plugins. The sidebar opens from the ribbon icon or the command **Bubble Vault: Open sidebar**.
 
 ## Build the CLI

@@ -1,5 +1,9 @@
-// Bundle the plugin into main.js with the WebAssembly core inlined.
+// Standard build for an Obsidian plugin (obsidian-plugin skill). Copy it to
+// scripts/build.mjs and keep it as it is. In package.json:
+//   "build": "tsc --noEmit && node scripts/build.mjs"
+//   "dev":   "node scripts/build.mjs --dev"
 import { build } from "esbuild";
+import { builtinModules } from "node:module";
 
 const production = !process.argv.includes("--dev");
 await build({
@@ -9,10 +13,17 @@ await build({
   platform: "browser",
   target: "es2020",
   outfile: "main.js",
-  external: ["obsidian", "electron", "@codemirror/*", "@lezer/*"],
-  loader: { ".wasm": "binary" },
-  // The glue's default loader fetches a file next to it; we use initSync.
-  define: { "import.meta.url": '""' },
+  // Obsidian provides these at runtime: a bundled copy is dead weight, and a
+  // second CodeMirror breaks editor extensions. Node's own modules stay
+  // external for a desktop-only plugin that calls a CLI.
+  external: [
+    "obsidian",
+    "electron",
+    "@codemirror/*",
+    "@lezer/*",
+    ...builtinModules,
+    ...builtinModules.map((name) => `node:${name}`),
+  ],
   minify: production,
   sourcemap: production ? false : "inline",
   logLevel: "info",
