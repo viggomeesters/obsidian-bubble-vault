@@ -271,6 +271,8 @@ class Cockpit {
 	private readonly refresh = debounce(() => void this.render(), 250, true);
 	private stopped = false;
 	private area: Area = "tasks";
+	/** The inbox folder at the last render, for what changes Triage. */
+	private inboxFolder = "";
 	/** The task paths of the last render, to skip changes that do not matter. */
 	private shown = new Set<string>();
 	/** The day of the last render, to redraw after midnight. */
@@ -301,7 +303,9 @@ class Cockpit {
 
 	set state(state: Partial<CockpitState>) {
 		if (state.area && AREAS.includes(state.area)) this.area = state.area;
-		if (state.view && VIEWS.includes(state.view)) this.view = state.view;
+		// Triage was a view of Tasks before it became an area of its own.
+		if ((state.view as string | undefined) === "triage") this.area = "triage";
+		else if (state.view && VIEWS.includes(state.view)) this.view = state.view;
 		if (state.span === "week" || state.span === "month") this.span = state.span;
 		if (state.sort && SORTS.includes(state.sort)) this.sort = state.sort;
 	}
@@ -317,20 +321,30 @@ class Cockpit {
 	start(register: (unhook: () => void) => void): void {
 		const cache = this.app.metadataCache;
 		const vault = this.app.vault;
-		// Only a task, an event, or a note that was one at the last render, changes the cockpit.
+		// Only a task, an event, anything in the inbox (for Triage), or a note
+		// that was one at the last render, changes the cockpit.
+		const inInbox = (path: string) =>
+			!!this.inboxFolder && path.startsWith(`${this.inboxFolder}/`);
 		const changed = cache.on("changed", (file, _data, meta) => {
-			if (this.shown.has(file.path) || isTask(meta.frontmatter) || isEventPackage(file))
+			if (
+				this.shown.has(file.path) ||
+				inInbox(file.path) ||
+				isTask(meta.frontmatter) ||
+				isEventPackage(file)
+			)
 				this.refresh();
 		});
 		const deleted = vault.on("delete", (file) => {
 			this.opened.delete(file.path);
-			if (this.shown.has(file.path) || isEventPackage(file)) this.refresh();
+			if (this.shown.has(file.path) || inInbox(file.path) || isEventPackage(file)) this.refresh();
 		});
 		const renamed = vault.on("rename", (file, old) => {
 			// A moved or renamed task keeps its row open.
 			if (this.opened.delete(old)) this.opened.add(file.path);
 			if (
 				this.shown.has(old) ||
+				inInbox(old) ||
+				inInbox(file.path) ||
 				(file instanceof TFile &&
 					(isEventPackage(file) || isTask(cache.getFileCache(file)?.frontmatter)))
 			)
@@ -363,6 +377,7 @@ class Cockpit {
 		const text = TEXT.en;
 		const { open, closed, strays, all } = this.collect(profile.toml, info);
 		const inbox = inboxItems(this.app, info.inbox);
+		this.inboxFolder = info.inbox.replace(/^\/+|\/+$/g, "");
 		const { pending, notes } = this.events(profile.toml, info);
 		// Only the rows the user opened are read.
 		const run = ++this.runs;
@@ -1180,9 +1195,11 @@ class Cockpit {
 				.openFile(task.file);
 		});
 		const meta = main.createDiv({ cls: "bv-ck-meta" });
-		if (this.view !== "dossier")
+		// A Tasks view grouped by dossier or status leaves that chip out; Triage keeps both.
+		const tasksView = this.area === "tasks" ? this.view : null;
+		if (tasksView !== "dossier")
 			meta.createSpan({ cls: "bv-ck-dossier", text: task.dossier || text.inbox });
-		if (this.view !== "status")
+		if (tasksView !== "status")
 			meta.createSpan({ cls: "bv-ck-status", text: task.status || "—" });
 		if (task.plan) {
 			const plan = meta.createSpan({ cls: "bv-ck-date" });
