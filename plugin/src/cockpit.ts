@@ -155,7 +155,8 @@ const TEXT = {
 			calendar: "Calendar",
 		} satisfies Record<View, string>,
 		emptyToday: "Nothing overdue or planned for today.",
-		emptyTriage: "Nothing to sort out: every open task has a dossier, a known status and no date that has passed.",
+		emptyTriage:
+			"Nothing to sort out: every task has a dossier, and every open task a known status and no date that has passed.",
 		triage: {
 			inbox: "In the inbox: give it a dossier",
 			status: "Unknown status: set one",
@@ -334,14 +335,14 @@ class Cockpit {
 		if (!profile || this.stopped) return;
 		const info = profile.info;
 		const text = TEXT.en;
-		const { open, closed, all } = this.collect(profile.toml, info);
+		const { open, closed, strays, all } = this.collect(profile.toml, info);
 		const { pending, notes } = this.events(profile.toml, info);
 		// Only the rows the user opened are read.
 		const run = ++this.runs;
 		const briefs = new Map<string, Brief>();
 		if (this.opened.size && this.area === "tasks" && this.view !== "calendar") {
 			await Promise.all(
-				[...open, ...closed]
+				[...open, ...new Set([...closed, ...strays])]
 					.filter((t) => this.opened.has(t.file.path))
 					.map(async (t) => {
 						try {
@@ -359,7 +360,7 @@ class Cockpit {
 		this.briefs = briefs;
 		const today = todayText();
 		this.day = today;
-		this.shown = new Set([...open, ...closed, ...pending].map((t) => t.file.path));
+		this.shown = new Set([...open, ...closed, ...strays, ...pending].map((t) => t.file.path));
 		const roles: Roles = {
 			waiting: info.waitingState,
 			backlog: info.taskStates.find((s) => s.id === "backlog")?.id ?? "",
@@ -406,7 +407,7 @@ class Cockpit {
 					this.view === "today"
 						? open.filter((t) => TODAY.includes(focusOf(t, today, roles)))
 						: this.view === "triage"
-							? open.filter((t) => triageOf(t, today) !== null)
+							? [...open, ...strays].filter((t) => triageOf(t, today) !== null)
 							: open;
 				if (!shown.length)
 					this.root.createDiv({
@@ -446,16 +447,18 @@ class Cockpit {
 	}
 
 	/**
-	 * The open tasks, the most recently changed closed ones, and every task
+	 * The open tasks, the most recently changed closed ones, the closed ones
+	 * still in the inbox (for Triage), and every task
 	 * that is not hidden (for the counts of the Dossiers area).
 	 */
 	private collect(
 		toml: string,
 		info: ProfileInfo,
-	): { open: CockpitTask[]; closed: CockpitTask[]; all: TaskCount[] } {
+	): { open: CockpitTask[]; closed: CockpitTask[]; strays: CockpitTask[]; all: TaskCount[] } {
 		const { open, closed, all } = gatherTasks(this.app, toml, info, "tasks.cockpit");
 		const recent = closed.slice(0, RECENT);
-		const shown = [...open, ...recent];
+		// Every closed task gets its owner: one still in the inbox is for Triage.
+		const shown = [...open, ...closed];
 		const owners = core.captureOwners(
 			toml,
 			shown.map((t) => t.file.path),
@@ -464,7 +467,7 @@ class Cockpit {
 			t.owner = owners[i] ?? null;
 			t.dossier = this.ownerTitle(t.owner);
 		});
-		return { open, closed: recent, all };
+		return { open, closed: recent, strays: closed.filter((t) => !t.owner), all };
 	}
 
 	/**

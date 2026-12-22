@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Task cockpit Triage: a done or cancelled task still in the inbox is listed under "In the inbox", as it still needs a dossier. Before, Triage listed open tasks only (#362).
+
 ## [2.20.0] - 2026-12-22
 
 ### Changed
