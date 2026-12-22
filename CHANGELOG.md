@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.22.1] - 2026-12-22
+
 ### Fixed
 
 - `shortcuts` no longer asks for a Back button on an area root (a folder note directly under the vault root) when the vault has no home note (`layout.home`) to go back to. Deeper folder notes still need theirs. `bvault clean` without `--vault` sees an empty vault, so it no longer adds a Back button to an area root (#376).
@@ -467,7 +469,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.22.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.22.1...HEAD
+[2.22.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.22.0...2.22.1
 [2.22.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.21.0...2.22.0
 [2.21.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.20.2...2.21.0
 [2.20.2]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.20.1...2.20.2
