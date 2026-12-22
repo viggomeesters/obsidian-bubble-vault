@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Task cockpit: a **Log** tab with what changed in the tasks over the last 14 days, by day and newest first: status changes, new plan dates and deadlines, and notes, each with its reason, read from the bubbles in the tasks' Activity. Filters for Status, Dates and Notes, and *Show older* (#370).
+
 ## [2.21.0] - 2026-12-22
 
 ### Changed

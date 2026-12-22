@@ -20,6 +20,8 @@ export interface ProfileInfo {
   heading: string;
   dayCallout: string;
   messageCallout: string;
+  /** The source on the bubbles the task commands write (status, plan, deadline). */
+  statusSource: string;
   /** Language of fixed labels: "en" or "nl". */
   locale: "en" | "nl";
   inbox: string;

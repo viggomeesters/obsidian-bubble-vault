@@ -52,6 +52,7 @@ pub fn load_profile(toml: &str) -> Result<String, JsError> {
         "heading": p.activity.heading,
         "dayCallout": p.activity.day_callout,
         "messageCallout": p.activity.message_callout,
+        "statusSource": task::STATUS_SOURCE,
         "locale": match p.locale {
             Locale::En => "en",
             Locale::Nl => "nl",

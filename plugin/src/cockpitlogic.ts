@@ -379,3 +379,123 @@ export function briefOf(note: string, heading: string, callout: string): Brief {
 		last: texts.length > 1 ? (texts.at(-1) ?? "") : "",
 	};
 }
+
+/** What a bubble in a task's Activity records, for the filters of the Log. */
+export type LogKind = "status" | "dates" | "notes";
+
+export const LOG_KINDS = ["status", "dates", "notes"] as const;
+
+/** One bubble of a task's Activity. */
+export interface LogEntry {
+	/** The day of the day header above it, `YYYY-MM-DD`. */
+	day: string;
+	/** `HH:MM`, or "" when the bubble gives none. */
+	time: string;
+	author: string;
+	source: string;
+	/** The first line, e.g. `Status: To do → Done`. */
+	head: string;
+	/** The lines after the first, e.g. the reason, trimmed. */
+	rest: string;
+	kind: LogKind;
+}
+
+/**
+ * Every bubble in the Activity (`heading`) of a note, in note order: its
+ * day from the dated day header above it (any callout name, so an older
+ * one still counts), its time, author and source
+ * from its footer. A bubble the task commands wrote (source `statusSource`)
+ * is a status change, or a date change when its first line starts with
+ * `Plan` or `Deadline`; any other bubble is a note.
+ */
+export function logOf(
+	note: string,
+	heading: string,
+	messageCallout: string,
+	statusSource: string,
+): LogEntry[] {
+	const lines = note.replace(/\r\n/g, "\n").split("\n");
+	let i = 0;
+	if (lines[0]?.trim() === "---") {
+		const end = lines.findIndex((l, n) => n > 0 && l.trim() === "---");
+		i = end < 0 ? lines.length : end + 1;
+	}
+	const out: LogEntry[] = [];
+	let inActivity = false;
+	let fence = "";
+	let date = "";
+	let body: string[] | null = null;
+	const close = () => {
+		if (!body) return;
+		const lines = body;
+		body = null;
+		// The footer is the last line in italics: `*14:05 · author · source*`.
+		while (lines.length && !lines.at(-1)?.trim()) lines.pop();
+		const foot = /^\*(.*)\*$/.exec(lines.at(-1)?.trim() ?? "")?.[1];
+		// A footer has a time, an author and a source; a line in italics alone is text.
+		const parts = foot?.split(" · ") ?? [];
+		if (parts.length >= 3) lines.pop();
+		// The first line that says something: no marker, no code fence.
+		const text = lines.filter((l) => !l.trim().startsWith("%%invocation:"));
+		const first = text.findIndex((l) => l.trim() && !/^(`{3,}|~{3,})/.test(l.trim()));
+		const head = first < 0 ? "" : (text[first]?.trim() ?? "");
+		const rest = first < 0 ? "" : text.slice(first + 1).join("\n").trim();
+		const source = parts.length >= 3 ? parts.slice(2).join(" · ") : "";
+		const kind: LogKind =
+			source !== statusSource
+				? "notes"
+				: /^(Plan|Deadline)\b/.test(head)
+					? "dates"
+					: "status";
+		if (!head || !date) return;
+		out.push({
+			day: date,
+			time: parts.length >= 3 && /^\d{1,2}:\d{2}$/.test(parts[0] ?? "") ? (parts[0] ?? "") : "",
+			author: parts.length >= 3 ? (parts[1] ?? "") : "",
+			source,
+			head,
+			rest,
+			kind,
+		});
+	};
+	for (; i < lines.length; i++) {
+		const line = lines[i] ?? "";
+		const day = /^> \[![^|\]]+\|(\d{4}-\d{2}-\d{2})\]/.exec(line);
+		const message =
+			line.startsWith(`> [!${messageCallout}|`) || line.startsWith(`> [!${messageCallout}]`);
+		if (body) {
+			// Only the next bubble or day header ends a bubble; a `[!…]` line in its text does not.
+			if (line.startsWith(">") && !message && !day) {
+				body.push(line.replace(/^> ?/, ""));
+				continue;
+			}
+			close();
+		}
+		const mark = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1] ?? "";
+		if (fence || mark) {
+			if (!fence) fence = mark;
+			else if (mark.startsWith(fence) && line.trim() === mark) fence = "";
+			continue;
+		}
+		const name = /^##[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line)?.[1];
+		if (name !== undefined) {
+			if (inActivity) break;
+			inActivity = name === heading;
+			continue;
+		}
+		if (!inActivity) continue;
+		// A dated callout that is no bubble is a day header, also under an older callout name.
+		if (message) body = [];
+		else if (day) date = day[1] ?? "";
+	}
+	close();
+	return out;
+}
+
+
+/** The day `n` days before `day` (`YYYY-MM-DD`), as `YYYY-MM-DD`. */
+export function daysBefore(day: string, n: number): string {
+	const [y, m, d] = day.split("-").map(Number);
+	const at = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) - n));
+	return at.toISOString().slice(0, 10);
+}
