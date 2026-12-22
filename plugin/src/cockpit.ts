@@ -131,7 +131,7 @@ const TEXT = {
 		sortEvents: "events",
 		aiPrompt: "Copy the AI prompt to process these events",
 		groupPrompt:
-			"Copy the AI prompt: check these tasks for duplicates and bundle them, then pick up all tasks of this group; plan today when overdue",
+			"Copy the AI prompt to close the tasks of this group one by one (each checks its own dossier for a duplicate); plan today when overdue",
 		groupPromptCopied: (n: number, moved: number) =>
 			`Prompt copied (${n} ${n === 1 ? "task" : "tasks"})${moved ? `, ${moved} planned today` : ""}`,
 		openWiki: "Open the wiki",

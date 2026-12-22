@@ -16,9 +16,9 @@ import type BubbleVaultPlugin from "./main.ts";
 /** The labels of the shared task actions; always in English, like the cockpit. */
 export const ACTION_TEXT = {
 	taskPrompt:
-		"Copy the AI prompt: check for duplicate tasks and bundle them, then pick up this task; plan today when overdue or undated",
+		"Copy the AI prompt to close this task (done or cancelled; checks its dossier for a duplicate); plan today when overdue or undated",
 	taskPromptStart:
-		"Copy the AI prompt and start: check for duplicate tasks and bundle them, then pick up this task; plan today when overdue or undated",
+		"Copy the AI prompt and start: close this task (done or cancelled; checks its dossier for a duplicate); plan today when overdue or undated",
 	taskPromptClosed: "Copy the AI prompt for this task",
 	taskPromptCopied: "Prompt copied",
 	taskPromptStarted: "Prompt copied, in progress",
