@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-22
+
 ### Added
 
 - Cockpit: a view for the left sidebar that can take the place of the file explorer (command *Open cockpit*, or *Open on startup* in the settings). A header for the vault's CSS, a search over events and dossiers that shows where each one lives, the inbox with chips per kind (mail, recording, note, task) and a Process button that opens the first item, the dossiers with open work and their badges ("8 tasks", "3 new"), each unfolding to its events with their paths, the quiet dossiers folded into one line, and a Tools block of buttons that run other plugins' commands (`command id | label` per line in the settings). It reads the same tasks and events as the task cockpit and follows the theme through Obsidian's CSS variables; a vault snippet sets `--bv-cockpit-accent`. See [docs/cockpit.md](docs/cockpit.md) (#339).
@@ -382,7 +384,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.13.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.14.0...HEAD
+[2.14.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.13.0...2.14.0
 [2.13.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.12.0...2.13.0
 [2.12.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.11.0...2.12.0
 [2.11.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.10.0...2.11.0
