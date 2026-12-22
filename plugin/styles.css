@@ -1715,6 +1715,82 @@
   display: none;
 }
 
+/* Dossiers as a table: name, open tasks, new events, buttons. */
+.bv-ck-dtable .bv-ck-dhead,
+.bv-ck-dtable .bv-ck-drow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.5rem 6.5rem var(--bv-ck-dactions);
+  align-items: center;
+  column-gap: var(--size-4-2);
+}
+
+/* Room for the three buttons of a row, the same in the header. */
+.bv-ck-dtable {
+  --bv-ck-dactions: calc(3 * (var(--icon-s) + 2 * var(--size-2-2)) + 4px);
+}
+
+.bv-ck-dtable .bv-ck-drow > .bv-ck-actions {
+  justify-content: flex-end;
+}
+
+.bv-ck-dtable .bv-ck-dhead {
+  padding: var(--size-2-2) var(--size-4-3);
+  border-bottom: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+}
+
+.bv-ck-dtable .bv-ck-dnum {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.bv-ck-dtable .bv-ck-dhead > .bv-ck-dcell:nth-child(2),
+.bv-ck-dtable .bv-ck-dhead > .bv-ck-dcell:nth-child(3) {
+  text-align: right;
+}
+
+.bv-ck-stat-part {
+  font-weight: var(--font-semibold);
+}
+
+.bv-ck-stat-whole {
+  color: var(--text-faint);
+}
+
+.bv-cockpit button.bv-ck-stat.is-none {
+  background-color: transparent;
+  color: var(--text-faint);
+}
+
+@container (max-width: 520px) {
+  .bv-ck-dtable .bv-ck-dhead,
+  .bv-ck-dtable .bv-ck-drow {
+    grid-template-columns: minmax(0, 1fr) 4.5rem 4.5rem;
+  }
+
+  .bv-ck-dtable .bv-ck-drow > .bv-ck-actions,
+  .bv-ck-dtable .bv-ck-dhead > .bv-ck-dcell:last-child {
+    display: none;
+  }
+}
+
+/* An inbox item in Triage that is not a task: its kind as the leading icon. */
+.bv-ck-kind {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  color: var(--text-muted);
+}
+
+.bv-ck-kind svg {
+  width: var(--icon-s);
+  height: var(--icon-s);
+}
+
 .bv-cockpit button.bv-ck-stat {
   display: inline-flex;
   align-items: center;

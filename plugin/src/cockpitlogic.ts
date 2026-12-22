@@ -25,8 +25,8 @@ export const FOCUS = [
 ] as const;
 export type Focus = (typeof FOCUS)[number];
 
-/** The views of the Tasks area, in display order: sort out first, then work. */
-export const VIEWS = ["triage", "today", "focus", "status", "dossier", "calendar"] as const;
+/** The views of the Tasks area, in display order. */
+export const VIEWS = ["today", "focus", "status", "dossier", "calendar"] as const;
 export type View = (typeof VIEWS)[number];
 
 /** The focus sections the Today view shows. */
@@ -112,7 +112,7 @@ export function focusOf(item: CockpitItem, today: string, roles: Roles): Focus {
 	return "later";
 }
 
-/** The groups of the Triage view, in display order. */
+/** The task groups of the Triage area, in display order, after the inbox. */
 export const TRIAGE = ["inbox", "status", "passed"] as const;
 export type Triage = (typeof TRIAGE)[number];
 
