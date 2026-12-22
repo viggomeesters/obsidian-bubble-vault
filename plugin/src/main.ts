@@ -419,10 +419,10 @@ export default class BubbleVaultPlugin extends Plugin {
 
 	/**
 	 * The profile line: the profile in use, a check of the folder or the
-	 * vault (these write a report note in the inbox) and a reload.
+	 * vault (these write a report note in the inbox) and a reload. Takes the
+	 * profile the caller loaded (null when it is broken) and draws at once.
 	 */
-	async statusBar(footer: HTMLElement, reload: () => void): Promise<void> {
-		const profile = await this.profile(true);
+	statusBar(footer: HTMLElement, profile: Profile | null, reload: () => void): void {
 		footer.empty();
 		footer.addClass("bv-status");
 		footer.toggleClass("bv-status-error", !profile);
@@ -2286,7 +2286,7 @@ class NotePanel extends Component {
 
 		// The footer: the profile, a check of the folder or the vault (Fix
 		// covers this note), reload.
-		void this.plugin.statusBar(root.createDiv(), () => void this.render());
+		this.plugin.statusBar(root.createDiv(), profile, () => void this.render());
 	}
 
 	/**
@@ -2313,6 +2313,9 @@ class NotePanel extends Component {
 		const today = todayText();
 		const path = file?.path ?? "";
 		const isEvent = kind === "event";
+		const quick = task
+			? quickActions(task, today, targetsOf(note.taskStates, note.waiting), note.waiting)
+			: null;
 		root.addClass("bv-np");
 		if (!file) {
 			root.createDiv({ cls: "bv-np-empty", text: "No note open" });
@@ -2376,12 +2379,12 @@ class NotePanel extends Component {
 
 		// 3. A task: its status and dates. An open task needs a plan or a
 		// deadline that has not passed.
-		if (task) {
+		if (task && quick) {
 			const targets = targetsOf(note.taskStates, note.waiting);
-			const quick = quickActions(task, today, targets, note.waiting);
 			const due = [task.plan, task.deadline].filter(Boolean);
 			const late = due.some((d) => d < today);
-			const ok = task.closed || (due.length > 0 && !late);
+			// Right: a status, and for an open task a date that has not passed.
+			const ok = !!task.state && (task.closed || (due.length > 0 && !late));
 			const facts = line(ok, "Task");
 			const { busy, why } = runner(this.plugin, facts.value, task, text);
 			const status = facts.value.createEl("button", { cls: "bv-np-chip" });
@@ -2454,7 +2457,7 @@ class NotePanel extends Component {
 		if (adds) icon(bar, "plus", `${ADD_LABEL[adds]} (${this.tooltip("note.add")})`, () => void this.plugin.add(path).then(() => this.render()));
 		if (kind === "wiki" || isEvent) {
 			if (task && !task.closed) {
-				const start = quickActions(task, today, targetsOf(note.taskStates, note.waiting), note.waiting).start;
+				const start = quick?.start ?? null;
 				const ai = icon(bar, "bot", start ? text.taskPromptStart : text.taskPrompt, () => {
 					if (ai.hasClass("is-busy")) return;
 					ai.addClass("is-busy");

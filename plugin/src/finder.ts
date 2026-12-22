@@ -353,7 +353,10 @@ export class FinderView extends ItemView {
 		const run = ++this.runs;
 		// The view redraws on every change: a broken profile is logged, not announced each time.
 		const profile = await this.plugin.profile(true);
-		if (!profile || this.stopped || run !== this.runs) return;
+		if (this.stopped || run !== this.runs) return;
+		// The profile line also says when the profile is broken.
+		this.plugin.statusBar(this.footerEl, profile, () => void this.render());
+		if (!profile) return;
 		try {
 			this.model = this.build(profile.toml, profile.info);
 		} catch (error) {
@@ -502,7 +505,6 @@ export class FinderView extends ItemView {
 		this.bodyEl.empty();
 		this.drawInbox(model);
 		this.drawDossiers(model);
-		void this.plugin.statusBar(this.footerEl, () => void this.render());
 		this.contentEl.scrollTop = top;
 	}
 
