@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-22
+
 ### Added
 
 - Task cockpit: a **Log** tab with what changed in the tasks over the last 14 days, by day and newest first: status changes, new plan dates and deadlines, and notes, each with its reason, read from the bubbles in the tasks' Activity. Filters for Status, Dates and Notes, and *Show older* (#370).
@@ -461,7 +463,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.21.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.22.0...HEAD
+[2.22.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.21.0...2.22.0
 [2.21.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.20.2...2.21.0
 [2.20.2]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.20.1...2.20.2
 [2.20.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.20.0...2.20.1
