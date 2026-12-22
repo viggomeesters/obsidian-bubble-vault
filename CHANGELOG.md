@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-22
+
 ### Changed
 
 - The default AI task prompt has one session close one task: it reads the whole task note, works out what the task asks and where it stands (the dossier wiki and its other open tasks), asks what is unclear in one survey round, logs it all as a bubble in the note (linking related open tasks of the dossier with a wikilink, without merging them), proposes how to go on, and sets the task's status itself (done, cancelled with the reason, waiting, or in progress with a plan date), so tasks can be ticked off. The group prompt starts one session per task with the same instructions. A profile with its own `task_prompt` or `tasks_prompt` keeps its text (#359).
@@ -436,7 +438,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.19.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.20.0...HEAD
+[2.20.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.19.0...2.20.0
 [2.19.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.18.0...2.19.0
 [2.18.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.17.0...2.18.0
 [2.17.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.16.0...2.17.0
