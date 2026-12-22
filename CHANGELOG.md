@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.19.0] - 2026-12-22
+
 ### Changed
 
 - The default AI prompts for a task and a group aim to close each task, done or cancelled: they check whether it is still current and propose what closes it. They look for a duplicate only in the task's own dossier (`bvault task list --scope`) and no longer bundle tasks across the vault. For a task in the inbox they propose a dossier instead. The sidebar's AI button on an open task reads "Close with AI". A profile with its own `task_prompt` or `tasks_prompt` keeps its text (#356).
@@ -430,7 +432,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.18.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.19.0...HEAD
+[2.19.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.18.0...2.19.0
 [2.18.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.17.0...2.18.0
 [2.17.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.16.0...2.17.0
 [2.16.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.15.0...2.16.0
