@@ -46,6 +46,11 @@ import {
 	planPassed,
 	SORTS,
 	sortDossiers,
+	LOG_KINDS,
+	type LogEntry,
+	type LogKind,
+	daysBefore,
+	logOf,
 } from "./cockpitlogic.ts";
 import type { InboxKind } from "./finderlogic.ts";
 import { vaultBase } from "./checker.ts";
@@ -78,7 +83,12 @@ export const COCKPIT_VIEW = "bubble-vault-cockpit";
 /** Closed tasks shown under Recently closed. */
 const RECENT = 10;
 
-type Area = "triage" | "tasks" | "events" | "dossiers";
+type Area = "triage" | "tasks" | "events" | "dossiers" | "log";
+/** The filter of the Log: one kind of change, or all. */
+type LogFilter = "all" | LogKind;
+
+/** The days the Log shows at first, and how many more each Show older adds. */
+const LOG_DAYS = 14;
 type Span = "week" | "month";
 
 /** What the cockpit remembers across reloads. */
@@ -88,16 +98,25 @@ export interface CockpitState {
 	span: Span;
 	/** The order of the dossiers in Tasks ▸ Dossier and in Events. */
 	sort: DossierSort;
+	/** The filter of the Log. */
+	log: LogFilter;
 }
 
 /** Sort out first, then work: Triage comes first. */
-const AREAS: Area[] = ["triage", "tasks", "events", "dossiers"];
+const AREAS: Area[] = ["triage", "tasks", "events", "dossiers", "log"];
 
 const AREA_ICON: Record<Area, string> = {
 	triage: "list-filter",
 	tasks: "list-checks",
 	events: "inbox",
 	dossiers: "folder-open",
+	log: "history",
+};
+
+const LOG_ICON: Record<LogKind, string> = {
+	status: "circle-dot",
+	dates: "calendar",
+	notes: "message-square",
 };
 
 const INBOX_ICON: Record<InboxKind, string> = {
@@ -122,11 +141,15 @@ const TEXT = {
 	en: {
 		...ACTION_TEXT,
 		title: "Task cockpit",
-		areas: { triage: "Triage", tasks: "Tasks", events: "Events", dossiers: "Dossiers" } satisfies Record<
-			Area,
-			string
-		>,
+		areas: {
+			triage: "Triage",
+			tasks: "Tasks",
+			events: "Events",
+			dossiers: "Dossiers",
+			log: "Log",
+		} satisfies Record<Area, string>,
 		areaHints: {
+			log: "What changed in the tasks: status changes, new dates and notes, by day, newest first",
 			triage:
 				"What to sort out first: everything in the inbox, and tasks with an unknown status or a date that has passed",
 			tasks: "Open tasks",
@@ -170,6 +193,16 @@ const TEXT = {
 			calendar: "Calendar",
 		} satisfies Record<View, string>,
 		emptyToday: "Nothing overdue or planned for today.",
+		logFilters: {
+			all: "All",
+			status: "Status",
+			dates: "Dates",
+			notes: "Notes",
+		} satisfies Record<LogFilter, string>,
+		emptyLog: (days: number) => `No changes to tasks in the last ${days} days.`,
+		olderLog: "Show older",
+		today: "Today",
+		yesterday: "Yesterday",
 		emptyTriage:
 			"Nothing to sort out: the inbox is empty, and every open task has a known status and no date that has passed.",
 		inboxHead: "In the inbox: give it a dossier",
@@ -271,6 +304,9 @@ class Cockpit {
 	private readonly refresh = debounce(() => void this.render(), 250, true);
 	private stopped = false;
 	private area: Area = "tasks";
+	private logFilter: LogFilter = "all";
+	/** The days the Log shows; Show older adds to it until the cockpit closes. */
+	private logDays = LOG_DAYS;
 	/** The inbox folder at the last render, for what changes Triage. */
 	private inboxFolder = "";
 	/** The task paths of the last render, to skip changes that do not matter. */
@@ -298,7 +334,13 @@ class Cockpit {
 	}
 
 	get state(): CockpitState {
-		return { area: this.area, view: this.view, span: this.span, sort: this.sort };
+		return {
+			area: this.area,
+			view: this.view,
+			span: this.span,
+			sort: this.sort,
+			log: this.logFilter,
+		};
 	}
 
 	set state(state: Partial<CockpitState>) {
@@ -308,6 +350,7 @@ class Cockpit {
 		else if (state.view && VIEWS.includes(state.view)) this.view = state.view;
 		if (state.span === "week" || state.span === "month") this.span = state.span;
 		if (state.sort && SORTS.includes(state.sort)) this.sort = state.sort;
+		if (state.log === "all" || (state.log && LOG_KINDS.includes(state.log))) this.logFilter = state.log;
 	}
 
 	/** Change what is shown, remember it and draw again. */
@@ -375,7 +418,7 @@ class Cockpit {
 		if (!profile || this.stopped) return;
 		const info = profile.info;
 		const text = TEXT.en;
-		const { open, closed, strays, all } = this.collect(profile.toml, info);
+		const { open, closed, strays, done, all } = this.collect(profile.toml, info);
 		const inbox = inboxItems(this.app, info.inbox);
 		this.inboxFolder = info.inbox.replace(/^\/+|\/+$/g, "");
 		const { pending, notes } = this.events(profile.toml, info);
@@ -404,6 +447,42 @@ class Cockpit {
 		}
 		this.briefs = briefs;
 		const today = todayText();
+		// The Log reads the notes changed since its first day, only when it is open.
+		// `n`: the place in the note, so a later bubble of the same minute comes first.
+		const log: { entry: LogEntry; task: CockpitTask; n: number }[] = [];
+		const from = daysBefore(today, this.logDays - 1);
+		if (this.area === "log") {
+			// A day of slack: the file time is in the computer's zone, the day header in the profile's.
+			const since = Date.parse(daysBefore(from, 1));
+			await Promise.all(
+				[...open, ...done]
+					.filter((t) => t.changed >= since)
+					.map(async (t) => {
+						try {
+							const note = await this.app.vault.cachedRead(t.file);
+							logOf(
+								note,
+								info.heading,
+								info.dayCallout,
+								info.messageCallout,
+								info.statusSource,
+							).forEach((entry, n) => {
+								if (entry.day >= from && entry.day <= today) log.push({ entry, task: t, n });
+							});
+						} catch (error) {
+							void logError("tasks.cockpit", error, t.file.path);
+						}
+					}),
+			);
+			if (this.stopped || run !== this.runs) return;
+			log.sort(
+				(a, b) =>
+					b.entry.day.localeCompare(a.entry.day) ||
+					b.entry.time.localeCompare(a.entry.time) ||
+					a.task.title.localeCompare(b.task.title) ||
+					b.n - a.n,
+			);
+		}
 		this.day = today;
 		this.shown = new Set([
 			...[...open, ...closed, ...strays, ...pending].map((t) => t.file.path),
@@ -448,7 +527,9 @@ class Cockpit {
 			events: pending.length,
 			dossiers: active.size,
 		});
-		if (this.area === "triage") {
+		if (this.area === "log") {
+			this.drawLog(text, log, today);
+		} else if (this.area === "triage") {
 			this.drawTriage(text, triage, today, roles, targets, drawing);
 		} else if (this.area === "events") {
 			this.drawEvents(text, pending);
@@ -502,7 +583,14 @@ class Cockpit {
 	private collect(
 		toml: string,
 		info: ProfileInfo,
-	): { open: CockpitTask[]; closed: CockpitTask[]; strays: CockpitTask[]; all: TaskCount[] } {
+	): {
+		open: CockpitTask[];
+		closed: CockpitTask[];
+		strays: CockpitTask[];
+		/** Every closed task, for the Log. */
+		done: CockpitTask[];
+		all: TaskCount[];
+	} {
 		const { open, closed, all } = gatherTasks(this.app, toml, info, "tasks.cockpit");
 		const recent = closed.slice(0, RECENT);
 		// Every closed task gets its owner: one still in the inbox is for Triage.
@@ -515,7 +603,7 @@ class Cockpit {
 			t.owner = owners[i] ?? null;
 			t.dossier = this.ownerTitle(t.owner);
 		});
-		return { open, closed: recent, strays: closed.filter((t) => !t.owner), all };
+		return { open, closed: recent, strays: closed.filter((t) => !t.owner), done: closed, all };
 	}
 
 	/**
@@ -531,7 +619,7 @@ class Cockpit {
 	}
 
 	/** The areas as pills with an icon and a count, as in Marquee. */
-	private areas(text: Text, counts: Record<Area, number>): void {
+	private areas(text: Text, counts: Partial<Record<Area, number>>): void {
 		const bar = this.root.createDiv({
 			cls: "bv-ck-areas",
 			attr: { role: "tablist", "aria-label": "Area" },
@@ -545,7 +633,8 @@ class Cockpit {
 			b.toggleClass("is-active", active);
 			setIcon(b.createSpan({ cls: "bv-ck-area-icon" }), AREA_ICON[area]);
 			b.createSpan({ text: text.areas[area] });
-			b.createSpan({ cls: "bv-ck-count", text: String(counts[area]) });
+			const count = counts[area];
+			if (count !== undefined) b.createSpan({ cls: "bv-ck-count", text: String(count) });
 			setTooltip(b, text.areaHints[area]);
 			b.addEventListener("click", () => this.go(() => (this.area = area)));
 		}
@@ -1049,6 +1138,70 @@ class Cockpit {
 			items: g.items,
 		}));
 		return { inbox: rows, groups, count: rows.length + rest.length };
+	}
+
+	/** The Log: what changed in the tasks, by day, newest first, with a filter. */
+	private drawLog(text: Text, log: { entry: LogEntry; task: CockpitTask }[], today: string): void {
+		const line = this.root.createDiv({ cls: "bv-ck-viewline" });
+		const bar = line.createDiv({
+			cls: "bv-ck-views",
+			attr: { role: "group", "aria-label": "Filter" },
+		});
+		for (const filter of ["all", ...LOG_KINDS] as LogFilter[]) {
+			const active = this.logFilter === filter;
+			const b = bar.createEl("button", {
+				cls: "bv-ck-view",
+				attr: { "aria-pressed": String(active), type: "button" },
+			});
+			b.toggleClass("is-active", active);
+			if (filter !== "all") setIcon(b.createSpan(), LOG_ICON[filter]);
+			b.createSpan({ text: text.logFilters[filter] });
+			b.addEventListener("click", () => this.go(() => (this.logFilter = filter)));
+		}
+		const shown = log.filter((l) => this.logFilter === "all" || l.entry.kind === this.logFilter);
+		if (!shown.length)
+			this.root.createDiv({ cls: "bv-ck-empty", text: text.emptyLog(this.logDays) });
+		const yesterday = daysBefore(today, 1);
+		const days = new Map<string, typeof shown>();
+		for (const l of shown) days.set(l.entry.day, [...(days.get(l.entry.day) ?? []), l]);
+		for (const [key, items] of days) {
+			const g = { key, items };
+			const title =
+				g.key === today
+					? text.today
+					: g.key === yesterday
+						? text.yesterday
+						: shortDate(g.key, text.locale);
+			const section = this.section(`log-${g.key}`, title, g.items.length, null, true);
+			for (const { entry, task } of g.items) this.logRow(section.body, entry, task, text);
+		}
+		const more = this.root.createDiv({ cls: "bv-ck-more" });
+		const older = more.createEl("button", { text: text.olderLog, attr: { type: "button" } });
+		older.addEventListener("click", () => {
+			this.logDays += LOG_DAYS;
+			void this.render();
+		});
+	}
+
+	/** One change in the Log: its time and kind, the task, the change and its reason. */
+	private logRow(parent: HTMLElement, entry: LogEntry, task: CockpitTask, text: Text): void {
+		const row = parent.createDiv({ cls: "bv-ck-row bv-ck-log-row" });
+		row.dataset.kind = entry.kind;
+		row.createSpan({ cls: "bv-ck-log-time", text: entry.time || "—" });
+		const icon = row.createSpan({ cls: "bv-ck-kind" });
+		setIcon(icon, LOG_ICON[entry.kind]);
+		setTooltip(icon, text.logFilters[entry.kind]);
+		const main = row.createDiv({ cls: "bv-ck-main" });
+		const link = main.createEl("a", { cls: "bv-ck-task", text: task.title, href: "#" });
+		link.addEventListener("click", (e) => {
+			e.preventDefault();
+			void this.app.workspace.getLeaf(e.metaKey || e.ctrlKey).openFile(task.file);
+		});
+		main.createDiv({ cls: "bv-ck-log-change", text: entry.head });
+		if (entry.rest) main.createDiv({ cls: "bv-ck-log-reason", text: entry.rest });
+		const meta = main.createDiv({ cls: "bv-ck-meta" });
+		meta.createSpan({ cls: "bv-ck-dossier", text: task.dossier || text.inbox });
+		if (entry.author) meta.createSpan({ text: entry.author });
 	}
 
 	/** The Triage area: the inbox first, then the tasks to sort out. */

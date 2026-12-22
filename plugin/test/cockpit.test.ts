@@ -4,6 +4,8 @@ import {
 	type CockpitItem,
 	addDays,
 	briefOf,
+	daysBefore,
+	logOf,
 	byDossier,
 	focusOf,
 	groupBy,
@@ -333,4 +335,74 @@ test("quickActions: the same buttons in the cockpit and the sidebar", () => {
 		quickActions(item({}), today, targetsOf([{ id: "todo", closed: false }], "waiting"), "waiting"),
 		{ start: null, today: true, wait: false },
 	);
+});
+
+const LOG_NOTE = `---
+type: task
+status: Done
+---
+
+# Fix the gate
+
+## Context
+
+> [!activity-message|human] Not a bubble
+> outside Activity
+
+## Activity
+
+> [!activity-day|2026-12-20] Sunday 20 December 2026
+
+> [!activity-message|human] Alex
+> Status: To do → In progress
+>
+> *09:15 · Alex · Task status*
+
+> [!activity-message|assistant] Claude
+> Called the supplier.
+> Delivery on Friday.
+>
+> %%invocation: run-1%%
+> *14:05 · Claude · Add Bubble*
+
+> [!activity-day|2026-12-21] Monday 21 December 2026
+
+> [!activity-message|human] Alex
+> Plan: 2026-12-20 → 2026-12-22
+>
+> Waiting for parts
+>
+> *— · Alex · Task status*
+
+> [!activity-message|human] Alex
+> Status: In progress → Done
+>
+> Fixed
+>
+> *16:40 · Alex · Task status*
+`;
+
+test("logOf reads every bubble of Activity with its day, time and kind", () => {
+	const log = logOf(LOG_NOTE, "Activity", "activity-day", "activity-message", "Task status");
+	assert.deepEqual(
+		log.map((e) => [e.day, e.time, e.author, e.kind, e.head, e.rest]),
+		[
+			["2026-12-20", "09:15", "Alex", "status", "Status: To do → In progress", ""],
+			["2026-12-20", "14:05", "Claude", "notes", "Called the supplier.", "Delivery on Friday."],
+			["2026-12-21", "", "Alex", "dates", "Plan: 2026-12-20 → 2026-12-22", "Waiting for parts"],
+			["2026-12-21", "16:40", "Alex", "status", "Status: In progress → Done", "Fixed"],
+		],
+	);
+});
+
+test("logOf finds nothing without Activity, and stops at a section below it", () => {
+	assert.deepEqual(logOf("# Plain\n\nText\n", "Activity", "activity-day", "activity-message", "Task status"), []);
+	const below = `${LOG_NOTE}\n## Notes\n\n> [!activity-message|human] Alex\n> late\n>\n> *10:00 · Alex · Add Bubble*\n`;
+	assert.equal(logOf(below, "Activity", "activity-day", "activity-message", "Task status").length, 4);
+});
+
+test("daysBefore counts back across months and years", () => {
+	assert.equal(daysBefore("2026-12-22", 13), "2026-12-09");
+	assert.equal(daysBefore("2027-01-03", 5), "2026-12-29");
+	assert.equal(daysBefore("2026-03-01", 1), "2026-02-28");
 });

@@ -2488,3 +2488,50 @@ a.bv-cockpit-more:hover {
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
 }
+
+/* Log: what changed in the tasks, by day. */
+.bv-ck-log-row {
+  align-items: flex-start;
+}
+
+.bv-ck-log-time {
+  flex: none;
+  width: 3em;
+  padding-top: 2px;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+}
+
+.bv-ck-log-row .bv-ck-kind {
+  padding-top: 2px;
+}
+
+.bv-ck-log-row[data-kind="status"] .bv-ck-kind {
+  color: var(--interactive-accent);
+}
+
+.bv-ck-log-row[data-kind="dates"] .bv-ck-kind {
+  color: var(--color-orange);
+}
+
+.bv-ck-log-change {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+
+.bv-ck-log-reason {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bv-ck-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--size-4-3) 0;
+}

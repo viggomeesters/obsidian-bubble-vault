@@ -379,3 +379,124 @@ export function briefOf(note: string, heading: string, callout: string): Brief {
 		last: texts.length > 1 ? (texts.at(-1) ?? "") : "",
 	};
 }
+
+/** What a bubble in a task's Activity records, for the filters of the Log. */
+export type LogKind = "status" | "dates" | "notes";
+
+export const LOG_KINDS = ["status", "dates", "notes"] as const;
+
+/** One bubble of a task's Activity. */
+export interface LogEntry {
+	/** The day of the day header above it, `YYYY-MM-DD`. */
+	day: string;
+	/** `HH:MM`, or "" when the bubble gives none. */
+	time: string;
+	author: string;
+	source: string;
+	/** The first line, e.g. `Status: To do → Done`. */
+	head: string;
+	/** The lines after the first, e.g. the reason, trimmed. */
+	rest: string;
+	kind: LogKind;
+}
+
+/**
+ * Every bubble in the Activity (`heading`) of a note, in note order: its
+ * day from the `dayCallout` header above it, its time, author and source
+ * from its footer. A bubble the task commands wrote (source `statusSource`)
+ * is a status change, or a date change when its first line starts with
+ * `Plan` or `Deadline`; any other bubble is a note.
+ */
+export function logOf(
+	note: string,
+	heading: string,
+	dayCallout: string,
+	messageCallout: string,
+	statusSource: string,
+): LogEntry[] {
+	const lines = note.replace(/\r\n/g, "\n").split("\n");
+	let i = 0;
+	if (lines[0]?.trim() === "---") {
+		const end = lines.findIndex((l, n) => n > 0 && l.trim() === "---");
+		i = end < 0 ? lines.length : end + 1;
+	}
+	const out: LogEntry[] = [];
+	let inActivity = false;
+	let fence = "";
+	let day = "";
+	let body: string[] | null = null;
+	const close = () => {
+		if (!body) return;
+		const lines = body;
+		body = null;
+		// The footer is the last line in italics: `*14:05 · author · source*`.
+		while (lines.length && !lines.at(-1)?.trim()) lines.pop();
+		const foot = /^\*(.*)\*$/.exec(lines.at(-1)?.trim() ?? "")?.[1];
+		const parts = foot?.split(" · ") ?? [];
+		if (foot !== undefined) lines.pop();
+		const text = lines.filter((l) => !l.trim().startsWith("%%invocation:"));
+		const head = text.find((l) => l.trim())?.trim() ?? "";
+		const rest = text
+			.slice(text.findIndex((l) => l.trim()) + 1)
+			.join("\n")
+			.trim();
+		const source = parts.length >= 3 ? parts.slice(2).join(" · ") : "";
+		const kind: LogKind =
+			source !== statusSource
+				? "notes"
+				: /^(Plan|Deadline)\b/.test(head)
+					? "dates"
+					: "status";
+		if (!head || !day) return;
+		out.push({
+			day,
+			time: /^\d{1,2}:\d{2}$/.test(parts[0] ?? "") ? (parts[0] ?? "") : "",
+			author: parts[1] ?? "",
+			source,
+			head,
+			rest,
+			kind,
+		});
+	};
+	for (; i < lines.length; i++) {
+		const line = lines[i] ?? "";
+		if (body) {
+			if (line.startsWith(">") && !line.startsWith("> [!")) {
+				body.push(line.replace(/^> ?/, ""));
+				continue;
+			}
+			close();
+		}
+		const mark = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1] ?? "";
+		if (fence || mark) {
+			if (!fence) fence = mark;
+			else if (mark.startsWith(fence) && line.trim() === mark) fence = "";
+			continue;
+		}
+		const name = /^##[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line)?.[1];
+		if (name !== undefined) {
+			if (inActivity) break;
+			inActivity = name === heading;
+			continue;
+		}
+		if (!inActivity) continue;
+		const date = new RegExp(`^> \\[!${escape(dayCallout)}\\|(\\d{4}-\\d{2}-\\d{2})\\]`).exec(line);
+		if (date) day = date[1] ?? "";
+		else if (line.startsWith(`> [!${messageCallout}|`) || line.startsWith(`> [!${messageCallout}]`))
+			body = [];
+	}
+	close();
+	return out;
+}
+
+/** A text for use inside a regular expression. */
+function escape(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** The day `n` days before `day` (`YYYY-MM-DD`), as `YYYY-MM-DD`. */
+export function daysBefore(day: string, n: number): string {
+	const [y, m, d] = day.split("-").map(Number);
+	const at = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) - n));
+	return at.toISOString().slice(0, 10);
+}
