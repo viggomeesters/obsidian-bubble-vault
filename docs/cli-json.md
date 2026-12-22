@@ -259,6 +259,7 @@ With `--json` these print one object as well:
 | `inbox list` | `bubble-vault.inbox.v1` | `today`, `inbox` (the folder), `items` (`path`, `package`, `title`, `type`, `date`, `age`, `files`) |
 | `log` | `bubble-vault.log.v1` | `total` (entries after `--action`), `unreadable` (lines that are not JSON objects), `entries` (the last `--lines`, oldest first: `at`, `action`, and when set `path`, `result`, `messages`, `error`, `stack`) |
 | `prompt <note>` | `bubble-vault.prompt.v1` | `note`, `wiki`, `events` (the unprocessed events it covers), `prompt` (the text) |
+| `backlog` | `bubble-vault.backlog.v1` | `total` (events in all rows), `owners` (most events first; without `--owner` only wikis with events: `owner` (the folder), `wiki`, `count`, `events` (`path`, `type`, `date` (`event_date`, else the date the file name starts with), `wiki_status`; `null` when not set)); per wiki the same events as `prompt <wiki>` |
 | `profile check` | `bubble-vault.profile.v1` | `ok`, `source`, `version`, `locale`, `templates` (`""` = none), `layers` (`raw`, `wiki`; `""` = off) |
 | `version` | `bubble-vault.version.v1` | `version`, `commit`, `profile_version`, `schemas` |
 

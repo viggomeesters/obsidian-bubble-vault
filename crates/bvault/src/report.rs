@@ -23,13 +23,14 @@ pub(crate) const ADOPT_PLAN_SCHEMA: &str = "bubble-vault.adopt-plan.v1";
 pub(crate) const RAW_SCHEMA: &str = "bubble-vault.package.v1";
 pub(crate) const RESOLVE_SCHEMA: &str = "bubble-vault.resolve.v1";
 pub(crate) const PROMPT_SCHEMA: &str = "bubble-vault.prompt.v1";
+pub(crate) const BACKLOG_SCHEMA: &str = "bubble-vault.backlog.v1";
 pub(crate) const FIND_SCHEMA: &str = "bubble-vault.find.v1";
 pub(crate) const TASKS_SCHEMA: &str = "bubble-vault.tasks.v1";
 pub(crate) const INBOX_SCHEMA: &str = "bubble-vault.inbox.v1";
 pub(crate) const LOG_SCHEMA: &str = "bubble-vault.log.v1";
 
 /// Every schema this `bvault` reads or prints, for `version --json`.
-pub(crate) const SCHEMAS: [&str; 19] = [
+pub(crate) const SCHEMAS: [&str; 20] = [
     bubble_vault_core::writeset::WRITE_SET_SCHEMA,
     CHECK_SCHEMA,
     WRITE_CHECK_SCHEMA,
@@ -45,6 +46,7 @@ pub(crate) const SCHEMAS: [&str; 19] = [
     RAW_SCHEMA,
     RESOLVE_SCHEMA,
     PROMPT_SCHEMA,
+    BACKLOG_SCHEMA,
     FIND_SCHEMA,
     TASKS_SCHEMA,
     INBOX_SCHEMA,

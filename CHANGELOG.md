@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `bvault backlog --vault <dir> [--owner <folder>] [--json]` lists, per dossier or contact wiki, the events that wait to be processed into it, most first: the events `bvault prompt <wiki>` lists, for every wiki in one read of the vault instead of one read per wiki (#379).
+
 ## [2.22.1] - 2026-12-22
 
 ### Fixed
