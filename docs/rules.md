@@ -16,7 +16,7 @@ This page describes `main`. Features not yet in a release are listed under `[Unr
 | `folder-out-of-place` | a dossier or contact directly in the contacts folder | move it to `people/`, `companies/` or the dossiers |
 | `bubble-malformed` | bubbles without footer, days out of order | rewrite; a line inside a bubble that lost its `> ` gets it back when the footer follows without a blank line |
 | `link-style` | aliased (unless `links.aliases = "keep"`) or path-qualified wikilinks (navigation buttons keep their labels); Markdown links that point to nothing | rewrite (broken Markdown links: report only) |
-| `shortcuts` | a folder note without the Back and Finder buttons, or with a wrong Back or Finder button (`layout.finder`: `absolute`, `relative-check` for a vault synced between hosts, or `off`) | rewrite the button callout |
+| `shortcuts` | a folder note without the Back and Finder buttons, or with a wrong Back or Finder button (`layout.finder`: `absolute`, `relative-check` for a vault synced between hosts, or `off`); an area root (a folder note directly under the vault root) needs a Back button only when the home note (`layout.home`) exists | rewrite the button callout |
 | `wiki-blocks` | a wiki without the blocks in `layout.wiki_blocks` | insert them after the buttons |
 | `event-frontmatter` | an event without `type`, `category`, `created`, `event_date`, `activity_contract` or the event classes in `cssclasses` (`[templates]`), or with a wiki class such as `folder-note` | add what is missing and drop the wiki classes; other fields stay |
 | `event-source` | an event without `source` | empty event: its package folder; otherwise the source in the first bubble footer (such as `Note to Bubbles`) |

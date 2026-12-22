@@ -592,7 +592,10 @@ pub fn plan_owner_move(
                 .map_err(|e| MoveError::Note(e.to_string()))?;
         }
     }
-    if let Some((_, _, fixed)) = fixed_shortcuts(profile, m.base, &dest, &text, Some(&package)) {
+    // An event package is never an area root, so the home note does not matter.
+    if let Some((_, _, fixed)) =
+        fixed_shortcuts(profile, m.base, true, &dest, &text, Some(&package))
+    {
         text = fixed;
     }
     let status = event_status(profile, has_status_base(files_before.iter().copied()));
