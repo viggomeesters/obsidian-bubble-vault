@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.18.0] - 2026-12-22
+
 ### Changed
 
 - Cockpit: the open note's panel is compact, in the task cockpit's style: three checks (Format, Dossier, and for a task its status and dates), each with the button that fixes it, then the note's actions as small icons. The kind and name of the note are left out (the tab shows them). The separate Bubble Vault sidebar keeps its large buttons (#352).
@@ -420,7 +422,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.17.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.18.0...HEAD
+[2.18.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.17.0...2.18.0
 [2.17.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.16.0...2.17.0
 [2.16.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.15.0...2.16.0
 [2.15.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.14.0...2.15.0
