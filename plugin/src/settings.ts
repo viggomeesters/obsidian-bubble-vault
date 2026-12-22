@@ -2,17 +2,52 @@
 // .bubble-vault/profile.toml. The file keeps its comments and other keys.
 import {
 	type App,
+	FuzzySuggestModal,
 	Notice,
 	PluginSettingTab,
 	Setting,
 	type SettingDefinition,
 	type SettingDefinitionItem,
+	type TextAreaComponent,
 	debounce,
 	type Plugin,
 	requireApiVersion,
 } from "obsidian";
 import { core, type ProfileSettings, type SettingValue } from "./core.ts";
 import type { FinderSettings } from "./finderlogic.ts";
+
+/** A command as the command palette lists it; `app.commands` is not in the public API. */
+interface PaletteCommand {
+	id: string;
+	name: string;
+}
+
+interface AppCommands {
+	commands?: { listCommands?(): PaletteCommand[] };
+}
+
+/** Pick any command by name, as in the command palette. */
+class CommandPicker extends FuzzySuggestModal<PaletteCommand> {
+	constructor(
+		app: App,
+		private readonly picked: (c: PaletteCommand) => void,
+	) {
+		super(app);
+		this.setPlaceholder("Command for a Cockpit tool button");
+	}
+
+	getItems(): PaletteCommand[] {
+		return (this.app as unknown as AppCommands).commands?.listCommands?.() ?? [];
+	}
+
+	getItemText(c: PaletteCommand): string {
+		return c.name;
+	}
+
+	onChooseItem(c: PaletteCommand): void {
+		this.picked(c);
+	}
+}
 
 /** What the Cockpit settings need of the plugin. */
 interface FinderHost extends Plugin {
@@ -23,7 +58,7 @@ interface FinderHost extends Plugin {
 const COCKPIT_HEADING = "Cockpit";
 const STARTUP_DESC = "Open the Cockpit view in the left sidebar when Obsidian starts.";
 const TOOLS_DESC =
-	"A row of buttons at the top of the Cockpit that run a command of any plugin. One per line: command id | label. The command id is in the plugin's documentation or its hotkey settings.";
+	"Small icon buttons under the Cockpit's search that run a command of any plugin. One per line: command id | label | icon (label and icon optional; the icon is a Lucide name, else the command's own). Add command picks one by name.";
 const COCKPIT_DESC =
 	"The Cockpit view (command Open cockpit) shows tool buttons, search, the open note's panel, the inbox and the dossiers with open work. These settings are kept by the plugin, not in the profile.";
 
@@ -372,20 +407,33 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 			);
 	}
 
-	/** The tool buttons: one `command-id | Label` per line. */
+	/** The tool buttons: one `command-id | Label | icon` per line, and a picker that adds one. */
 	private toolsRow(s: Setting): void {
 		const save = debounce(() => void this.host.saveFinder(), 600, true);
+		let area: TextAreaComponent | null = null;
 		s.setName("Tools")
 			.setDesc(TOOLS_DESC)
 			.addTextArea((t) => {
-				t.setPlaceholder("app:open-settings | Settings")
+				area = t;
+				t.setPlaceholder("app:open-settings | Settings | settings")
 					.setValue(this.host.finder.tools)
 					.onChange((v) => {
 						this.host.finder.tools = v;
 						save();
 					});
 				t.inputEl.rows = 4;
-			});
+			})
+			.addButton((b) =>
+				b.setButtonText("Add command").onClick(() =>
+					new CommandPicker(this.app, (c) => {
+						const before = this.host.finder.tools.trimEnd();
+						this.host.finder.tools = `${before ? `${before}\n` : ""}${c.id} | ${c.name}`;
+						area?.setValue(this.host.finder.tools);
+						save.cancel();
+						void this.host.saveFinder();
+					}).open(),
+				),
+			);
 	}
 
 	private async read(): Promise<{ text: string; exists: boolean }> {

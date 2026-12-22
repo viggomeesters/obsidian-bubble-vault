@@ -2211,7 +2211,8 @@ a.bv-cockpit-more:hover {
 .bv-cockpit-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--size-4-1);
+  gap: var(--size-2-2);
+  margin-top: calc(-1 * var(--size-4-1));
 }
 
 .bv-cockpit-tools.is-empty {
@@ -2219,12 +2220,17 @@ a.bv-cockpit-more:hover {
 }
 
 .bv-cockpit-view .bv-cockpit-tool {
-  flex: 1 1 auto;
-  height: auto;
-  min-height: var(--size-4-8);
-  padding: var(--size-2-2) var(--size-4-2);
-  font-size: var(--font-ui-small);
-  white-space: nowrap;
+  padding: var(--size-2-3);
+  color: var(--icon-color);
+}
+
+.bv-cockpit-view .bv-cockpit-tool:hover {
+  color: var(--icon-color-hover);
+}
+
+.bv-cockpit-view .bv-cockpit-tool.is-missing {
+  color: var(--text-faint);
+  opacity: 0.6;
 }
 
 .bv-cockpit-note {

@@ -154,17 +154,20 @@ export default class BubbleVaultPlugin extends Plugin {
 		this.addCommand({
 			id: "open-sidebar",
 			name: "Open sidebar",
+			icon: "message-square-plus",
 			callback: () => void this.showSidebar(),
 		});
 		this.addRibbonIcon("list-checks", "Task cockpit", () => void this.showCockpit());
 		this.addCommand({
 			id: "tasks.cockpit",
 			name: "Open task cockpit",
+			icon: "list-checks",
 			callback: () => void this.showCockpit(),
 		});
 		this.addCommand({
 			id: "cockpit.open",
 			name: "Open cockpit",
+			icon: "compass",
 			callback: () => void this.showFinder(true),
 		});
 		this.addCommand({

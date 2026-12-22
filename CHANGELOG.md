@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Cockpit settings: **Add command** picks a command by name for a tool button, so no command id has to be typed. A tool line takes an icon as third part (`command id | label | icon`) (#345).
+
+### Changed
+
+- Cockpit: the search field is at the very top, and the tools are a row of small icon buttons under it, the label as tooltip; without an icon of its own a tool shows the command's icon. A tool whose command does not exist is dimmed with a warning icon, and a click on a tool that cannot run now says so instead of doing nothing (#345).
+- The commands Open sidebar, Open task cockpit and Open cockpit have an icon (#345).
+
 ## [2.15.0] - 2026-12-22
 
 ### Changed

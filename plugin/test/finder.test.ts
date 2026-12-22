@@ -84,11 +84,15 @@ test("shortPath: the folder, without the dossiers root", () => {
 	assert.equal(shortPath("dossiersx/a/a.md", "dossiers"), "dossiersx/a");
 });
 
-test("parseTools: id | label per line, comments and blanks skipped", () => {
-	assert.deepEqual(parseTools("# tools\n\ntask-cockpit:open | Task cockpit\n  app:open-settings  \n | no id\n"), [
-		{ command: "task-cockpit:open", label: "Task cockpit" },
-		{ command: "app:open-settings", label: "app:open-settings" },
-	]);
+test("parseTools: id | label | icon per line, comments and blanks skipped", () => {
+	assert.deepEqual(
+		parseTools("# tools\n\ntask-cockpit:open | Task cockpit | list-checks\n  app:open-settings  \n | no id\nx:y | Y\n"),
+		[
+			{ command: "task-cockpit:open", label: "Task cockpit", icon: "list-checks" },
+			{ command: "app:open-settings", label: "app:open-settings", icon: "" },
+			{ command: "x:y", label: "Y", icon: "" },
+		],
+	);
 });
 
 test("finderSettings: defaults, and values of the wrong type are ignored", () => {

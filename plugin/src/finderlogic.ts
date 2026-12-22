@@ -140,23 +140,24 @@ export function shortPath(path: string, root: string): string {
 export interface Tool {
 	command: string;
 	label: string;
+	/** A Lucide icon name; "" for the command's own icon. */
+	icon: string;
 }
 
 /**
  * The tool buttons from the settings text: one per line, `command-id |
- * Label`. A line without a label shows the command id; empty lines and
- * lines starting with `#` are skipped.
+ * Label | icon`. Label and icon may be left out: the label is then the
+ * command id, the icon the command's own. Empty lines and lines starting
+ * with `#` are skipped.
  */
 export function parseTools(text: string): Tool[] {
 	const out: Tool[] = [];
 	for (const raw of text.split(/\r?\n/)) {
 		const line = raw.trim();
 		if (!line || line.startsWith("#")) continue;
-		const bar = line.indexOf("|");
-		const command = (bar < 0 ? line : line.slice(0, bar)).trim();
-		const label = bar < 0 ? "" : line.slice(bar + 1).trim();
+		const [command = "", label = "", icon = ""] = line.split("|").map((p) => p.trim());
 		if (!command) continue;
-		out.push({ command, label: label || command });
+		out.push({ command, label: label || command, icon });
 	}
 	return out;
 }
