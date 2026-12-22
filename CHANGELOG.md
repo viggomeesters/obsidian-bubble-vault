@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-22
+
 ### Added
 
 - Cockpit settings: **Add command** picks a command by name for a tool button, so no command id has to be typed. A tool line takes an icon as third part (`command id | label | icon`) (#345).
@@ -406,7 +408,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.15.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.16.0...HEAD
+[2.16.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.15.0...2.16.0
 [2.15.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.14.0...2.15.0
 [2.14.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.13.0...2.14.0
 [2.13.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.12.0...2.13.0
