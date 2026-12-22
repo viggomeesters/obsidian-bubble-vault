@@ -297,7 +297,7 @@ test("prompt lists the unprocessed events of a wiki", () => {
     ],
     notes: {
       "dossiers/house/20261201-offer/20261201-offer.md": "# Offer\n",
-      "dossiers/house/20261130-old/20261130-old.md": "---\nprocessed: 2026-12-01\n---\n",
+      "dossiers/house/20261130-old/20261130-old.md": "---\nwiki_status: processed\nwiki_processed_on: 2026-12-01\n---\n",
     },
     today: "2026-12-02",
     base: "/vault",
@@ -305,7 +305,7 @@ test("prompt lists the unprocessed events of a wiki", () => {
   const out = JSON.parse(wasm.prompt("", JSON.stringify(snapshot), "dossiers/house/house.md"));
   assert.deepEqual(out.events, ["dossiers/house/20261201-offer/20261201-offer.md"]);
   assert.match(out.text, /- \/vault\/dossiers\/house\/20261201-offer\/20261201-offer\.md \(\[\[20261201-offer\]\]\)/);
-  assert.match(out.text, /processed: 2026-12-02/);
+  assert.match(out.text, /wiki_processed_on: 2026-12-02/);
   assert.throws(
     () => wasm.prompt("", JSON.stringify(snapshot), "dossiers/house/20261130-old/20261130-old.md"),
     /no unprocessed events/,

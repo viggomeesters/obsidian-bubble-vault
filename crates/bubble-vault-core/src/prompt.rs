@@ -15,14 +15,14 @@ pub const WIKI_PROMPT: &str = "Wiki: {wiki}
 Unprocessed events:
 {events}
 
-Process the unprocessed events under this dossier and add new information to this wiki. Cite every addition with a [[link]] to its event. Set `processed: {today}` in each event you processed. Change nothing else.
+Process the unprocessed events under this dossier and add new information to this wiki. Cite every addition with a [[link]] to its event. Mark each event you processed with `wiki_status: processed` and `wiki_processed_on: {today}` in its frontmatter. Change nothing else.
 ";
 
 /// The default prompt for one event.
 pub const EVENT_PROMPT: &str = "Event: {note}
 Wiki: {wiki}
 
-Process this note and add new information to the wiki. Cite it with a link to this event. Set `processed: {today}`.
+Process this note and add new information to the wiki. Cite it with a link to this event. Mark it with `wiki_status: processed` and `wiki_processed_on: {today}` in its frontmatter.
 ";
 
 /// The default prompt for one task, copied from the task cockpit.
@@ -135,13 +135,6 @@ pub struct Prompt {
     pub events: Vec<String>,
 }
 
-/// True when `text` records that the event was processed.
-pub fn is_processed(text: &str) -> bool {
-    frontmatter::get(text, "processed").is_some_and(|v| !v.trim().is_empty())
-        || frontmatter::get(text, "wiki_status")
-            .is_some_and(|v| v.trim().eq_ignore_ascii_case(crate::api::WIKI_SKIP))
-}
-
 /// The nearest wiki above the folder note `note`, not counting itself. A
 /// folder without its folder note is passed over, and so is a folder note
 /// inside an event package (it belongs to that event, see
@@ -169,7 +162,22 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
         Some(base) => format!("{}/{path}", base.trim_end_matches(['/', '\\'])),
         None => path.to_string(),
     };
-    let unprocessed = |path: &str| snapshot.notes.get(path).is_none_or(|t| !is_processed(t));
+    // Waiting to be processed, as the cockpit and the events Bases count it.
+    let pending = |path: &str| {
+        let text = snapshot.notes.get(path);
+        crate::processed::pending(profile, path, |key| {
+            text.and_then(|t| frontmatter::get(t, key))
+        })
+    };
+    // An open task is left to the tasks: its outcome is not there yet.
+    let open_task = |path: &str| {
+        snapshot.notes.get(path).is_some_and(|t| {
+            crate::task::is_task(t)
+                && !crate::task::current_state(profile, t)
+                    .and_then(|id| profile.tasks.states.iter().find(|s| s.id == id))
+                    .is_some_and(|s| s.closed)
+        })
+    };
     let (wiki, events, template) = match note_kind(profile, note) {
         Some(NoteKind::Wiki) if is_wiki(profile, note) => {
             let mut events: Vec<String> = snapshot
@@ -180,7 +188,8 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
                 .filter(|p| {
                     note_kind(profile, p) == Some(NoteKind::Event)
                         && wiki_above(profile, snapshot, p).as_deref() == Some(note)
-                        && unprocessed(p)
+                        && pending(p)
+                        && !open_task(p)
                 })
                 .map(str::to_string)
                 .collect();
@@ -190,7 +199,7 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
         Some(NoteKind::Event) => {
             let wiki = wiki_above(profile, snapshot, note)
                 .ok_or_else(|| PromptError::NoWiki(note.into()))?;
-            let events = if unprocessed(note) {
+            let events = if pending(note) {
                 vec![note.to_string()]
             } else {
                 Vec::new()
@@ -329,7 +338,10 @@ mod tests {
             build(&p, &snap(&[]), WIKI),
             Err(PromptError::NothingToProcess(WIKI.into()))
         );
-        let done = snap(&[(E3, "---\nprocessed: 2026-12-01\n---\n")]);
+        let done = snap(&[(
+            E3,
+            "---\nwiki_status: processed\nwiki_processed_on: 2026-12-01\n---\n",
+        )]);
         assert_eq!(
             build(&p, &done, WIKI),
             Err(PromptError::NothingToProcess(WIKI.into()))
@@ -345,8 +357,9 @@ mod tests {
             "Wiki: /vault/dossiers/house/house.md\n\nUnprocessed events:\n\
              - /vault/dossiers/house/20261201-offer/20261201-offer.md ([[20261201-offer]])\n\n\
              Process the unprocessed events under this dossier and add new information to this wiki. \
-             Cite every addition with a [[link]] to its event. Set `processed: 2026-12-02` in each \
-             event you processed. Change nothing else.\n"
+             Cite every addition with a [[link]] to its event. Mark each event you processed with \
+             `wiki_status: processed` and `wiki_processed_on: 2026-12-02` in its frontmatter. \
+             Change nothing else.\n"
         );
     }
 
@@ -354,8 +367,11 @@ mod tests {
     fn a_wiki_with_more_events_lists_only_its_unprocessed_ones() {
         let s = snap(&[
             (E2, "# Call\n"),
-            (E1, "---\nprocessed:\n---\n"),
-            (E3, "---\nprocessed: 2026-12-01\n---\n"),
+            (E1, "---\nwiki_status: pending\n---\n"),
+            (
+                E3,
+                "---\nwiki_status: processed\nwiki_processed_on: 2026-12-01\n---\n",
+            ),
             (SUB, "# Quote\n"),
         ]);
         let prompt = build(&Profile::default(), &s, WIKI).unwrap();
@@ -374,7 +390,11 @@ mod tests {
         assert!(prompt.text.starts_with(
             "Event: /vault/dossiers/house/roof/20261203-quote/20261203-quote.md\nWiki: /vault/dossiers/house/roof/roof.md\n"
         ));
-        assert!(prompt.text.contains("Set `processed: 2026-12-02`."));
+        assert!(
+            prompt.text.contains(
+                "Mark it with `wiki_status: processed` and `wiki_processed_on: 2026-12-02`"
+            )
+        );
     }
 
     #[test]
@@ -389,7 +409,7 @@ mod tests {
         );
         // A processed event has nothing left to process.
         s.notes
-            .insert(SUB.into(), "---\nprocessed: 2026-12-01\n---\n".into());
+            .insert(SUB.into(), "---\nwiki_status: processed\n---\n".into());
         assert_eq!(
             build(&p, &s, SUB),
             Err(PromptError::NothingToProcess(SUB.into()))
@@ -516,9 +536,27 @@ mod tests {
     }
 
     #[test]
+    fn a_wiki_counts_its_events_as_the_cockpit_does() {
+        // Changed after it was processed: waits again. An open task waits for
+        // its outcome and is left out; a closed one is listed.
+        let s = snap(&[
+            (
+                E1,
+                "---\nwiki_status: processed\nwiki_processed_on: 2026-12-01\nupdated: 2026-12-02\n---\n",
+            ),
+            (E2, "---\ntype: task\nstatus: todo\n---\n"),
+            (E3, "---\ntype: task\nstatus: done\n---\n"),
+        ]);
+        assert_eq!(
+            build(&Profile::default(), &s, WIKI).unwrap().events,
+            [E3, E1]
+        );
+        // The open task itself still gets the event prompt, for the arrow next to the AI button.
+        assert_eq!(build(&Profile::default(), &s, E2).unwrap().events, [E2]);
+    }
+
+    #[test]
     fn an_event_that_needs_no_wiki_processing_gets_no_prompt() {
-        assert!(is_processed("---\nwiki_status: \"skip\"\n---\n"));
-        assert!(!is_processed("---\nwiki_status: pending\n---\n"));
         let s = snap(&[(E1, "---\nwiki_status: skip\n---\n")]);
         assert_eq!(
             build(&Profile::default(), &s, WIKI),

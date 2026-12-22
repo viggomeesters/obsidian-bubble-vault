@@ -6,6 +6,7 @@
 import {
 	type Component,
 	ItemView,
+	getIcon,
 	Notice,
 	TFile,
 	TFolder,
@@ -75,6 +76,8 @@ const TEXT = {
 		allQuiet: "No dossier has open work.",
 		tools: "Tools",
 		noCommand: (id: string) => `Bubble Vault: no command "${id}". Is its plugin on?`,
+		cannotRun: (name: string) => `Bubble Vault: "${name}" cannot run here; it may need an open note.`,
+		missing: "command not found",
 		noNote: "Bubble Vault: this inbox item has no note to open.",
 		event: "Event",
 		dossier: "Dossier",
@@ -104,6 +107,8 @@ const TEXT = {
 		allQuiet: "Geen dossier heeft open werk.",
 		tools: "Tools",
 		noCommand: (id: string) => `Bubble Vault: geen commando "${id}". Staat de plugin aan?`,
+		cannotRun: (name: string) => `Bubble Vault: "${name}" kan hier niet; het vraagt misschien een open note.`,
+		missing: "commando niet gevonden",
 		noNote: "Bubble Vault: dit inboxitem heeft geen note om te openen.",
 		event: "Event",
 		dossier: "Dossier",
@@ -111,9 +116,10 @@ const TEXT = {
 };
 type Text = (typeof TEXT)["en"];
 
-/** `app.commands` is not in the public API; only these calls are used. */
+/** `app.commands` is not in the public API; only these parts are used. */
 interface Commands {
 	commands?: {
+		commands?: Record<string, { name: string; icon?: string }>;
 		executeCommandById(id: string): boolean;
 	};
 }
@@ -266,10 +272,6 @@ export class FinderView extends ItemView {
 		const root = this.contentEl;
 		root.empty();
 		root.addClass("bv-cockpit-view");
-		// The vault's CSS puts its logo here; the plugin draws nothing in it.
-		root.createDiv({ cls: "bv-cockpit-header" });
-		this.toolsEl = root.createDiv({ cls: "bv-cockpit-tools" });
-		this.drawTools();
 		const search = root.createDiv({ cls: "bv-cockpit-search" });
 		setIcon(search.createSpan({ cls: "bv-cockpit-search-icon" }), "search");
 		this.searchEl = search.createEl("input", {
@@ -290,6 +292,10 @@ export class FinderView extends ItemView {
 			}
 		});
 		this.hitsEl = root.createDiv({ cls: "bv-cockpit-hits" });
+		this.toolsEl = root.createDiv({ cls: "bv-cockpit-tools" });
+		this.drawTools();
+		// The vault's CSS puts its logo here (and may move it with `order`); the plugin draws nothing in it.
+		root.createDiv({ cls: "bv-cockpit-header" });
 		// The open note's panel, as in the Bubble Vault sidebar, folded on request.
 		const note = root.createDiv({ cls: "bv-cockpit-note" });
 		const toggle = note.createEl("button", { cls: "bv-cockpit-note-toggle" });
@@ -636,15 +642,20 @@ export class FinderView extends ItemView {
 		el.setAttr("aria-label", text.tools);
 		const commands = (this.app as unknown as Commands).commands;
 		for (const tool of tools) {
+			const known = commands?.commands?.[tool.command];
 			const b = el.createEl("button", {
-				cls: "bv-cockpit-tool",
-				text: tool.label,
+				cls: "bv-cockpit-tool clickable-icon",
 				attr: { "data-command": tool.command },
 			});
-			setTooltip(b, tool.command);
+			b.toggleClass("is-missing", !known);
+			// A misspelt icon name would leave an empty button: take the first that exists.
+			const icon = known ? [tool.icon, known.icon].find((i) => i && getIcon(i)) : "";
+			setIcon(b, icon || (known ? "square-terminal" : "circle-alert"));
+			setTooltip(b, known ? tool.label : `${tool.label} (${text.missing})`);
 			b.addEventListener("click", () => {
-				if (!commands?.executeCommandById(tool.command))
-					new Notice(text.noCommand(tool.command));
+				const now = commands?.commands?.[tool.command];
+				if (!now) new Notice(text.noCommand(tool.command));
+				else if (!commands?.executeCommandById(tool.command)) new Notice(text.cannotRun(now.name));
 			});
 		}
 	}
