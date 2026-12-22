@@ -21,6 +21,9 @@ import { core, type ProfileInfo } from "./core.ts";
 import {
 	FOCUS,
 	TODAY,
+	TRIAGE,
+	type Triage,
+	triageOf,
 	VIEWS,
 	type Focus,
 	type DossierSort,
@@ -93,6 +96,7 @@ const AREA_ICON: Record<Area, string> = {
 };
 
 const VIEW_ICON: Record<View, string> = {
+	triage: "list-filter",
 	today: "sun",
 	focus: "target",
 	status: "circle-dot",
@@ -143,6 +147,7 @@ const TEXT = {
 			backlog: "Backlog",
 		} satisfies Record<Focus, string>,
 		views: {
+			triage: "Triage",
 			today: "Today",
 			focus: "Focus",
 			status: "Status",
@@ -150,6 +155,12 @@ const TEXT = {
 			calendar: "Calendar",
 		} satisfies Record<View, string>,
 		emptyToday: "Nothing overdue or planned for today.",
+		emptyTriage: "Nothing to sort out: every open task has a dossier, a known status and no date that has passed.",
+		triage: {
+			inbox: "In the inbox: give it a dossier",
+			status: "Unknown status: set one",
+			passed: "Date passed: plan again or close",
+		} satisfies Record<Triage, string>,
 		week: "Week",
 		month: "Month",
 		previous: "Previous",
@@ -394,11 +405,18 @@ class Cockpit {
 				const shown =
 					this.view === "today"
 						? open.filter((t) => TODAY.includes(focusOf(t, today, roles)))
-						: open;
+						: this.view === "triage"
+							? open.filter((t) => triageOf(t, today) !== null)
+							: open;
 				if (!shown.length)
 					this.root.createDiv({
 						cls: "bv-ck-empty",
-						text: this.view === "today" ? text.emptyToday : text.empty,
+						text:
+							this.view === "today"
+								? text.emptyToday
+								: this.view === "triage"
+									? text.emptyTriage
+									: text.empty,
 					});
 				for (const g of this.groups(shown, info, text, today, roles)) {
 					const section = this.section(g.id, g.title, g.items.length, g.tone, true);
@@ -406,7 +424,7 @@ class Cockpit {
 					for (const t of g.items)
 						this.row(section.body, t, text, today, roles, targets, drawing);
 				}
-				if (closed.length && this.view !== "today") {
+				if (closed.length && this.view !== "today" && this.view !== "triage") {
 					const section = this.section("recent", text.recent, closed.length, "closed", true);
 					for (const t of closed)
 						this.row(section.body, t, text, today, roles, targets, drawing);
@@ -924,6 +942,14 @@ class Cockpit {
 				id: `status-${g.key}`,
 				title: states.find((s) => s.id === g.key)?.label ?? text.other,
 				tone: null,
+				items: g.items,
+			}));
+		}
+		if (this.view === "triage") {
+			return groupBy(open, (t) => triageOf(t, today) ?? "", [...TRIAGE]).map((g) => ({
+				id: `triage-${g.key}`,
+				title: text.triage[g.key as Triage],
+				tone: g.key === "passed" ? "overdue" : "unplanned",
 				items: g.items,
 			}));
 		}

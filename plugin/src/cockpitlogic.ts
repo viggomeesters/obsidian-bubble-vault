@@ -25,8 +25,8 @@ export const FOCUS = [
 ] as const;
 export type Focus = (typeof FOCUS)[number];
 
-/** The views of the Tasks area, in display order. */
-export const VIEWS = ["today", "focus", "status", "dossier", "calendar"] as const;
+/** The views of the Tasks area, in display order: sort out first, then work. */
+export const VIEWS = ["triage", "today", "focus", "status", "dossier", "calendar"] as const;
 export type View = (typeof VIEWS)[number];
 
 /** The focus sections the Today view shows. */
@@ -110,6 +110,23 @@ export function focusOf(item: CockpitItem, today: string, roles: Roles): Focus {
 	if (first === today) return "today";
 	if (first <= addDays(today, 7)) return "week";
 	return "later";
+}
+
+/** The groups of the Triage view, in display order. */
+export const TRIAGE = ["inbox", "status", "passed"] as const;
+export type Triage = (typeof TRIAGE)[number];
+
+/**
+ * What an open task needs sorted out before it is worked on, or null when
+ * nothing: a dossier (it is still in the inbox), a status the profile knows,
+ * or a new date (its plan date or deadline has passed). A task with more than
+ * one goes to the first, in that order.
+ */
+export function triageOf(item: CockpitItem, today: string): Triage | null {
+	if (!item.dossier) return "inbox";
+	if (item.state === null) return "status";
+	if ([item.plan, item.deadline].some((d) => d !== "" && d < today)) return "passed";
+	return null;
 }
 
 /** Whether a waiting task is due for another look: its date has come. */

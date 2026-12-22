@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Task cockpit: a **Triage** view, first in the row, with only what needs sorting out before the work: tasks still in the inbox, tasks with a status the profile does not know, and tasks whose plan date or deadline has passed. Each group says what to do; a task with more than one goes to the first (#355).
+
 ## [2.18.0] - 2026-12-22
 
 ### Changed
