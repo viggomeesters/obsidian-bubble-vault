@@ -15,7 +15,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- AI prompt on a dossier listed more events than the cockpit's Events showed (11 instead of 1): it went by a `processed:` field and counted open tasks. It now uses the cockpit's rule (`wiki_status` and `wiki_processed_on`, as `bvault processed` writes them and the events Bases count them) and leaves open tasks out; the default prompts ask the agent to set `wiki_status: processed` and `wiki_processed_on` instead of `processed`. A profile with its own `wiki_prompt` or `event_prompt` keeps its text (#346).
+- AI prompt on a dossier listed more events than the cockpit's Events showed (11 instead of 1): it went by a `processed:` field and counted open tasks. It now uses the cockpit's rule (`wiki_status` and `wiki_processed_on`, as `bvault processed` writes them and the events Bases count them) and leaves open tasks out; the default prompts ask the agent to set `wiki_status: processed` and `wiki_processed_on` instead of `processed`. A profile with its own `wiki_prompt` or `event_prompt` keeps its text: change a custom prompt that sets `processed:` to set `wiki_status: processed` and `wiki_processed_on: {today}`. Events marked only with `processed:` count as waiting, as they already did in the cockpit (#346).
 
 ## [2.15.0] - 2026-12-22
 
