@@ -31,10 +31,11 @@ pub const TASK_PROMPT: &str = "Pick up this task on your own.
 Task: {note}
 Dossier: {wiki}
 
-1. Read the task note, the dossier wiki and the notes they link to. Work out what is done and what is still open.
-2. Ask all your questions in one survey round: one decision per question, a few concrete options to choose from, your proposal first and marked as recommended. Then work on without checking in.
-3. In a repository, always work through an issue or work item, a branch, a pull request and a merge, so parallel sessions stay out of each other's way.
-4. Finish in the task note: a bubble with the result and links to the issue and pull request, and set the task to done. If you cannot finish, write in a bubble what is still open.
+1. Look for duplicates first: other open tasks, in this dossier or elsewhere (`bvault task list --json`), that ask for the same thing. If there are, go on with this task, unless another one is clearly further along. Put what the others add in a bubble on that task, and set each other one to cancelled with the reason `Duplicate of [[<the task you go on with>]]` (`bvault task status cancelled --note <duplicate> --reason \"…\"`). Then work on the task you kept.
+2. Read the task note, the dossier wiki and the notes they link to. Work out what is done and what is still open.
+3. Ask all your questions in one survey round: one decision per question, a few concrete options to choose from, your proposal first and marked as recommended. Then work on without checking in.
+4. In a repository, always work through an issue or work item, a branch, a pull request and a merge, so parallel sessions stay out of each other's way.
+5. Finish in the task note: a bubble with the result and links to the issue and pull request, and set the task to done. If you cannot finish, write in a bubble what is still open.
 ";
 
 /// The default prompt for a group of tasks, copied from a group in the task
@@ -44,12 +45,13 @@ pub const TASKS_PROMPT: &str = "Pick up these tasks on your own, as the main ses
 Tasks:
 {tasks}
 
-1. Read every task note, its dossier wiki and the notes they link to. Work out per task what is done and what is still open.
-2. Ask all your questions about all tasks in one survey round: one decision per question, a few concrete options to choose from, your proposal first and marked as recommended. Then work on without checking in.
-3. Start a session of its own for each task and give it my answers. Run tasks that change the same repository or the same note one after another, the rest side by side. When you start a task, set it to in progress and plan it for {today}.
-4. In a repository, always work through an issue or work item, a branch, a pull request and a merge, so parallel sessions stay out of each other's way.
-5. Finish each task in its task note: a bubble with the result and links to the issue and pull request, and set the task to done. If a task cannot be finished, write in a bubble what is still open.
-6. Close with one overview: per task the result and its links.
+1. Look for duplicates first: tasks in this list, or other open tasks of the vault (`bvault task list --json`), that ask for the same thing. Bundle each set into one task, the clearest or furthest along: put what the others add in a bubble on it, and set each other one to cancelled with the reason `Duplicate of [[<the task you go on with>]]` (`bvault task status cancelled --note <duplicate> --reason \"…\"`). Go on with the tasks that are left.
+2. Read every task note, its dossier wiki and the notes they link to. Work out per task what is done and what is still open.
+3. Ask all your questions about all tasks in one survey round: one decision per question, a few concrete options to choose from, your proposal first and marked as recommended. Then work on without checking in.
+4. Start a session of its own for each task and give it my answers. Run tasks that change the same repository or the same note one after another, the rest side by side. When you start a task, set it to in progress and plan it for {today}.
+5. In a repository, always work through an issue or work item, a branch, a pull request and a merge, so parallel sessions stay out of each other's way.
+6. Finish each task in its task note: a bubble with the result and links to the issue and pull request, and set the task to done. If a task cannot be finished, write in a bubble what is still open.
+7. Close with one overview: per task the result and its links, and which tasks were bundled as duplicates.
 ";
 
 const PLACEHOLDERS: [&str; 5] = ["note", "wiki", "events", "tasks", "today"];

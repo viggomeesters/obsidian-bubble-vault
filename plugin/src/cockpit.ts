@@ -60,7 +60,6 @@ import {
 	ACTION_TEXT,
 	copyTaskPrompt,
 	runner,
-	startTask,
 	taskMenu,
 } from "./taskactions.ts";
 import { logError } from "./log.ts";
@@ -127,7 +126,8 @@ const TEXT = {
 		sortTasks: "tasks",
 		sortEvents: "events",
 		aiPrompt: "Copy the AI prompt to process these events",
-		groupPrompt: "Copy the AI prompt to pick up all tasks of this group; plan today when overdue",
+		groupPrompt:
+			"Copy the AI prompt: check these tasks for duplicates and bundle them, then pick up all tasks of this group; plan today when overdue",
 		groupPromptCopied: (n: number, moved: number) =>
 			`Prompt copied (${n} ${n === 1 ? "task" : "tasks"})${moved ? `, ${moved} planned today` : ""}`,
 		openWiki: "Open the wiki",
@@ -1083,32 +1083,32 @@ class Cockpit {
 		}
 
 		const actions = row.createDiv({ cls: "bv-ck-actions" });
-		const act = (icon: string, label: string, run: (reason: string) => Promise<unknown>) => {
-			const b = actions.createEl("button", {
-				cls: "bv-ck-button clickable-icon",
-			});
+		/** A button that opens a menu or runs without a reason. */
+		const plain = (icon: string, label: string, click: (e: MouseEvent) => void) => {
+			const b = actions.createEl("button", { cls: "bv-ck-button clickable-icon" });
 			setIcon(b, icon);
 			setTooltip(b, label);
 			b.setAttr("aria-label", label);
-			b.addEventListener("click", why(label, run));
+			b.addEventListener("click", click);
 		};
+		/** A button that asks a reason first. */
+		const act = (icon: string, label: string, run: (reason: string) => Promise<unknown>) =>
+			plain(icon, label, why(label, run));
 		const quick = quickActions(task, today, targets, roles.waiting);
 		if (!task.closed) {
-			const state = quick.start;
-			if (state) act("play", text.start, (r) => startTask(this.plugin, task, state, r));
-			if (quick.today)
-				act("sun", text.planToday, (r) => this.plugin.taskShift("today", path, r));
-			const plan = actions.createEl("button", {
-				cls: "bv-ck-button clickable-icon",
-			});
-			setIcon(plan, "calendar");
-			setTooltip(plan, text.planMenu);
-			plan.setAttr("aria-label", text.planMenu);
-			plan.addEventListener("click", (e) =>
-				taskMenu(this.plugin, e, task, text, why, busy, today, "plan"),
+			// Start, Today and the plan dates in one menu, Start on top when it applies.
+			plain(quick.start ? "calendar-clock" : "calendar", quick.start ? text.startPlan : text.planMenu, (e) =>
+				taskMenu(this.plugin, e, task, text, why, busy, today, "plan", undefined, quick.start),
 			);
 			if (quick.wait) act("hourglass", text.wait, (r) => this.plugin.taskWait(path, r));
 		}
+		// Status and dossier are always at hand, on a closed task too.
+		plain("circle-dot", text.statusMenu, (e) =>
+			taskMenu(this.plugin, e, task, text, why, busy, today, "status"),
+		);
+		plain("folder-input", task.owner ? text.menuMove : text.menuAssign, () =>
+			busy(() => this.plugin.toOwner(!task.owner, undefined, path)),
+		);
 		// The AI button writes its own reason, so it asks none.
 		// Only an open task not yet started moves to the start state.
 		const start = quick.start;

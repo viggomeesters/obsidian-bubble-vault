@@ -15,8 +15,10 @@ import type BubbleVaultPlugin from "./main.ts";
 
 /** The labels of the shared task actions; always in English, like the cockpit. */
 export const ACTION_TEXT = {
-	taskPrompt: "Copy the AI prompt to pick up this task; plan today when overdue or undated",
-	taskPromptStart: "Copy the AI prompt and start this task; plan today when overdue or undated",
+	taskPrompt:
+		"Copy the AI prompt: check for duplicate tasks and bundle them, then pick up this task; plan today when overdue or undated",
+	taskPromptStart:
+		"Copy the AI prompt and start: check for duplicate tasks and bundle them, then pick up this task; plan today when overdue or undated",
 	taskPromptClosed: "Copy the AI prompt for this task",
 	taskPromptCopied: "Prompt copied",
 	taskPromptStarted: "Prompt copied, in progress",
@@ -28,6 +30,8 @@ export const ACTION_TEXT = {
 	start: "Start: in progress, plan today when undated",
 	planToday: "Plan for today",
 	planMenu: "Plan…",
+	startPlan: "Start or plan…",
+	statusMenu: "Set the status…",
 	planWeekend: "Plan for the weekend",
 	planWeek: "Plan +1 week",
 	wait: "Wait: set to waiting and plan later",
@@ -195,9 +199,9 @@ export async function copyTaskPrompt(
 }
 
 /**
- * The task menu: `plan` holds the plan and deadline items, `more` the
- * status, assign or move and open items, `all` both (a right click),
- * `status` the states only.
+ * The task menu: `plan` holds the plan and deadline items (with Start on top
+ * when `start` is given), `more` the details and open items, `status` the
+ * states only, `all` everything plus assign or move (a right click).
  */
 export function taskMenu(
 	plugin: BubbleVaultPlugin,
@@ -210,6 +214,8 @@ export function taskMenu(
 	part: "plan" | "more" | "all" | "status",
 	/** The row's details, for a row that has them. */
 	details?: { open: boolean; toggle: () => void },
+	/** The state Start sets, for a plan menu that offers Start on top; null for none. */
+	start: string | null = null,
 ): void {
 	const path = task.file.path;
 	const menu = new Menu();
@@ -224,7 +230,8 @@ export function taskMenu(
 			menu.addItem((item) =>
 				item.setTitle(title).setIcon(icon).setSection(section).onClick(click),
 			);
-		if (part !== "plan")
+		// The row's ⋯ leaves out the status and the dossier: they have buttons of their own.
+		if (part === "status" || part === "all")
 			for (const s of profile.info.taskStates) {
 				menu.addItem((item) =>
 					item
@@ -234,6 +241,8 @@ export function taskMenu(
 						.onClick(why(s.label, (r) => plugin.taskStatus(s.id, r, path))),
 				);
 			}
+		if (start && (part === "plan" || part === "all"))
+			add("start", text.start, "play", why(text.start, (r) => startTask(plugin, task, start, r)));
 		if (part === "plan" || part === "all") {
 			const shift = (label: string, icon: string, to: Shift) =>
 				add("plan", label, icon, why(label, (r) => plugin.taskShift(to, path, r)));
@@ -270,11 +279,12 @@ export function taskMenu(
 				}),
 			);
 		}
-		if (part === "more" || part === "all") {
+		if (part === "all")
 			// An inbox task is assigned; one with a dossier moves to another.
 			add("note", task.owner ? text.menuMove : text.menuAssign, "folder-input", () =>
 				busy(() => plugin.toOwner(!task.owner, undefined, path)),
 			);
+		if (part === "more" || part === "all") {
 			// A calendar chip has no row to open.
 			if (details)
 				add(
