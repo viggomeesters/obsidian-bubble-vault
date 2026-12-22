@@ -1826,7 +1826,9 @@ class NotePanel extends Component {
 		// Load first, then draw in one go: an older render that finishes late
 		// stops here instead of drawing a second copy.
 		const generation = ++this.generation;
-		const profile = await this.plugin.profile();
+		// Drawn on every note change, in the sidebar and the cockpit: a broken
+		// profile is logged here; the buttons announce it when clicked.
+		const profile = await this.plugin.profile(true);
 		const file = this.app.workspace.getActiveFile();
 		let info: ReturnType<typeof core.taskInfo> | null = null;
 		if (profile && file?.extension === "md") {

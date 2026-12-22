@@ -2183,7 +2183,7 @@ a.bv-cockpit-more:hover {
   border-radius: 1px;
   background-color: var(--bv-cockpit-accent);
   opacity: 0.55;
-  width: calc((100% - var(--size-4-8)) * var(--bv-cockpit-work, 0));
+  width: calc((100% - var(--size-4-6) - var(--size-4-1)) * var(--bv-cockpit-work, 0));
 }
 
 .bv-cockpit-open {

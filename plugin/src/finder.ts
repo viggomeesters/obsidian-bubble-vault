@@ -4,6 +4,7 @@
 // work and their events, and tool buttons that run other plugins' commands.
 // It reads the same lists as the task cockpit (gather.ts) and writes nothing.
 import {
+	type Component,
 	ItemView,
 	Notice,
 	TFile,
@@ -202,7 +203,7 @@ function inboxItems(app: App, inbox: string): InboxItem[] {
 		(a, b) =>
 			Number(!a.date) - Number(!b.date) ||
 			b.date.localeCompare(a.date) ||
-			a.path.localeCompare(b.path),
+			b.path.localeCompare(a.path),
 	);
 }
 
@@ -295,10 +296,18 @@ export class FinderView extends ItemView {
 		setIcon(toggle.createSpan({ cls: "bv-cockpit-chevron" }), "chevron-right");
 		this.noteLabel = toggle.createSpan({ cls: "bv-cockpit-section-title", text: TEXT.en.note });
 		const panel = note.createDiv({ cls: "bv-cockpit-note-body" });
+		// A folded panel is unloaded, so it listens to nothing and draws nothing.
+		let child: Component | null = null;
 		const fold = () => {
 			const open = !this.plugin.finder.noteFolded;
 			note.toggleClass("is-open", open);
 			toggle.setAttr("aria-expanded", String(open));
+			if (open && !child) child = this.addChild(this.plugin.notePanel(panel));
+			else if (!open && child) {
+				this.removeChild(child);
+				child = null;
+				panel.empty();
+			}
 		};
 		fold();
 		toggle.addEventListener("click", () => {
@@ -306,7 +315,6 @@ export class FinderView extends ItemView {
 			fold();
 			void this.plugin.saveFinder(false);
 		});
-		this.addChild(this.plugin.notePanel(panel));
 		this.bodyEl = root.createDiv({ cls: "bv-cockpit-body" });
 
 		const cache = this.app.metadataCache;
@@ -574,7 +582,7 @@ export class FinderView extends ItemView {
 		toggle.createSpan({ cls: "bv-cockpit-name", text: row.title });
 		const badges = toggle.createSpan({ cls: "bv-cockpit-badges" });
 		const badge = (cls: string, icon: string, n: number, label: string) => {
-			const b = badges.createSpan({ cls: `bv-cockpit-badge ${cls}`, attr: { "aria-label": label } });
+			const b = badges.createSpan({ cls: `bv-cockpit-badge ${cls}` });
 			setIcon(b.createSpan({ cls: "bv-cockpit-badge-icon" }), icon);
 			b.createSpan({ cls: "bv-cockpit-badge-count", text: String(n) });
 			setTooltip(b, label);

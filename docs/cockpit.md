@@ -43,6 +43,8 @@ The view uses Obsidian's CSS variables only, so it follows the theme. A vault sn
 }
 ```
 
+Pick an accent that the theme's `--text-on-accent` reads well on: the new badges put that text colour on the accent.
+
 The classes, all stable:
 
 | Class | What |
