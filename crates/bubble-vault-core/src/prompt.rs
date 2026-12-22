@@ -33,9 +33,9 @@ Dossier: {wiki}
 
 1. Read the whole task note: its context, every bubble under Activity, and the notes it links to.
 2. Work out what this task asks for: what has to happen for it to be done.
-3. Work out where it stands: what is done, what is still open, and the timeline (plan date, deadline, who or what it waits on). Read the dossier wiki and the dossier's other open tasks (`bvault task list --vault <the vault> --scope <the dossier's folder, relative to the vault> --json`). An open task there that asks the same thing is a duplicate. A task in the inbox has no dossier yet: propose one.
+3. Work out where it stands: what is done, what is still open, and the timeline (plan date, deadline, who or what it waits on). Read the dossier wiki and the dossier's other open tasks (`bvault task list --vault <the vault> --scope <the dossier's folder, relative to the vault> --json`). An open task there that asks the same thing is a duplicate; one that belongs with it (a step before or after it, or the same subject) is related. A task in the inbox has no dossier yet: propose one.
 4. If anything in step 2 or 3 is unclear, ask me in one survey round: one decision per question, a few concrete options to choose from, your proposal first and marked as recommended. Then work on without checking in.
-5. Log it in the task note, as a bubble under Activity: what the task asks, where it stands, my answers, and what you did.
+5. Log it in the task note, as a bubble under Activity: what the task asks, where it stands, my answers, and what you did. Link each related task with a wikilink and one sentence on how they belong together; do not merge them or change their status.
 6. Propose how to go on, then set the task's status to match with `bvault task status` (and `bvault task plan` for a new date), so the change is logged: done when nothing is left, cancelled with the reason when it no longer applies, waiting when it waits on someone, else in progress with a plan date.
 
 Work only on this task. Leave other tasks alone; cancel a duplicate only after my yes. In a repository, always work through an issue or work item, a branch, a pull request and a merge, and link them in the bubble.
@@ -54,9 +54,9 @@ Instructions for each session:
 
 1. Read the whole task note: its context, every bubble under Activity, and the notes it links to.
 2. Work out what the task asks for: what has to happen for it to be done.
-3. Work out where it stands: what is done, what is still open, and the timeline (plan date, deadline, who or what it waits on). Read the dossier wiki and the dossier's other open tasks (`bvault task list --vault <the vault> --scope <the dossier's folder, relative to the vault> --json`). An open task there that asks the same thing is a duplicate. A task in the inbox has no dossier yet: propose one.
+3. Work out where it stands: what is done, what is still open, and the timeline (plan date, deadline, who or what it waits on). Read the dossier wiki and the dossier's other open tasks (`bvault task list --vault <the vault> --scope <the dossier's folder, relative to the vault> --json`). An open task there that asks the same thing is a duplicate; one that belongs with it (a step before or after it, or the same subject) is related. A task in the inbox has no dossier yet: propose one.
 4. If anything in step 2 or 3 is unclear, ask me in one survey round: one decision per question, a few concrete options to choose from, your proposal first and marked as recommended. Then work on without checking in.
-5. Log it in the task note, as a bubble under Activity: what the task asks, where it stands, my answers, and what you did.
+5. Log it in the task note, as a bubble under Activity: what the task asks, where it stands, my answers, and what you did. Link each related task with a wikilink and one sentence on how they belong together; do not merge them or change their status.
 6. Propose how to go on, then set the task's status to match with `bvault task status` (and `bvault task plan` for a new date), so the change is logged: done when nothing is left, cancelled with the reason when it no longer applies, waiting when it waits on someone, else in progress with a plan date.
 
 Work only on the task. Leave other tasks alone; cancel a duplicate only after my yes. In a repository, always work through an issue or work item, a branch, a pull request and a merge, and link them in the bubble.
