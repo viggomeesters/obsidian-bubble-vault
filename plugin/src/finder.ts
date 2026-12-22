@@ -4,6 +4,7 @@
 // work and their events, and tool buttons that run other plugins' commands.
 // It reads the same lists as the task cockpit (gather.ts) and writes nothing.
 import {
+	type Component,
 	ItemView,
 	Notice,
 	TFile,
@@ -51,6 +52,7 @@ const EVENT_ROWS = 50;
 const TEXT = {
 	en: {
 		title: "Cockpit",
+		note: "Bubble Vault",
 		search: "Find event or dossier",
 		noHits: "Nothing found.",
 		moreHits: (n: number) => `${n} more; type more to narrow down.`,
@@ -79,6 +81,7 @@ const TEXT = {
 	},
 	nl: {
 		title: "Cockpit",
+		note: "Bubble Vault",
 		search: "Zoek event of dossier",
 		noHits: "Niets gevonden.",
 		moreHits: (n: number) => `Nog ${n}; typ verder om te verfijnen.`,
@@ -148,6 +151,8 @@ interface Model {
 	busy: DossierRow[];
 	quiet: DossierRow[];
 	findable: (Findable & { file: TFile })[];
+	/** The most open work of one dossier, for the bars. */
+	maxWork: number;
 }
 
 /**
@@ -193,12 +198,12 @@ function inboxItems(app: App, inbox: string): InboxItem[] {
 			});
 		}
 	}
-	// Oldest first, as `bvault inbox list`: `created`, else the date in the name, undated last.
+	// Newest first, like the events: `created`, else the date in the name; undated last.
 	return out.sort(
 		(a, b) =>
 			Number(!a.date) - Number(!b.date) ||
-			a.date.localeCompare(b.date) ||
-			a.path.localeCompare(b.path),
+			b.date.localeCompare(a.date) ||
+			b.path.localeCompare(a.path),
 	);
 }
 
@@ -233,6 +238,8 @@ export class FinderView extends ItemView {
 	private searchEl!: HTMLInputElement;
 	private hitsEl!: HTMLElement;
 	private bodyEl!: HTMLElement;
+	private toolsEl!: HTMLElement;
+	private noteLabel!: HTMLElement;
 	private readonly refresh = debounce(() => void this.render(), 800, true);
 
 	constructor(
@@ -261,6 +268,8 @@ export class FinderView extends ItemView {
 		root.addClass("bv-cockpit-view");
 		// The vault's CSS puts its logo here; the plugin draws nothing in it.
 		root.createDiv({ cls: "bv-cockpit-header" });
+		this.toolsEl = root.createDiv({ cls: "bv-cockpit-tools" });
+		this.drawTools();
 		const search = root.createDiv({ cls: "bv-cockpit-search" });
 		setIcon(search.createSpan({ cls: "bv-cockpit-search-icon" }), "search");
 		this.searchEl = search.createEl("input", {
@@ -281,6 +290,31 @@ export class FinderView extends ItemView {
 			}
 		});
 		this.hitsEl = root.createDiv({ cls: "bv-cockpit-hits" });
+		// The open note's panel, as in the Bubble Vault sidebar, folded on request.
+		const note = root.createDiv({ cls: "bv-cockpit-note" });
+		const toggle = note.createEl("button", { cls: "bv-cockpit-note-toggle" });
+		setIcon(toggle.createSpan({ cls: "bv-cockpit-chevron" }), "chevron-right");
+		this.noteLabel = toggle.createSpan({ cls: "bv-cockpit-section-title", text: TEXT.en.note });
+		const panel = note.createDiv({ cls: "bv-cockpit-note-body" });
+		// A folded panel is unloaded, so it listens to nothing and draws nothing.
+		let child: Component | null = null;
+		const fold = () => {
+			const open = !this.plugin.finder.noteFolded;
+			note.toggleClass("is-open", open);
+			toggle.setAttr("aria-expanded", String(open));
+			if (open && !child) child = this.addChild(this.plugin.notePanel(panel));
+			else if (!open && child) {
+				this.removeChild(child);
+				child = null;
+				panel.empty();
+			}
+		};
+		fold();
+		toggle.addEventListener("click", () => {
+			this.plugin.finder.noteFolded = !this.plugin.finder.noteFolded;
+			fold();
+			void this.plugin.saveFinder(false);
+		});
 		this.bodyEl = root.createDiv({ cls: "bv-cockpit-body" });
 
 		const cache = this.app.metadataCache;
@@ -314,6 +348,8 @@ export class FinderView extends ItemView {
 		const text = this.model.text;
 		this.searchEl.placeholder = text.search;
 		this.searchEl.setAttr("aria-label", text.search);
+		this.noteLabel.setText(text.note);
+		this.drawTools();
 		this.drawHits();
 		this.drawBody();
 	}
@@ -377,7 +413,8 @@ export class FinderView extends ItemView {
 			const file = app.vault.getFileByPath(w.path);
 			if (file) findable.push({ kind: "dossier", title: w.title, path: w.path, day: "", file });
 		}
-		return { text, root, inbox: inboxItems(app, info.inbox), busy, quiet, findable };
+		const maxWork = Math.max(0, ...busy.map((r) => r.openTasks + r.newEvents));
+		return { text, root, inbox: inboxItems(app, info.inbox), busy, quiet, findable, maxWork };
 	}
 
 	private openNote(file: TFile, e: MouseEvent | KeyboardEvent): void {
@@ -450,7 +487,6 @@ export class FinderView extends ItemView {
 		this.bodyEl.empty();
 		this.drawInbox(model);
 		this.drawDossiers(model);
-		this.drawTools(model.text);
 		this.contentEl.scrollTop = top;
 	}
 
@@ -545,10 +581,20 @@ export class FinderView extends ItemView {
 		setIcon(toggle.createSpan({ cls: "bv-cockpit-chevron" }), "chevron-right");
 		toggle.createSpan({ cls: "bv-cockpit-name", text: row.title });
 		const badges = toggle.createSpan({ cls: "bv-cockpit-badges" });
-		if (row.openTasks)
-			badges.createSpan({ cls: "bv-cockpit-badge is-tasks", text: text.tasks(row.openTasks) });
-		if (row.newEvents)
-			badges.createSpan({ cls: "bv-cockpit-badge is-new", text: text.fresh(row.newEvents) });
+		const badge = (cls: string, icon: string, n: number, label: string) => {
+			const b = badges.createSpan({ cls: `bv-cockpit-badge ${cls}` });
+			setIcon(b.createSpan({ cls: "bv-cockpit-badge-icon" }), icon);
+			b.createSpan({ cls: "bv-cockpit-badge-count", text: String(n) });
+			setTooltip(b, label);
+		};
+		if (row.openTasks) badge("is-tasks", "list-checks", row.openTasks, text.tasks(row.openTasks));
+		if (row.newEvents) badge("is-new", "sparkles", row.newEvents, text.fresh(row.newEvents));
+		// A bar under the row: its open work against the busiest dossier.
+		const work = row.openTasks + row.newEvents;
+		if (work && model.maxWork)
+			el.createDiv({ cls: "bv-cockpit-work" }).setCssProps({
+				"--bv-cockpit-work": String(work / model.maxWork),
+			});
 		toggle.addEventListener("click", () => {
 			if (!this.opened.delete(row.path)) this.opened.add(row.path);
 			this.drawBody();
@@ -580,14 +626,17 @@ export class FinderView extends ItemView {
 			this.link(events, "bv-cockpit-more", wiki, text.moreEvents(row.events.length - EVENT_ROWS), "", "more-horizontal");
 	}
 
-	private drawTools(text: Text): void {
+	/** The tool buttons in one compact row under the header; nothing when none is set. */
+	private drawTools(): void {
+		const text = this.model?.text ?? TEXT.en;
+		const el = this.toolsEl;
+		el.empty();
 		const tools = parseTools(this.plugin.finder.tools);
-		if (!tools.length) return;
-		const { body } = this.section("tools", text.tools, null);
-		const grid = body.createDiv({ cls: "bv-cockpit-tools" });
+		el.toggleClass("is-empty", !tools.length);
+		el.setAttr("aria-label", text.tools);
 		const commands = (this.app as unknown as Commands).commands;
 		for (const tool of tools) {
-			const b = grid.createEl("button", {
+			const b = el.createEl("button", {
 				cls: "bv-cockpit-tool",
 				text: tool.label,
 				attr: { "data-command": tool.command },

@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Cockpit: one view instead of two. The open note's panel (the Bubble Vault sidebar: card, Fix, add, AI and task buttons) sits in the cockpit under the search field, foldable, so there is no switching between the Cockpit and Bubble Vault tabs. The separate sidebar stays available (#342).
+- Cockpit: the tool buttons are a compact row right under the header instead of a block at the bottom (#342).
+- Cockpit: the inbox lists the newest item first, like the events, and Process opens the newest (#342).
+- Cockpit: a dossier's open tasks and new events are badges with an icon and a count (new ones filled in the accent colour), with a thin bar under the row for its open work against the busiest dossier (#342).
+
 ## [2.14.0] - 2026-12-22
 
 ### Added

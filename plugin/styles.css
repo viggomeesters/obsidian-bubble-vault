@@ -2142,17 +2142,48 @@ a.bv-cockpit-more:hover {
 }
 
 .bv-cockpit-badge {
-  padding: 0 var(--size-4-1);
-  border-radius: var(--radius-s);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 2.6em;
+  justify-content: center;
+  padding: 1px var(--size-4-1);
+  border-radius: var(--radius-l);
   background-color: var(--background-modifier-hover);
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-semibold);
   white-space: nowrap;
 }
 
-.bv-cockpit-badge.is-new {
-  background-color: color-mix(in srgb, var(--bv-cockpit-accent) 20%, transparent);
+.bv-cockpit-badge-icon {
+  display: flex;
+}
+
+.bv-cockpit-badge-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.bv-cockpit-badge.is-tasks {
+  background-color: color-mix(in srgb, var(--text-normal) 10%, transparent);
   color: var(--text-normal);
+}
+
+.bv-cockpit-badge.is-new {
+  background-color: var(--bv-cockpit-accent);
+  color: var(--text-on-accent);
+}
+
+/* Open work against the busiest dossier, as a thin bar under the row. */
+.bv-cockpit-work {
+  height: 2px;
+  margin: 0 var(--size-4-1) 2px var(--size-4-6);
+  border-radius: 1px;
+  background-color: var(--bv-cockpit-accent);
+  opacity: 0.55;
+  width: calc((100% - var(--size-4-6) - var(--size-4-1)) * var(--bv-cockpit-work, 0));
 }
 
 .bv-cockpit-open {
@@ -2179,11 +2210,58 @@ a.bv-cockpit-more:hover {
 
 .bv-cockpit-tools {
   display: flex;
-  flex-direction: column;
-  gap: var(--size-4-2);
+  flex-wrap: wrap;
+  gap: var(--size-4-1);
+}
+
+.bv-cockpit-tools.is-empty {
+  display: none;
 }
 
 .bv-cockpit-view .bv-cockpit-tool {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: var(--size-4-8);
+  padding: var(--size-2-2) var(--size-4-2);
+  font-size: var(--font-ui-small);
+  white-space: nowrap;
+}
+
+.bv-cockpit-note {
+  border-bottom: 1px solid var(--background-modifier-border);
+  padding-bottom: var(--size-4-2);
+}
+
+.bv-cockpit-view .bv-cockpit-note-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--size-4-1);
   width: 100%;
-  justify-content: center;
+  height: auto;
+  padding: var(--size-2-2) var(--size-4-1);
+  background: none;
+  box-shadow: none;
+}
+
+.bv-cockpit-view .bv-cockpit-note-toggle:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.bv-cockpit-note:not(.is-open) > .bv-cockpit-note-body {
+  display: none;
+}
+
+.bv-cockpit-note.is-open > .bv-cockpit-note-toggle .bv-cockpit-chevron {
+  transform: rotate(90deg);
+}
+
+/* The sidebar panel keeps its own look inside the cockpit, without the view padding. */
+.bv-cockpit-note-body.bv-sidebar {
+  min-height: 0;
+  padding: var(--size-4-1) 0 0;
+}
+
+.bv-cockpit-view.is-searching .bv-cockpit-note {
+  display: none;
 }

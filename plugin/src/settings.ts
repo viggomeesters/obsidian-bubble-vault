@@ -23,9 +23,9 @@ interface FinderHost extends Plugin {
 const COCKPIT_HEADING = "Cockpit";
 const STARTUP_DESC = "Open the Cockpit view in the left sidebar when Obsidian starts.";
 const TOOLS_DESC =
-	"Buttons at the bottom of the Cockpit that run a command of any plugin. One per line: command id | label. The command id is in the plugin's documentation or its hotkey settings.";
+	"A row of buttons at the top of the Cockpit that run a command of any plugin. One per line: command id | label. The command id is in the plugin's documentation or its hotkey settings.";
 const COCKPIT_DESC =
-	"The Cockpit view (command Open cockpit) lists the inbox, the dossiers with open work and tool buttons. These settings are kept by the plugin, not in the profile.";
+	"The Cockpit view (command Open cockpit) shows tool buttons, search, the open note's panel, the inbox and the dossiers with open work. These settings are kept by the plugin, not in the profile.";
 
 export const PROFILE_DIR = ".bubble-vault";
 export const PROFILE_PATH = `${PROFILE_DIR}/profile.toml`;

@@ -167,9 +167,11 @@ export interface FinderSettings {
 	openOnStartup: boolean;
 	/** The tool buttons, as `parseTools` reads them. */
 	tools: string;
+	/** The open note's panel at the top of the cockpit is folded. */
+	noteFolded: boolean;
 }
 
-export const FINDER_DEFAULTS: FinderSettings = { openOnStartup: false, tools: "" };
+export const FINDER_DEFAULTS: FinderSettings = { openOnStartup: false, tools: "", noteFolded: false };
 
 /** The saved settings over the defaults; values of the wrong type are ignored. */
 export function finderSettings(data: unknown): FinderSettings {
@@ -180,5 +182,6 @@ export function finderSettings(data: unknown): FinderSettings {
 		openOnStartup:
 			typeof s.openOnStartup === "boolean" ? s.openOnStartup : FINDER_DEFAULTS.openOnStartup,
 		tools: typeof s.tools === "string" ? s.tools : FINDER_DEFAULTS.tools,
+		noteFolded: typeof s.noteFolded === "boolean" ? s.noteFolded : FINDER_DEFAULTS.noteFolded,
 	};
 }
