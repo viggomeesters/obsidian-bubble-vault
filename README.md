@@ -53,6 +53,7 @@ A small Rust core holds every rule and action. It runs as WebAssembly inside the
 
 - [How it works](docs/how-it-works.md): dossiers, events, Activity bubbles and the architecture
 - [Actions](docs/actions.md): every sidebar action and command, the Bases views and code blocks
+- [Cockpit view](docs/cockpit.md): a left-sidebar view instead of the file explorer, with the inbox, the dossiers with open work, search and tool buttons for other plugins' commands
 - [Profile](docs/profile.md): the settings file, its schema rules and the settings tab
 - [Rules](docs/rules.md): every check and its quick fix
 - [Plugin API](docs/plugin-api.md): create events and add bubbles from another plugin

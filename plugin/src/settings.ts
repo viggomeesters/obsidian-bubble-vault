@@ -12,6 +12,17 @@ import {
 	requireApiVersion,
 } from "obsidian";
 import { core, type ProfileSettings, type SettingValue } from "./core.ts";
+import type { FinderSettings } from "./finderlogic.ts";
+
+/** What the Cockpit settings need of the plugin. */
+interface FinderHost extends Plugin {
+	finder: FinderSettings;
+	saveFinder(): Promise<void>;
+}
+
+const COCKPIT_HEADING = "Cockpit";
+const COCKPIT_DESC =
+	"The Cockpit view (command Open cockpit) lists the inbox, the dossiers with open work and tool buttons. These settings are kept by the plugin, not in the profile.";
 
 export const PROFILE_DIR = ".bubble-vault";
 export const PROFILE_PATH = `${PROFILE_DIR}/profile.toml`;
@@ -339,8 +350,41 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 	/** The rows are built synchronously from this copy of the profile. */
 	private loaded: Loaded | null = null;
 
-	constructor(app: App, plugin: Plugin) {
-		super(app, plugin);
+	constructor(
+		app: App,
+		private readonly host: FinderHost,
+	) {
+		super(app, host);
+	}
+
+	/** Open the cockpit on startup. */
+	private startupRow(s: Setting): void {
+		s.setName("Open on startup")
+			.setDesc("Open the Cockpit view in the left sidebar when Obsidian starts.")
+			.addToggle((t) =>
+				t.setValue(this.host.finder.openOnStartup).onChange(async (v) => {
+					this.host.finder.openOnStartup = v;
+					await this.host.saveFinder();
+				}),
+			);
+	}
+
+	/** The tool buttons: one `command-id | Label` per line. */
+	private toolsRow(s: Setting): void {
+		const save = debounce(() => void this.host.saveFinder(), 600, true);
+		s.setName("Tools")
+			.setDesc(
+				"Buttons at the bottom of the Cockpit that run a command of any plugin. One per line: command id | label. The command id is in the plugin's documentation or its hotkey settings.",
+			)
+			.addTextArea((t) => {
+				t.setPlaceholder("app:open-settings | Settings")
+					.setValue(this.host.finder.tools)
+					.onChange((v) => {
+						this.host.finder.tools = v;
+						save();
+					});
+				t.inputEl.rows = 4;
+			});
 	}
 
 	private async read(): Promise<{ text: string; exists: boolean }> {
@@ -414,8 +458,23 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 				},
 			},
 		];
+	const cockpit: SettingDefinitionItem = {
+			type: "group",
+			heading: COCKPIT_HEADING,
+			items: [
+				{
+					name: COCKPIT_HEADING,
+					searchable: false,
+					render: (s) => {
+						s.setName("").setDesc(COCKPIT_DESC);
+					},
+				},
+				{ name: "Open on startup", aliases: ["cockpit"], render: (s) => this.startupRow(s) },
+				{ name: "Tools", aliases: ["cockpit", "command"], render: (s) => this.toolsRow(s) },
+			],
+		};
 		const settings = loaded.settings;
-		if (!settings) return items;
+		if (!settings) return [...items, cockpit];
 		for (const section of sections(settings)) {
 			const rows: SettingDefinition[] = section.controls.map((c) => ({
 				name: c.name,
@@ -435,6 +494,7 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 			if (heading) items.push({ type: "group", heading, items: rows });
 			else items.push(...rows);
 		}
+		items.push(cockpit);
 		return items;
 	}
 
@@ -450,14 +510,17 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 		el.empty();
 		this.profileRow(new Setting(el), loaded);
 		const settings = loaded.settings;
-		if (!settings) return;
-		for (const section of sections(settings)) {
-			if (section.heading) {
-				const heading = new Setting(el).setName(section.heading).setHeading();
-				if (section.desc) heading.setDesc(section.desc);
+		if (settings)
+			for (const section of sections(settings)) {
+				if (section.heading) {
+					const heading = new Setting(el).setName(section.heading).setHeading();
+					if (section.desc) heading.setDesc(section.desc);
+				}
+				for (const c of section.controls) this.control(new Setting(el), c, settings);
 			}
-			for (const c of section.controls) this.control(new Setting(el), c, settings);
-		}
+		new Setting(el).setName(COCKPIT_HEADING).setDesc(COCKPIT_DESC).setHeading();
+		this.startupRow(new Setting(el));
+		this.toolsRow(new Setting(el));
 	}
 
 	/** Where the profile lives, or why it cannot be read. */

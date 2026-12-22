@@ -46,16 +46,26 @@ import {
 } from "./cockpitlogic.ts";
 import { vaultBase } from "./checker.ts";
 import {
+	type CockpitEvent,
+	type CockpitTask,
+	type EventCount,
+	type TaskCount,
+	gatherEvents,
+	gatherTasks,
+	isEventPackage,
+	isTask,
+	ownerTitle,
+} from "./gather.ts";
+import {
 	ACTION_TEXT,
 	copyTaskPrompt,
 	runner,
 	startTask,
 	taskMenu,
-	type TaskRef,
 } from "./taskactions.ts";
 import { logError } from "./log.ts";
 import { dayOf } from "./taskdates.ts";
-import { noteTitle, shortDate, todayText } from "./taskviews.ts";
+import { shortDate, todayText } from "./taskviews.ts";
 import type BubbleVaultPlugin from "./main.ts";
 
 export const COCKPIT_VIEW = "bubble-vault-cockpit";
@@ -97,7 +107,7 @@ const MONTH_CHIPS = 3;
 const TEXT = {
 	en: {
 		...ACTION_TEXT,
-		title: "Cockpit",
+		title: "Task cockpit",
 		areas: { tasks: "Tasks", events: "Events", dossiers: "Dossiers" } satisfies Record<Area, string>,
 		areaHints: {
 			tasks: "Open tasks",
@@ -178,41 +188,6 @@ const TEXT = {
 /** The cockpit is always in English, whatever the profile locale. */
 type Text = (typeof TEXT)["en"];
 
-/** A note's frontmatter says it is a task (`type: task`, any case), as the core reads it. */
-function isTask(fm: unknown): boolean {
-	if (!fm || typeof fm !== "object") return false;
-	const type: unknown = (fm as Record<string, unknown>).type;
-	return typeof type === "string" && type.trim().toLowerCase() === "task";
-}
-
-/**
- * An event package note: `YYYYMMDD-…/YYYYMMDD-….md`. A cheap first filter;
- * the core decides whether it is an event that waits to be processed.
- */
-function isEventPackage(file: { path: string }): boolean {
-	const parts = file.path.split("/");
-	const name = parts.pop()?.replace(/\.md$/, "") ?? "";
-	return /^\d{8}-/.test(name) && parts.pop() === name;
-}
-
-/** An event that waits to be processed into its wiki. */
-interface CockpitEvent {
-	file: TFile;
-	title: string;
-	/** YYYY-MM-DD from `event_date` or the name. */
-	day: string;
-	/** Processed once, changed since. */
-	changed: boolean;
-	/** The owning wiki note. */
-	owner: string;
-	dossier: string;
-}
-
-/** One task as the cockpit shows it. */
-interface CockpitTask extends TaskRef {
-	changed: number;
-}
-
 /** Midnight UTC of a YYYY-MM-DD day, for formatting. */
 function utc(day: string): Date {
 	return new Date(`${day}T00:00:00Z`);
@@ -233,17 +208,6 @@ function period(days: string[], anchor: string, span: "week" | "month", locale: 
 		return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(utc(anchor));
 	const f = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 	return `${f.format(utc(days[0] ?? anchor))} – ${f.format(utc(days.at(-1) ?? anchor))}`;
-}
-
-/** A task or event for the counts of the Dossiers area. */
-interface TaskCount {
-	path: string;
-	closed: boolean;
-}
-
-interface EventCount {
-	path: string;
-	pending: boolean;
 }
 
 /** A dossier a new task can go in. */
@@ -470,53 +434,7 @@ class Cockpit {
 		toml: string,
 		info: ProfileInfo,
 	): { open: CockpitTask[]; closed: CockpitTask[]; all: TaskCount[] } {
-		const notes: [TFile, Record<string, unknown>][] = [];
-		for (const file of this.app.vault.getMarkdownFiles()) {
-			const fm: unknown =
-				this.app.metadataCache.getFileCache(file)?.frontmatter;
-			if (!isTask(fm)) continue;
-			notes.push([file, fm as Record<string, unknown>]);
-		}
-		let hidden: boolean[];
-		try {
-			hidden = core.taskHidden(
-				toml,
-				notes.map(([f, fm]) => [f.path, fm]),
-			);
-		} catch (error) {
-			// One bad value must not hide the cockpit; the log keeps the cause.
-			void logError("tasks.cockpit", error);
-			hidden = notes.map(() => false);
-		}
-		const states = info.taskStates;
-		const open: CockpitTask[] = [];
-		const closed: CockpitTask[] = [];
-		const all: TaskCount[] = [];
-		notes.forEach(([file, fm], i) => {
-			if (hidden[i]) return;
-			const raw = fm[info.taskField];
-			const status = typeof raw === "string" ? raw.trim() : "";
-			const state =
-				states.find((s) => s.label === status || s.id === status) ?? null;
-			const task: CockpitTask = {
-				file,
-				title: noteTitle(
-					this.app.metadataCache.getFileCache(file),
-					file.basename,
-				),
-				status,
-				state: state?.id ?? null,
-				closed: state?.closed ?? false,
-				plan: dayOf(fm[info.planField]),
-				deadline: dayOf(fm[info.deadlineField]),
-				owner: null,
-				dossier: "",
-				changed: file.stat.mtime,
-			};
-			(task.closed ? closed : open).push(task);
-			all.push({ path: file.path, closed: task.closed });
-		});
-		closed.sort((a, b) => b.changed - a.changed);
+		const { open, closed, all } = gatherTasks(this.app, toml, info, "tasks.cockpit");
 		const recent = closed.slice(0, RECENT);
 		const shown = [...open, ...recent];
 		const owners = core.captureOwners(
@@ -539,54 +457,7 @@ class Cockpit {
 		toml: string,
 		info: ProfileInfo,
 	): { pending: CockpitEvent[]; notes: EventCount[] } {
-		const closed = new Set(
-			info.taskStates.filter((s) => s.closed).flatMap((s) => [s.id, s.label]),
-		);
-		const notes: [TFile, Record<string, unknown>][] = [];
-		for (const file of this.app.vault.getMarkdownFiles()) {
-			if (!isEventPackage(file)) continue;
-			const fm: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter;
-			if (isTask(fm)) {
-				const status: unknown = (fm as Record<string, unknown>)[info.taskField];
-				if (!(typeof status === "string" && closed.has(status.trim()))) continue;
-			}
-			notes.push([file, fm && typeof fm === "object" ? (fm as Record<string, unknown>) : {}]);
-		}
-		let pending: boolean[];
-		try {
-			pending = core.pendingEvents(
-				toml,
-				notes.map(([f, fm]) => [f.path, fm]),
-			);
-		} catch (error) {
-			void logError("tasks.cockpit", error);
-			return { pending: [], notes: [] };
-		}
-		const waiting = notes.filter((_, i) => pending[i]);
-		const owners = core.captureOwners(
-			toml,
-			waiting.map(([f]) => f.path),
-		);
-		const out: CockpitEvent[] = [];
-		waiting.forEach(([file, fm], i) => {
-			const owner = owners[i];
-			if (!owner) return;
-			const status = typeof fm.wiki_status === "string" ? fm.wiki_status.trim() : "";
-			out.push({
-				file,
-				title: noteTitle(this.app.metadataCache.getFileCache(file), file.basename),
-				day:
-					dayOf(fm.event_date) ||
-					`${file.basename.slice(0, 4)}-${file.basename.slice(4, 6)}-${file.basename.slice(6, 8)}`,
-				changed: status === "processed",
-				owner,
-				dossier: this.ownerTitle(owner),
-			});
-		});
-		return {
-			pending: out,
-			notes: notes.map(([file], i) => ({ path: file.path, pending: pending[i] ?? false })),
-		};
+		return gatherEvents(this.app, toml, info, "tasks.cockpit");
 	}
 
 	/** The areas as pills with an icon and a count, as in Marquee. */
@@ -1013,12 +884,7 @@ class Cockpit {
 	}
 
 	private ownerTitle(owner: string | null): string {
-		if (!owner) return "";
-		const slug = owner.replace(/\.md$/, "").split("/").pop() ?? "";
-		const file = this.app.vault.getFileByPath(owner);
-		return file
-			? noteTitle(this.app.metadataCache.getFileCache(file), slug)
-			: slug;
+		return ownerTitle(this.app, owner);
 	}
 
 	private head(text: Text, toml: string): void {
@@ -1303,7 +1169,7 @@ export class CockpitView extends ItemView {
 	}
 
 	getDisplayText(): string {
-		return "Cockpit";
+		return "Task cockpit";
 	}
 
 	getIcon(): string {

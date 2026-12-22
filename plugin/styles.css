@@ -1881,3 +1881,309 @@
     min-height: 0;
   }
 }
+
+/* Cockpit view (left sidebar). A vault snippet themes it through
+   --bv-cockpit-accent and puts a logo in .bv-cockpit-header. */
+.bv-cockpit-view {
+  --bv-cockpit-accent: var(--interactive-accent);
+  --bv-cockpit-accent-rgb: var(--interactive-accent-rgb);
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  padding: var(--size-4-2) var(--size-4-2) var(--size-4-6);
+}
+
+.bv-cockpit-header:empty {
+  display: none;
+}
+
+.bv-cockpit-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.bv-cockpit-search-icon {
+  position: absolute;
+  left: var(--size-4-2);
+  display: flex;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.bv-cockpit-search-icon svg {
+  width: var(--icon-s);
+  height: var(--icon-s);
+}
+
+.bv-cockpit-search-input {
+  width: 100%;
+  padding-left: var(--size-4-8);
+}
+
+.bv-cockpit-view.is-searching .bv-cockpit-body {
+  display: none;
+}
+
+.bv-cockpit-hits:empty {
+  display: none;
+}
+
+.bv-cockpit-hits,
+.bv-cockpit-list,
+.bv-cockpit-events,
+.bv-cockpit-dossiers {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bv-cockpit-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-4);
+}
+
+.bv-cockpit-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-bottom: var(--size-4-1);
+  padding: 0 var(--size-4-1);
+}
+
+.bv-cockpit-section-title {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.bv-cockpit-count {
+  color: var(--bv-cockpit-accent);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+}
+
+.bv-cockpit-process {
+  margin-left: auto;
+  padding: 0 var(--size-4-2);
+  height: auto;
+  min-height: var(--size-4-6);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-cockpit-process:not(:disabled) {
+  background-color: var(--bv-cockpit-accent);
+  color: var(--text-on-accent);
+}
+
+.bv-cockpit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-1);
+  margin-bottom: var(--size-4-1);
+  padding: 0 var(--size-4-1);
+}
+
+.bv-cockpit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  height: auto;
+  padding: 1px var(--size-4-2);
+  border-radius: var(--radius-l);
+  background-color: var(--background-modifier-hover);
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-cockpit-chip.is-active {
+  background-color: rgba(var(--bv-cockpit-accent-rgb), 0.2);
+  color: var(--text-normal);
+}
+
+.bv-cockpit-chip-count {
+  color: var(--text-faint);
+}
+
+.bv-cockpit-hit,
+.bv-cockpit-item,
+.bv-cockpit-event,
+.bv-cockpit-more {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--size-4-2);
+  padding: var(--size-2-2) var(--size-4-1);
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  text-decoration: none;
+}
+
+.bv-cockpit-hit:hover,
+.bv-cockpit-item:hover,
+.bv-cockpit-event:hover,
+a.bv-cockpit-more:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.bv-cockpit-more {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-cockpit-icon {
+  display: flex;
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-faint);
+}
+
+.bv-cockpit-icon svg {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+}
+
+.bv-cockpit-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bv-cockpit-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bv-cockpit-path {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bv-cockpit-item.is-missing {
+  color: var(--text-faint);
+}
+
+.bv-cockpit-event.is-new .bv-cockpit-icon {
+  color: var(--bv-cockpit-accent);
+}
+
+.bv-cockpit-dossier-head {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-s);
+}
+
+.bv-cockpit-dossier-head:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.bv-cockpit-dossier-toggle,
+.bv-cockpit-quiet-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--size-4-1);
+  min-width: 0;
+  height: auto;
+  padding: var(--size-2-2) var(--size-4-1);
+  background: none;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-normal);
+  text-align: left;
+}
+
+.bv-cockpit-dossier-toggle:hover,
+.bv-cockpit-quiet-toggle:hover {
+  background: none;
+}
+
+.bv-cockpit-quiet-toggle {
+  color: var(--text-faint);
+}
+
+.bv-cockpit-chevron {
+  display: flex;
+  flex: none;
+  color: var(--text-faint);
+  transition: transform 120ms ease;
+}
+
+.bv-cockpit-chevron svg {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+}
+
+.is-open > .bv-cockpit-dossier-head .bv-cockpit-chevron,
+.bv-cockpit-quiet.is-open > .bv-cockpit-quiet-toggle .bv-cockpit-chevron {
+  transform: rotate(90deg);
+}
+
+.bv-cockpit-dossier.is-quiet .bv-cockpit-name {
+  color: var(--text-muted);
+}
+
+.bv-cockpit-badges {
+  display: flex;
+  flex: none;
+  gap: var(--size-4-1);
+  margin-left: auto;
+}
+
+.bv-cockpit-badge {
+  padding: 0 var(--size-4-1);
+  border-radius: var(--radius-s);
+  background-color: var(--background-modifier-hover);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+
+.bv-cockpit-badge.is-new {
+  background-color: rgba(var(--bv-cockpit-accent-rgb), 0.2);
+  color: var(--text-normal);
+}
+
+.bv-cockpit-open {
+  flex: none;
+  opacity: 0;
+}
+
+.bv-cockpit-dossier-head:hover .bv-cockpit-open,
+.bv-cockpit-open:focus-visible {
+  opacity: 1;
+}
+
+.bv-cockpit-events {
+  margin-left: var(--size-4-4);
+  padding-left: var(--size-4-1);
+  border-left: 1px solid var(--background-modifier-border);
+}
+
+.bv-cockpit-empty {
+  padding: var(--size-2-2) var(--size-4-1);
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-cockpit-tools {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+
+.bv-cockpit-tool {
+  width: 100%;
+  justify-content: center;
+}

@@ -54,10 +54,11 @@ Every action has one id, used for the Obsidian command, the sidebar button, the 
 | Assign to dossier | `note.assign` | Moves an event or task into a dossier or contact wiki |
 | AI prompt | `note.ai-prompt` | Copies a prompt: to process the unprocessed events of a wiki, or one event, into the wiki; on an open task, to pick the task up (it is set in progress and planned for today, as in the cockpit) |
 | Check | `check.note`, `check.folder`, `check.vault` | Runs the rules in the checker panel |
-| Task cockpit | `tasks.cockpit` | Opens the cockpit (tasks, unprocessed events and dossiers) in a tab, also the ribbon icon |
+| Task cockpit | `tasks.cockpit` | Opens the task cockpit (tasks, unprocessed events and dossiers) in a tab, also the ribbon icon |
+| Cockpit | `cockpit.open` | Opens the Cockpit view in the left sidebar: inbox, dossiers with open work, search and tools (see [cockpit.md](cockpit.md)) |
 | Check report | `report.folder`, `report.vault` | Runs the rules on a folder (and below it) or the whole vault and keeps the findings as a note in the inbox |
 
-## Cockpit
+## Task cockpit
 
 One place to work from (command *Open task cockpit* or the ribbon icon), always in English, with three areas as pills that show their counts (open tasks, unprocessed events, active dossiers). The cockpit remembers its area, view, calendar span and the order of the dossiers.
 
