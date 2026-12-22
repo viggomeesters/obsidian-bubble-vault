@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-22
+
 ### Changed
 
 - Cockpit: one view instead of two. The open note's panel (the Bubble Vault sidebar: card, Fix, add, AI and task buttons) sits in the cockpit under the search field, foldable, so there is no switching between the Cockpit and Bubble Vault tabs. The separate sidebar stays available (#342).
@@ -391,7 +393,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.14.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.15.0...HEAD
+[2.15.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.14.0...2.15.0
 [2.14.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.13.0...2.14.0
 [2.13.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.12.0...2.13.0
 [2.12.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.11.0...2.12.0
