@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- The default AI task prompt has one session close one task: it reads the whole task note, works out what the task asks and where it stands (the dossier wiki and its other open tasks), asks what is unclear in one survey round, logs it all as a bubble in the note (linking related open tasks of the dossier with a wikilink, without merging them), proposes how to go on, and sets the task's status itself (done, cancelled with the reason, waiting, or in progress with a plan date), so tasks can be ticked off. The group prompt starts one session per task with the same instructions. A profile with its own `task_prompt` or `tasks_prompt` keeps its text (#359).
+
 ## [2.19.0] - 2026-12-22
 
 ### Changed
