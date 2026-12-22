@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-22
+
 ### Changed
 
 - Task cockpit rows: Start, Today and Plan are one button with one menu (Start on top for a task not yet started). The status and the dossier (assign or move) have a button of their own on every row, closed tasks included, instead of being only under ⋯ (#349).
@@ -413,7 +415,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.16.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.17.0...HEAD
+[2.17.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.16.0...2.17.0
 [2.16.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.15.0...2.16.0
 [2.15.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.14.0...2.15.0
 [2.14.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.13.0...2.14.0
