@@ -252,7 +252,7 @@ fn prompt_lists_the_unprocessed_events_of_a_wiki() {
             ),
             (
                 "dossiers/house/20261130-old/20261130-old.md",
-                "---\nprocessed: 2026-12-01\n---\n",
+                "---\nwiki_status: processed\nwiki_processed_on: 2026-12-01\n---\n",
             ),
         ],
     );
@@ -267,7 +267,7 @@ fn prompt_lists_the_unprocessed_events_of_a_wiki() {
     );
     let text = out["prompt"].as_str().unwrap();
     assert!(text.contains("([[20261201-offer]])"), "{text}");
-    assert!(text.contains("processed: 2026-12-02"), "{text}");
+    assert!(text.contains("wiki_processed_on: 2026-12-02"), "{text}");
     let none = bvault(
         &v,
         &["prompt", "dossiers/house/20261130-old/20261130-old.md"],
