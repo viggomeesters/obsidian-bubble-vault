@@ -31,7 +31,7 @@ pub const TASK_PROMPT: &str = "Pick up this task on your own.
 Task: {note}
 Dossier: {wiki}
 
-1. Look for duplicates first: other open tasks, in this dossier or elsewhere (`bvault task list --json`), that ask for the same thing. If there are, go on with one of them, the clearest or furthest along. Put what the others add in a bubble on that task, and set each other one to cancelled with the reason `Duplicate of [[<the task you go on with>]]` (`bvault task status cancelled --note <duplicate> --reason \"…\"`). Then work on the task you kept.
+1. Look for duplicates first: other open tasks, in this dossier or elsewhere (`bvault task list --json`), that ask for the same thing. If there are, go on with this task, unless another one is clearly further along. Put what the others add in a bubble on that task, and set each other one to cancelled with the reason `Duplicate of [[<the task you go on with>]]` (`bvault task status cancelled --note <duplicate> --reason \"…\"`). Then work on the task you kept.
 2. Read the task note, the dossier wiki and the notes they link to. Work out what is done and what is still open.
 3. Ask all your questions in one survey round: one decision per question, a few concrete options to choose from, your proposal first and marked as recommended. Then work on without checking in.
 4. In a repository, always work through an issue or work item, a branch, a pull request and a merge, so parallel sessions stay out of each other's way.

@@ -1083,16 +1083,6 @@ class Cockpit {
 		}
 
 		const actions = row.createDiv({ cls: "bv-ck-actions" });
-		const act = (icon: string, label: string, run: (reason: string) => Promise<unknown>) => {
-			const b = actions.createEl("button", {
-				cls: "bv-ck-button clickable-icon",
-			});
-			setIcon(b, icon);
-			setTooltip(b, label);
-			b.setAttr("aria-label", label);
-			b.addEventListener("click", why(label, run));
-		};
-		const quick = quickActions(task, today, targets, roles.waiting);
 		/** A button that opens a menu or runs without a reason. */
 		const plain = (icon: string, label: string, click: (e: MouseEvent) => void) => {
 			const b = actions.createEl("button", { cls: "bv-ck-button clickable-icon" });
@@ -1101,6 +1091,10 @@ class Cockpit {
 			b.setAttr("aria-label", label);
 			b.addEventListener("click", click);
 		};
+		/** A button that asks a reason first. */
+		const act = (icon: string, label: string, run: (reason: string) => Promise<unknown>) =>
+			plain(icon, label, why(label, run));
+		const quick = quickActions(task, today, targets, roles.waiting);
 		if (!task.closed) {
 			// Start, Today and the plan dates in one menu, Start on top when it applies.
 			plain(quick.start ? "calendar-clock" : "calendar", quick.start ? text.startPlan : text.planMenu, (e) =>

@@ -199,9 +199,9 @@ export async function copyTaskPrompt(
 }
 
 /**
- * The task menu: `plan` holds the plan and deadline items, `more` the
- * status, assign or move and open items, `all` both (a right click),
- * `status` the states only.
+ * The task menu: `plan` holds the plan and deadline items (with Start on top
+ * when `start` is given), `more` the details and open items, `status` the
+ * states only, `all` everything plus assign or move (a right click).
  */
 export function taskMenu(
 	plugin: BubbleVaultPlugin,
