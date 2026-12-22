@@ -947,7 +947,8 @@ pub fn list<'a>(
 }
 
 /// True when task lists leave the task at `path` out: it sits in a hidden,
-/// ignored or templates folder or under `tasks.hide_paths`, or a frontmatter
+/// ignored or templates folder (`folders.templates`, and always
+/// `<folders.system>/templates`) or under `tasks.hide_paths`, or a frontmatter
 /// value matches `tasks.hide_fields`. `values(key)` gives the key's values
 /// (one for a plain value, the items of a list); `None` when it is missing.
 pub fn hidden(profile: &Profile, path: &str, values: impl Fn(&str) -> Option<Vec<String>>) -> bool {
@@ -955,8 +956,16 @@ pub fn hidden(profile: &Profile, path: &str, values: impl Fn(&str) -> Option<Vec
         let folder = folder.trim_matches('/');
         !folder.is_empty() && (path == folder || path.starts_with(&format!("{folder}/")))
     };
+    // A template is not a task. Without `folders.templates` the templates
+    // folder in the system folder counts (`system/templates` by default);
+    // unlike `folders.templates`, the rules still check it.
+    let system_templates = match profile.folders.system.trim_matches('/') {
+        "" => String::new(),
+        system => format!("{system}/templates"),
+    };
     if crate::rules::is_skipped(path, &profile.folders.ignore)
         || under(&profile.folders.templates)
+        || under(&system_templates)
         || profile.tasks.hide_paths.iter().any(|f| under(f))
     {
         return true;
@@ -1548,6 +1557,24 @@ mod tests {
                 "old/sources-not/x.md"
             ]
         );
+    }
+
+    #[test]
+    fn a_template_in_the_system_folder_is_no_task() {
+        // No `folders.templates`: `system/templates` still holds templates,
+        // and the default and a profile's own system folder both count.
+        let p = Profile::default();
+        assert!(p.folders.templates.is_empty());
+        let no = |_: &str| None;
+        assert!(hidden(&p, "system/templates/work-task.md", no));
+        assert!(hidden(&p, "system/templates/sub/t.md", no));
+        assert!(!hidden(&p, "system/templates-old/t.md", no));
+        assert!(!hidden(&p, "system/other/t.md", no));
+        assert!(!hidden(&p, "inbox/templates/t.md", no));
+        let mut own = Profile::default();
+        own.folders.system = "meta".into();
+        assert!(hidden(&own, "meta/templates/t.md", no));
+        assert!(!hidden(&own, "system/templates/t.md", no));
     }
 
     #[test]
