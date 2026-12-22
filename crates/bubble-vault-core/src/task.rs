@@ -1572,7 +1572,7 @@ mod tests {
         assert!(!hidden(&p, "system/other/t.md", no));
         assert!(!hidden(&p, "inbox/templates/t.md", no));
         let mut own = Profile::default();
-        own.folders.system = "meta".into();
+        own.folders.system = "/meta/".into();
         assert!(hidden(&own, "meta/templates/t.md", no));
         assert!(!hidden(&own, "system/templates/t.md", no));
     }
