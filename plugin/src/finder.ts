@@ -361,7 +361,7 @@ export class FinderView extends ItemView {
 		return { text, root, inbox: inboxItems(app, info.inbox), busy, quiet, findable };
 	}
 
-	private open(file: TFile, e: MouseEvent | KeyboardEvent): void {
+	private openNote(file: TFile, e: MouseEvent | KeyboardEvent): void {
 		void this.app.workspace.getLeaf(e.metaKey || e.ctrlKey).openFile(file);
 	}
 
@@ -382,7 +382,7 @@ export class FinderView extends ItemView {
 		setTooltip(a, file.path);
 		a.addEventListener("click", (e) => {
 			e.preventDefault();
-			this.open(file, e);
+			this.openNote(file, e);
 		});
 		return a;
 	}
@@ -445,7 +445,7 @@ export class FinderView extends ItemView {
 		go.disabled = !shown.length;
 		go.addEventListener("click", (e) => {
 			const first = shown.find((i) => i.file);
-			if (first?.file) this.open(first.file, e);
+			if (first?.file) this.openNote(first.file, e);
 			else new Notice(text.noNote);
 		});
 		if (!inbox.length) {
@@ -540,7 +540,7 @@ export class FinderView extends ItemView {
 			setIcon(go, "file-text");
 			setTooltip(go, text.openDossier);
 			go.setAttr("aria-label", text.openDossier);
-			go.addEventListener("click", (e) => this.open(wiki, e));
+			go.addEventListener("click", (e) => this.openNote(wiki, e));
 		}
 		if (!open) return;
 		const events = el.createDiv({ cls: "bv-cockpit-events" });
