@@ -488,8 +488,10 @@ export default class BubbleVaultPlugin extends Plugin {
 	/** The last profile read, for paste handlers that must decide at once. */
 	toml: string | null = null;
 
-	/** The profile is read fresh for every action, so edits apply at once. */
-	/** The profile; null when it cannot be read, with a notice unless `quiet` (only logged then). */
+	/**
+	 * The profile, read fresh for every action so edits apply at once; null
+	 * when it cannot be read, with a notice unless `quiet` (only logged then).
+	 */
 	async profile(quiet = false): Promise<Profile | null> {
 		const adapter = this.app.vault.adapter;
 		try {
