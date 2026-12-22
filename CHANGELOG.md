@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Task lists (the task cockpit with Triage, the Cockpit counts and `bvault task list`) counted a template with `type: task` as a task when the profile set no `folders.templates`. They now always leave out the templates folder of the system folder (`system/templates` by default). `bvault check` still checks it (#365).
+
 ## [2.20.1] - 2026-12-22
 
 ### Fixed
