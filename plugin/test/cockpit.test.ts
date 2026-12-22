@@ -36,6 +36,7 @@ test("triageOf names what a task needs sorted out first", () => {
 	// In order: a dossier, a known status, no date before today.
 	assert.equal(triageOf(filed({}), today), null);
 	assert.equal(triageOf(filed({ plan: today, deadline: "2026-12-20" }), today), null);
+	assert.equal(triageOf(filed({ deadline: today }), today), null);
 	// Each on its own.
 	assert.equal(triageOf(item({}), today), "inbox");
 	assert.equal(triageOf(filed({ state: null }), today), "status");

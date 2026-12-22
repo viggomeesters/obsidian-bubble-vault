@@ -420,7 +420,8 @@ class Cockpit {
 					});
 				for (const g of this.groups(shown, info, text, today, roles)) {
 					const section = this.section(g.id, g.title, g.items.length, g.tone, true);
-					this.groupPrompt(section.head, g.items, text);
+					// Triage is sorted out task by task: no prompt for the whole group.
+					if (this.view !== "triage") this.groupPrompt(section.head, g.items, text);
 					for (const t of g.items)
 						this.row(section.body, t, text, today, roles, targets, drawing);
 				}
@@ -949,7 +950,7 @@ class Cockpit {
 			return groupBy(open, (t) => triageOf(t, today) ?? "", [...TRIAGE]).map((g) => ({
 				id: `triage-${g.key}`,
 				title: text.triage[g.key as Triage],
-				tone: g.key === "passed" ? "overdue" : "unplanned",
+				tone: g.key === "passed" ? "overdue" : g.key === "status" ? "waiting" : "unplanned",
 				items: g.items,
 			}));
 		}
