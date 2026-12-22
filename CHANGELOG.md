@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Task cockpit rows: Start, Today and Plan are one button with one menu (Start on top for a task not yet started). The status and the dossier (assign or move) have a button of their own on every row, closed tasks included, instead of being only under ⋯ (#349).
+- The default AI prompts for a task and for a group of tasks first look for duplicate open tasks and bundle them into one: the others are set to cancelled with the reason "Duplicate of [[…]]" and what they add goes into a bubble on the task that stays. The tooltips say so. A profile with its own `task_prompt` or `tasks_prompt` keeps its text (#349).
+
 ## [2.16.0] - 2026-12-22
 
 ### Added
