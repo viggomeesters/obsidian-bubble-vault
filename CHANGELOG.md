@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.20.2] - 2026-12-22
+
 ### Fixed
 
 - Task lists (the task cockpit with Triage, the Cockpit counts and `bvault task list`) counted a template with `type: task` as a task when the profile set no `folders.templates`. They now always leave out the templates folder of the system folder (`system/templates` by default). `bvault check` still checks it (#365).
@@ -448,7 +450,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.20.1...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.20.2...HEAD
+[2.20.2]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.20.1...2.20.2
 [2.20.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.20.0...2.20.1
 [2.20.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.19.0...2.20.0
 [2.19.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.18.0...2.19.0
