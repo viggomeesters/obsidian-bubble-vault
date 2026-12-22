@@ -18,7 +18,7 @@ export const ACTION_TEXT = {
 	taskPrompt:
 		"Copy the AI prompt to close this task in one session: read it, ask what is unclear, log it in the note and set its status; plan today when overdue or undated",
 	taskPromptStart:
-		"Copy the AI prompt and start: close this task in one session: read it, ask what is unclear, log it in the note and set its status; plan today when overdue or undated",
+		"Copy the AI prompt and start; close this task in one session: read it, ask what is unclear, log it in the note and set its status; plan today when overdue or undated",
 	taskPromptClosed: "Copy the AI prompt for this task",
 	taskPromptCopied: "Prompt copied",
 	taskPromptStarted: "Prompt copied, in progress",
