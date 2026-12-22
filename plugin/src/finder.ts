@@ -9,11 +9,9 @@ import {
 	getIcon,
 	Notice,
 	TFile,
-	TFolder,
 	debounce,
 	setIcon,
 	setTooltip,
-	type App,
 	type WorkspaceLeaf,
 } from "obsidian";
 import { core, type ProfileInfo } from "./core.ts";
@@ -23,7 +21,6 @@ import {
 	type DossierWork,
 	type Findable,
 	type InboxKind,
-	inboxKind,
 	parseTools,
 	search,
 	shortPath,
@@ -35,9 +32,11 @@ import {
 	gatherTasks,
 	isEventPackage,
 	isTask,
+	frontmatter,
+	inboxItems,
+	type InboxItem,
 } from "./gather.ts";
 import { logError } from "./log.ts";
-import { dayOf } from "./taskdates.ts";
 import { noteTitle } from "./taskviews.ts";
 import type BubbleVaultPlugin from "./main.ts";
 
@@ -130,18 +129,6 @@ interface Commands {
 	};
 }
 
-/** One item directly in the inbox. */
-interface InboxItem {
-	title: string;
-	/** The note to open, or null for a package without its folder note. */
-	file: TFile | null;
-	folder: TFolder | null;
-	kind: InboxKind;
-	/** YYYY-MM-DD for the order, "" when undated. */
-	date: string;
-	/** The package folder or note path, for the order. */
-	path: string;
-}
 
 /** One event under a dossier, and in the search. */
 interface EventRow extends Findable {
@@ -165,76 +152,6 @@ interface Model {
 	findable: (Findable & { file: TFile })[];
 	/** The most open work of one dossier, for the bars. */
 	maxWork: number;
-}
-
-/**
- * The inbox the way `bvault inbox list` reads it (core `inbox::list`): every
- * package folder and loose note directly under the inbox folder, without the
- * inbox's own folder note and hidden names.
- */
-function inboxItems(app: App, inbox: string): InboxItem[] {
-	const folder = app.vault.getFolderByPath(inbox);
-	if (!folder) return [];
-	const own = `${folder.path}/${folder.name}.md`;
-	const out: InboxItem[] = [];
-	for (const child of folder.children) {
-		if (child.name.startsWith(".")) continue;
-		if (child instanceof TFolder) {
-			const main = app.vault.getFileByPath(`${child.path}/${child.name}.md`);
-			const files: string[] = [];
-			const walk = (f: TFolder) => {
-				for (const c of f.children) {
-					if (c.name.startsWith(".")) continue;
-					if (c instanceof TFolder) walk(c);
-					else files.push(c.name);
-				}
-			};
-			walk(child);
-			const fm = frontmatter(app, main);
-			out.push({
-				title: main ? noteTitle(app.metadataCache.getFileCache(main), child.name) : child.name,
-				file: main ?? firstNote(child),
-				folder: child,
-				kind: inboxKind(child.name, fm, files),
-				date: itemDate(child.name, fm),
-				path: child.path,
-			});
-		} else if (child instanceof TFile && child.extension === "md" && child.path !== own) {
-			out.push({
-				title: noteTitle(app.metadataCache.getFileCache(child), child.basename),
-				file: child,
-				folder: null,
-				kind: inboxKind(child.basename, frontmatter(app, child), []),
-				date: itemDate(child.basename, frontmatter(app, child)),
-				path: child.path,
-			});
-		}
-	}
-	// Newest first, like the events: `created`, else the date in the name; undated last.
-	return out.sort(
-		(a, b) =>
-			Number(!a.date) - Number(!b.date) ||
-			b.date.localeCompare(a.date) ||
-			b.path.localeCompare(a.path),
-	);
-}
-
-/** `created`, else the YYYYMMDD prefix of the name, as YYYY-MM-DD; "" when neither. */
-function itemDate(name: string, fm: Record<string, unknown>): string {
-	const created = dayOf(fm.created);
-	if (created) return created;
-	const m = /^(\d{4})(\d{2})(\d{2})/.exec(name);
-	return m ? `${m[1]}-${m[2]}-${m[3]}` : "";
-}
-
-function firstNote(folder: TFolder): TFile | null {
-	for (const c of folder.children) if (c instanceof TFile && c.extension === "md") return c;
-	return null;
-}
-
-function frontmatter(app: App, file: TFile | null): Record<string, unknown> {
-	const fm: unknown = file ? app.metadataCache.getFileCache(file)?.frontmatter : null;
-	return fm && typeof fm === "object" ? (fm as Record<string, unknown>) : {};
 }
 
 export class FinderView extends ItemView {

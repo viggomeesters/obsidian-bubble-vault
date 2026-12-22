@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Task cockpit: **Triage** is its own tab, first in the row, instead of a view of Tasks. Its **In the inbox** group lists everything directly in the inbox, mails, recordings and notes as well as tasks, so its count matches the Cockpit's inbox; an item that is not a task has buttons to assign it to a dossier and to copy its AI prompt. Then come the tasks, open or closed, without a dossier outside the inbox, and the open tasks with an unknown status or a date that has passed. The tab follows changes in the inbox folder, and a cockpit last left on the Triage view opens on the Triage tab (#368).
+- Task cockpit: **Dossiers** is a table with the columns *Open tasks* and *New events* (#368).
+
 ## [2.20.2] - 2026-12-22
 
 ### Fixed

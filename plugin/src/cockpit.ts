@@ -47,6 +47,7 @@ import {
 	SORTS,
 	sortDossiers,
 } from "./cockpitlogic.ts";
+import type { InboxKind } from "./finderlogic.ts";
 import { vaultBase } from "./checker.ts";
 import {
 	type CockpitEvent,
@@ -55,6 +56,8 @@ import {
 	type TaskCount,
 	gatherEvents,
 	gatherTasks,
+	type InboxItem,
+	inboxItems,
 	isEventPackage,
 	isTask,
 	ownerTitle,
@@ -75,7 +78,7 @@ export const COCKPIT_VIEW = "bubble-vault-cockpit";
 /** Closed tasks shown under Recently closed. */
 const RECENT = 10;
 
-type Area = "tasks" | "events" | "dossiers";
+type Area = "triage" | "tasks" | "events" | "dossiers";
 type Span = "week" | "month";
 
 /** What the cockpit remembers across reloads. */
@@ -87,16 +90,24 @@ export interface CockpitState {
 	sort: DossierSort;
 }
 
-const AREAS: Area[] = ["tasks", "events", "dossiers"];
+/** Sort out first, then work: Triage comes first. */
+const AREAS: Area[] = ["triage", "tasks", "events", "dossiers"];
 
 const AREA_ICON: Record<Area, string> = {
+	triage: "list-filter",
 	tasks: "list-checks",
 	events: "inbox",
 	dossiers: "folder-open",
 };
 
+const INBOX_ICON: Record<InboxKind, string> = {
+	mail: "mail",
+	recording: "mic",
+	note: "sticky-note",
+	task: "square-check",
+};
+
 const VIEW_ICON: Record<View, string> = {
-	triage: "list-filter",
 	today: "sun",
 	focus: "target",
 	status: "circle-dot",
@@ -111,8 +122,13 @@ const TEXT = {
 	en: {
 		...ACTION_TEXT,
 		title: "Task cockpit",
-		areas: { tasks: "Tasks", events: "Events", dossiers: "Dossiers" } satisfies Record<Area, string>,
+		areas: { triage: "Triage", tasks: "Tasks", events: "Events", dossiers: "Dossiers" } satisfies Record<
+			Area,
+			string
+		>,
 		areaHints: {
+			triage:
+				"What to sort out first: everything in the inbox, and tasks with an unknown status or a date that has passed",
 			tasks: "Open tasks",
 			events: "Events not yet processed into their wiki",
 			dossiers: "Dossiers with open tasks or unprocessed events",
@@ -147,7 +163,6 @@ const TEXT = {
 			backlog: "Backlog",
 		} satisfies Record<Focus, string>,
 		views: {
-			triage: "Triage",
 			today: "Today",
 			focus: "Focus",
 			status: "Status",
@@ -156,9 +171,20 @@ const TEXT = {
 		} satisfies Record<View, string>,
 		emptyToday: "Nothing overdue or planned for today.",
 		emptyTriage:
-			"Nothing to sort out: every task has a dossier, and every open task a known status and no date that has passed.",
+			"Nothing to sort out: the inbox is empty, and every open task has a known status and no date that has passed.",
+		inboxHead: "In the inbox: give it a dossier",
+		colDossier: "Dossier",
+		colTasks: "Open tasks",
+		colEvents: "New events",
+		kinds: { mail: "Mail", recording: "Recording", note: "Note", task: "Task" } satisfies Record<
+			InboxKind,
+			string
+		>,
+		assign: "Assign to a dossier…",
+		processAi: "Copy the AI prompt to process this note",
+		noNote: "This inbox item has no note to open.",
 		triage: {
-			inbox: "In the inbox: give it a dossier",
+			inbox: "No dossier: give it one",
 			status: "Unknown status: set one",
 			passed: "Date passed: plan again or close",
 		} satisfies Record<Triage, string>,
@@ -245,6 +271,8 @@ class Cockpit {
 	private readonly refresh = debounce(() => void this.render(), 250, true);
 	private stopped = false;
 	private area: Area = "tasks";
+	/** The inbox folder at the last render, for what changes Triage. */
+	private inboxFolder = "";
 	/** The task paths of the last render, to skip changes that do not matter. */
 	private shown = new Set<string>();
 	/** The day of the last render, to redraw after midnight. */
@@ -275,7 +303,9 @@ class Cockpit {
 
 	set state(state: Partial<CockpitState>) {
 		if (state.area && AREAS.includes(state.area)) this.area = state.area;
-		if (state.view && VIEWS.includes(state.view)) this.view = state.view;
+		// Triage was a view of Tasks before it became an area of its own.
+		if ((state.view as string | undefined) === "triage") this.area = "triage";
+		else if (state.view && VIEWS.includes(state.view)) this.view = state.view;
 		if (state.span === "week" || state.span === "month") this.span = state.span;
 		if (state.sort && SORTS.includes(state.sort)) this.sort = state.sort;
 	}
@@ -291,20 +321,30 @@ class Cockpit {
 	start(register: (unhook: () => void) => void): void {
 		const cache = this.app.metadataCache;
 		const vault = this.app.vault;
-		// Only a task, an event, or a note that was one at the last render, changes the cockpit.
+		// Only a task, an event, anything in the inbox (for Triage), or a note
+		// that was one at the last render, changes the cockpit.
+		const inInbox = (path: string) =>
+			!!this.inboxFolder && path.startsWith(`${this.inboxFolder}/`);
 		const changed = cache.on("changed", (file, _data, meta) => {
-			if (this.shown.has(file.path) || isTask(meta.frontmatter) || isEventPackage(file))
+			if (
+				this.shown.has(file.path) ||
+				inInbox(file.path) ||
+				isTask(meta.frontmatter) ||
+				isEventPackage(file)
+			)
 				this.refresh();
 		});
 		const deleted = vault.on("delete", (file) => {
 			this.opened.delete(file.path);
-			if (this.shown.has(file.path) || isEventPackage(file)) this.refresh();
+			if (this.shown.has(file.path) || inInbox(file.path) || isEventPackage(file)) this.refresh();
 		});
 		const renamed = vault.on("rename", (file, old) => {
 			// A moved or renamed task keeps its row open.
 			if (this.opened.delete(old)) this.opened.add(file.path);
 			if (
 				this.shown.has(old) ||
+				inInbox(old) ||
+				inInbox(file.path) ||
 				(file instanceof TFile &&
 					(isEventPackage(file) || isTask(cache.getFileCache(file)?.frontmatter)))
 			)
@@ -336,11 +376,16 @@ class Cockpit {
 		const info = profile.info;
 		const text = TEXT.en;
 		const { open, closed, strays, all } = this.collect(profile.toml, info);
+		const inbox = inboxItems(this.app, info.inbox);
+		this.inboxFolder = info.inbox.replace(/^\/+|\/+$/g, "");
 		const { pending, notes } = this.events(profile.toml, info);
 		// Only the rows the user opened are read.
 		const run = ++this.runs;
 		const briefs = new Map<string, Brief>();
-		if (this.opened.size && this.area === "tasks" && this.view !== "calendar") {
+		if (
+			this.opened.size &&
+			(this.area === "triage" || (this.area === "tasks" && this.view !== "calendar"))
+		) {
 			await Promise.all(
 				[...open, ...new Set([...closed, ...strays])]
 					.filter((t) => this.opened.has(t.file.path))
@@ -360,7 +405,11 @@ class Cockpit {
 		this.briefs = briefs;
 		const today = todayText();
 		this.day = today;
-		this.shown = new Set([...open, ...closed, ...strays, ...pending].map((t) => t.file.path));
+		this.shown = new Set([
+			...[...open, ...closed, ...strays, ...pending].map((t) => t.file.path),
+			...inbox.flatMap((i) => (i.file ? [i.file.path] : [])),
+		]);
+		const triage = this.triageList(inbox, [...open, ...strays], today);
 		const roles: Roles = {
 			waiting: info.waitingState,
 			backlog: info.taskStates.find((s) => s.id === "backlog")?.id ?? "",
@@ -393,8 +442,15 @@ class Cockpit {
 		this.root.toggleClass("is-wide", this.area === "tasks" && this.view === "calendar");
 
 		this.head(text, profile.toml);
-		this.areas(text, { tasks: open.length, events: pending.length, dossiers: active.size });
-		if (this.area === "events") {
+		this.areas(text, {
+			triage: triage.count,
+			tasks: open.length,
+			events: pending.length,
+			dossiers: active.size,
+		});
+		if (this.area === "triage") {
+			this.drawTriage(text, triage, today, roles, targets, drawing);
+		} else if (this.area === "events") {
 			this.drawEvents(text, pending);
 		} else if (this.area === "dossiers") {
 			this.drawDossiers(text, profile.toml, all, notes);
@@ -406,27 +462,19 @@ class Cockpit {
 				const shown =
 					this.view === "today"
 						? open.filter((t) => TODAY.includes(focusOf(t, today, roles)))
-						: this.view === "triage"
-							? [...open, ...strays].filter((t) => triageOf(t, today) !== null)
-							: open;
+						: open;
 				if (!shown.length)
 					this.root.createDiv({
 						cls: "bv-ck-empty",
-						text:
-							this.view === "today"
-								? text.emptyToday
-								: this.view === "triage"
-									? text.emptyTriage
-									: text.empty,
+						text: this.view === "today" ? text.emptyToday : text.empty,
 					});
 				for (const g of this.groups(shown, info, text, today, roles)) {
 					const section = this.section(g.id, g.title, g.items.length, g.tone, true);
-					// Triage is sorted out task by task: no prompt for the whole group.
-					if (this.view !== "triage") this.groupPrompt(section.head, g.items, text);
+					this.groupPrompt(section.head, g.items, text);
 					for (const t of g.items)
 						this.row(section.body, t, text, today, roles, targets, drawing);
 				}
-				if (closed.length && this.view !== "today" && this.view !== "triage") {
+				if (closed.length && this.view !== "today") {
 					const section = this.section("recent", text.recent, closed.length, "closed", true);
 					for (const t of closed)
 						this.row(section.body, t, text, today, roles, targets, drawing);
@@ -640,19 +688,22 @@ class Cockpit {
 			this.root.createDiv({ cls: "bv-ck-empty", text: text.dossiersEmpty });
 			return;
 		}
-		const list = this.root.createDiv({ cls: "bv-ck-dossiers" });
+		// A table: the dossier, its open tasks and its new events, then its buttons.
+		const list = this.root.createDiv({ cls: "bv-ck-dossiers bv-ck-dtable", attr: { role: "table" } });
+		const header = list.createDiv({ cls: "bv-ck-dhead", attr: { role: "row" } });
+		for (const label of [text.colDossier, text.colTasks, text.colEvents, ""])
+			header.createDiv({ cls: "bv-ck-dcell", text: label, attr: { role: "columnheader" } });
 		const drawn: [HTMLElement, string][] = [];
 		for (const r of rows) {
-			const row = list.createDiv({ cls: "bv-ck-row bv-ck-drow" });
+			const row = list.createDiv({ cls: "bv-ck-row bv-ck-drow", attr: { role: "row" } });
 			drawn.push([row, r.title.toLowerCase()]);
-			const main = row.createDiv({ cls: "bv-ck-main" });
+			const main = row.createDiv({ cls: "bv-ck-main bv-ck-dcell", attr: { role: "cell" } });
 			const link = main.createEl("a", { cls: "bv-ck-task", text: r.title, href: "#" });
 			link.addEventListener("click", (e) => {
 				e.preventDefault();
 				const wiki = this.app.vault.getFileByPath(r.path);
 				if (wiki) void this.app.workspace.getLeaf(e.metaKey || e.ctrlKey).openFile(wiki);
 			});
-			const meta = main.createDiv({ cls: "bv-ck-meta" });
 			const count = (
 				icon: string,
 				part: number,
@@ -661,10 +712,13 @@ class Cockpit {
 				hot: boolean,
 				go: () => void,
 			) => {
-				const b = meta.createEl("button", { cls: "bv-ck-stat" });
+				const cell = row.createDiv({ cls: "bv-ck-dcell bv-ck-dnum", attr: { role: "cell" } });
+				const b = cell.createEl("button", { cls: "bv-ck-stat" });
+				b.toggleClass("is-none", part === 0);
 				b.toggleClass("is-hot", hot);
 				setIcon(b.createSpan({ cls: "bv-ck-date-icon" }), icon);
-				b.createSpan({ text: `${part}/${whole}` });
+				b.createSpan({ cls: "bv-ck-stat-part", text: String(part) });
+				b.createSpan({ cls: "bv-ck-stat-whole", text: `/ ${whole}` });
 				setTooltip(b, hint);
 				b.addEventListener("click", () => this.go(go));
 			};
@@ -675,7 +729,7 @@ class Cockpit {
 			count("inbox", r.pendingEvents, r.events, text.eventsOf, r.pendingEvents > 0, () => {
 				this.area = "events";
 			});
-			const actions = row.createDiv({ cls: "bv-ck-actions" });
+			const actions = row.createDiv({ cls: "bv-ck-actions bv-ck-dcell", attr: { role: "cell" } });
 			const act = (icon: string, label: string, run: () => void) => {
 				const b = actions.createEl("button", { cls: "bv-ck-button clickable-icon" });
 				setIcon(b, icon);
@@ -949,14 +1003,6 @@ class Cockpit {
 				items: g.items,
 			}));
 		}
-		if (this.view === "triage") {
-			return groupBy(open, (t) => triageOf(t, today) ?? "", [...TRIAGE]).map((g) => ({
-				id: `triage-${g.key}`,
-				title: text.triage[g.key as Triage],
-				tone: g.key === "passed" ? "overdue" : g.key === "status" ? "waiting" : "unplanned",
-				items: g.items,
-			}));
-		}
 		if (this.view === "dossier") {
 			return byDossier(open, this.sort).map((g) => ({
 				id: `dossier-${g.key}`,
@@ -973,6 +1019,99 @@ class Cockpit {
 				items: g.items,
 			}),
 		);
+	}
+
+	/**
+	 * What the Triage area lists: every inbox item (a task in the inbox as
+	 * its task), then the tasks without a dossier outside the inbox, and the
+	 * open tasks with an unknown status or a date that has passed. One task
+	 * shows once, in the first group it fits.
+	 */
+	private triageList(
+		inbox: InboxItem[],
+		tasks: CockpitTask[],
+		today: string,
+	): {
+		inbox: { item: InboxItem; task: CockpitTask | null }[];
+		groups: { key: Triage; items: CockpitTask[] }[];
+		count: number;
+	} {
+		const byPath = new Map(tasks.map((t) => [t.file.path, t]));
+		const listed = new Set<string>();
+		const rows = inbox.map((item) => {
+			const task = item.file ? (byPath.get(item.file.path) ?? null) : null;
+			if (task) listed.add(task.file.path);
+			return { item, task };
+		});
+		const rest = tasks.filter((t) => !listed.has(t.file.path) && triageOf(t, today) !== null);
+		const groups = groupBy(rest, (t) => triageOf(t, today) ?? "", [...TRIAGE]).map((g) => ({
+			key: g.key as Triage,
+			items: g.items,
+		}));
+		return { inbox: rows, groups, count: rows.length + rest.length };
+	}
+
+	/** The Triage area: the inbox first, then the tasks to sort out. */
+	private drawTriage(
+		text: Text,
+		triage: ReturnType<Cockpit["triageList"]>,
+		today: string,
+		roles: Roles,
+		targets: Targets,
+		drawing: Promise<void>[],
+	): void {
+		if (!triage.count) {
+			this.root.createDiv({ cls: "bv-ck-empty", text: text.emptyTriage });
+			return;
+		}
+		if (triage.inbox.length) {
+			const section = this.section("triage-inbox", text.inboxHead, triage.inbox.length, "unplanned", true);
+			for (const { item, task } of triage.inbox) {
+				if (task) this.row(section.body, task, text, today, roles, targets, drawing);
+				else this.inboxRow(section.body, item, text);
+			}
+		}
+		for (const g of triage.groups) {
+			const tone = g.key === "passed" ? "overdue" : g.key === "status" ? "waiting" : "unplanned";
+			const section = this.section(`triage-${g.key}`, text.triage[g.key], g.items.length, tone, true);
+			for (const t of g.items) this.row(section.body, t, text, today, roles, targets, drawing);
+		}
+	}
+
+	/** An inbox item that is not a task: its kind and date, a dossier and the AI prompt. */
+	private inboxRow(parent: HTMLElement, item: InboxItem, text: Text): void {
+		const row = parent.createDiv({ cls: "bv-ck-row bv-ck-inbox-row" });
+		row.dataset.kind = item.kind;
+		const icon = row.createSpan({ cls: "bv-ck-kind" });
+		setIcon(icon, INBOX_ICON[item.kind]);
+		setTooltip(icon, text.kinds[item.kind]);
+		const main = row.createDiv({ cls: "bv-ck-main" });
+		const link = main.createEl("a", { cls: "bv-ck-task", text: item.title, href: "#" });
+		link.addEventListener("click", (e) => {
+			e.preventDefault();
+			if (item.file) void this.app.workspace.getLeaf(e.metaKey || e.ctrlKey).openFile(item.file);
+			else new Notice(`Bubble Vault: ${text.noNote}`);
+		});
+		const meta = main.createDiv({ cls: "bv-ck-meta" });
+		meta.createSpan({ cls: "bv-ck-dossier", text: text.inbox });
+		meta.createSpan({ text: text.kinds[item.kind] });
+		if (item.date) {
+			const day = meta.createSpan({ cls: "bv-ck-date" });
+			setIcon(day.createSpan({ cls: "bv-ck-date-icon" }), "calendar");
+			day.createSpan({ text: shortDate(item.date, text.locale) });
+		}
+		const path = item.file?.path;
+		if (!path) return;
+		const actions = row.createDiv({ cls: "bv-ck-actions" });
+		const act = (name: string, label: string, run: () => void) => {
+			const b = actions.createEl("button", { cls: "bv-ck-button clickable-icon" });
+			setIcon(b, name);
+			setTooltip(b, label);
+			b.setAttr("aria-label", label);
+			b.addEventListener("click", run);
+		};
+		act("folder-input", text.assign, () => void this.plugin.toOwner(true, undefined, path));
+		act("bot", text.processAi, () => void this.plugin.aiPrompt(path));
 	}
 
 	/** A foldable section; returns its head and body. */
@@ -1056,9 +1195,11 @@ class Cockpit {
 				.openFile(task.file);
 		});
 		const meta = main.createDiv({ cls: "bv-ck-meta" });
-		if (this.view !== "dossier")
+		// A Tasks view grouped by dossier or status leaves that chip out; Triage keeps both.
+		const tasksView = this.area === "tasks" ? this.view : null;
+		if (tasksView !== "dossier")
 			meta.createSpan({ cls: "bv-ck-dossier", text: task.dossier || text.inbox });
-		if (this.view !== "status")
+		if (tasksView !== "status")
 			meta.createSpan({ cls: "bv-ck-status", text: task.status || "—" });
 		if (task.plan) {
 			const plan = meta.createSpan({ cls: "bv-ck-date" });
