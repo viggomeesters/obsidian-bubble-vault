@@ -75,6 +75,8 @@ import { hotkeyLabel, submitOnEnter } from "./keys.ts";
 import { pasteShots, type Shots } from "./shots.ts";
 import { checkReport, fixState, looseMessage } from "./state.ts";
 import { BubbleVaultSettingTab, PROFILE_PATH } from "./settings.ts";
+import { FINDER_VIEW, FinderView } from "./finder.ts";
+import { type FinderSettings, finderSettings } from "./finderlogic.ts";
 
 const VIEW_TYPE = "bubble-vault-actions";
 const KIND_LABEL: Record<NoteKind, string> = {
@@ -111,8 +113,11 @@ type Target = { editor: Editor; file: TFile } | { editor: null; file: TFile };
 export default class BubbleVaultPlugin extends Plugin {
 	/** The plugin API for other plugins (docs/plugin-api.md); set on load. */
 	api: BubbleVaultApi | null = null;
+	/** The cockpit view's settings, kept in the plugin's data. */
+	finder: FinderSettings = finderSettings(null);
 
 	async onload(): Promise<void> {
+		this.finder = finderSettings(await this.loadData());
 		this.api = createApi(this.app, (toml, title) => this.makeWiki(toml, title));
 		this.register(() => (this.api = null));
 		startLog(this.app.vault.adapter);
@@ -120,6 +125,7 @@ export default class BubbleVaultPlugin extends Plugin {
 		this.registerView(VIEW_TYPE, (leaf) => new ActionsView(leaf, this));
 		registerTaskViews(this);
 		this.registerView(COCKPIT_VIEW, (leaf) => new CockpitView(leaf, this));
+		this.registerView(FINDER_VIEW, (leaf) => new FinderView(leaf, this));
 		this.registerView(
 			CHECKER_VIEW,
 			(leaf) =>
@@ -154,6 +160,11 @@ export default class BubbleVaultPlugin extends Plugin {
 			id: "tasks.cockpit",
 			name: "Open task cockpit",
 			callback: () => void this.showCockpit(),
+		});
+		this.addCommand({
+			id: "cockpit.open",
+			name: "Open cockpit",
+			callback: () => void this.showFinder(true),
 		});
 		this.addCommand({
 			id: "note.fix",
@@ -363,7 +374,10 @@ export default class BubbleVaultPlugin extends Plugin {
 			},
 			{ capture: true },
 		);
-		this.app.workspace.onLayoutReady(() => void this.profile());
+		this.app.workspace.onLayoutReady(() => {
+			void this.profile();
+			if (this.finder.openOnStartup) void this.showFinder(false);
+		});
 		// Keep the cached profile current for the paste handlers.
 		this.registerEvent(this.app.workspace.on("file-open", () => void this.profile()));
 
@@ -373,6 +387,28 @@ export default class BubbleVaultPlugin extends Plugin {
 			"bubble-vault",
 			(params) => void this.handleUri(params),
 		);
+	}
+
+	/**
+	 * The cockpit view in the left sidebar: the open one, else a new one,
+	 * the front tab of its group. `reveal` also opens a collapsed sidebar
+	 * and focuses it; on startup the sidebar is left as it is.
+	 */
+	async showFinder(reveal: boolean): Promise<void> {
+		const existing = this.app.workspace.getLeavesOfType(FINDER_VIEW)[0];
+		const leaf = existing ?? this.app.workspace.getLeftLeaf(false);
+		if (!leaf) return;
+		if (!existing) await leaf.setViewState({ type: FINDER_VIEW, active: true });
+		if (reveal) await this.app.workspace.revealLeaf(leaf);
+	}
+
+	/** Save the cockpit view's settings and draw open cockpits again. */
+	async saveFinder(): Promise<void> {
+		const data: unknown = await this.loadData();
+		const saved = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+		await this.saveData({ ...saved, cockpit: this.finder });
+		for (const leaf of this.app.workspace.getLeavesOfType(FINDER_VIEW))
+			if (leaf.view instanceof FinderView) void leaf.view.render();
 	}
 
 	async showSidebar(): Promise<void> {
@@ -452,8 +488,11 @@ export default class BubbleVaultPlugin extends Plugin {
 	/** The last profile read, for paste handlers that must decide at once. */
 	toml: string | null = null;
 
-	/** The profile is read fresh for every action, so edits apply at once. */
-	async profile(): Promise<Profile | null> {
+	/**
+	 * The profile, read fresh for every action so edits apply at once; null
+	 * when it cannot be read, with a notice unless `quiet` (only logged then).
+	 */
+	async profile(quiet = false): Promise<Profile | null> {
 		const adapter = this.app.vault.adapter;
 		try {
 			const custom = await adapter.exists(PROFILE_PATH);
@@ -462,7 +501,8 @@ export default class BubbleVaultPlugin extends Plugin {
 			this.toml = toml;
 			return { toml, info, custom };
 		} catch (error) {
-			fail(error);
+			if (quiet) void logError("profile", error);
+			else fail(error);
 			return null;
 		}
 	}
