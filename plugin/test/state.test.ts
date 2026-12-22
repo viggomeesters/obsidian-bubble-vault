@@ -40,12 +40,16 @@ test("the sidebar checks a note only after a click, never while drawing", () => 
 	const body = render.slice(0, render.indexOf("\n\t}\n"));
 	assert.ok(body.length > 1000);
 	assert.doesNotMatch(body, /findings\(/);
-	// In the panel, `check` is the one place that runs it, and only the two
-	// click handlers (Fix and "Fix this one") call that.
+	// In the panel, `check` is the one place that runs it, and only the
+	// click handlers (Fix and "Fix this one", in the sidebar's form and the
+	// cockpit's compact form) call that.
 	const start = source.indexOf("class NotePanel");
 	const panel = source.slice(start, source.indexOf("\nclass ", start + 1));
 	assert.equal(panel.split("findings(").length - 1, 1);
-	assert.equal(panel.split("this.check(").length - 1, 2);
+	assert.equal(panel.split("this.check(").length - 1, 4);
+	const compact = panel.slice(panel.indexOf("\tprivate drawCompact("));
+	assert.ok(compact.length > 1000);
+	assert.doesNotMatch(compact, /findings\(/);
 	const onload = panel.slice(panel.indexOf("\tonload()"), panel.indexOf("\tprivate generation"));
 	assert.ok(onload.length > 100);
 	assert.doesNotMatch(onload, /check\(|findings\(/);

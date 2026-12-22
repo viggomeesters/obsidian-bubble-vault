@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Cockpit: the open note's panel is compact, in the task cockpit's style: three checks (Format, Dossier, and for a task its status and dates), each with the button that fixes it, then the note's actions as small icons. The kind and name of the note are left out (the tab shows them). The separate Bubble Vault sidebar keeps its large buttons (#352).
+- Cockpit: Note, Task and Bookmark capture sit as icons at the start of the tool row, and the profile line moved to the very bottom, below the dossiers. A tool whose command has no icon shows the first letter of its label instead of a terminal icon (#352).
+
 ## [2.17.0] - 2026-12-22
 
 ### Changed

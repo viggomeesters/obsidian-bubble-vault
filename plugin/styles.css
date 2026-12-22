@@ -2215,10 +2215,6 @@ a.bv-cockpit-more:hover {
   margin-top: calc(-1 * var(--size-4-1));
 }
 
-.bv-cockpit-tools.is-empty {
-  display: none;
-}
-
 .bv-cockpit-view .bv-cockpit-tool {
   padding: var(--size-2-3);
   color: var(--icon-color);
@@ -2269,6 +2265,146 @@ a.bv-cockpit-more:hover {
 }
 
 .bv-cockpit-view.is-searching .bv-cockpit-tools,
-.bv-cockpit-view.is-searching .bv-cockpit-note {
+.bv-cockpit-view.is-searching .bv-cockpit-note,
+.bv-cockpit-view.is-searching .bv-cockpit-footer {
   display: none;
+}
+
+/* Tool row: capture first, a thin rule, then the tools of the settings. */
+.bv-cockpit-tools {
+  align-items: center;
+}
+
+.bv-cockpit-tools-rule {
+  align-self: stretch;
+  width: 1px;
+  margin: var(--size-2-2) var(--size-2-1);
+  background-color: var(--background-modifier-border);
+}
+
+.bv-cockpit-tool-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-m);
+  height: var(--icon-m);
+  border: var(--icon-m-stroke-width) solid currentColor;
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  line-height: 1;
+}
+
+/* The profile line, below the dossiers. */
+.bv-cockpit-footer.bv-status {
+  margin-top: var(--size-4-4);
+}
+
+/* The open note in the cockpit: three checks and small icons, as a task cockpit row. */
+.bv-cockpit-note-body.bv-np {
+  gap: 0;
+  padding: var(--size-2-2) 0 0;
+}
+
+.bv-np-line {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-height: calc(var(--icon-s) + 2 * var(--size-2-2) + 2px);
+  padding: 0 var(--size-4-1);
+  border-radius: var(--radius-s);
+}
+
+.bv-np-line:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.bv-np-mark {
+  display: flex;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.bv-np-mark svg {
+  width: var(--icon-s);
+  height: var(--icon-s);
+}
+
+.bv-np-line.is-ok .bv-np-mark {
+  color: var(--color-green);
+}
+
+.bv-np-line.is-problem .bv-np-mark {
+  color: var(--color-orange);
+}
+
+.bv-np-label {
+  flex: none;
+  width: 4.5em;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.bv-np-value {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bv-np-line.is-problem .bv-np-value {
+  color: var(--text-normal);
+}
+
+.bv-np-warn {
+  color: var(--color-orange);
+  font-weight: var(--font-semibold);
+}
+
+.bv-cockpit-view button.bv-np-chip {
+  height: auto;
+  padding: 0 var(--size-4-1);
+  border-radius: var(--radius-s);
+  background-color: var(--background-modifier-hover);
+  box-shadow: none;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.bv-cockpit-view button.bv-np-chip:hover {
+  background-color: var(--background-modifier-active-hover);
+}
+
+.bv-cockpit-view button.bv-ck-date.is-late {
+  color: var(--color-red);
+  font-weight: var(--font-semibold);
+}
+
+.bv-cockpit-view button.bv-ck-date.is-today {
+  color: var(--color-orange);
+  font-weight: var(--font-semibold);
+}
+
+.bv-cockpit-view button.bv-ck-button {
+  height: auto;
+  padding: var(--size-2-2);
+}
+
+.bv-np-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: var(--size-2-2) 0 0 var(--size-2-1);
+}
+
+.bv-np-summary {
+  padding: var(--size-2-2) var(--size-4-1);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  cursor: var(--cursor);
+}
+
+.bv-np-empty {
+  padding: var(--size-2-2) var(--size-4-1);
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
 }
