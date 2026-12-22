@@ -35,6 +35,7 @@ import {
 	isTask,
 } from "./gather.ts";
 import { logError } from "./log.ts";
+import { dayOf } from "./taskdates.ts";
 import { noteTitle } from "./taskviews.ts";
 import type BubbleVaultPlugin from "./main.ts";
 
@@ -121,6 +122,10 @@ interface InboxItem {
 	file: TFile | null;
 	folder: TFolder | null;
 	kind: InboxKind;
+	/** YYYY-MM-DD for the order, "" when undated. */
+	date: string;
+	/** The package folder or note path, for the order. */
+	path: string;
 }
 
 /** One event under a dossier, and in the search. */
@@ -174,6 +179,8 @@ function inboxItems(app: App, inbox: string): InboxItem[] {
 				file: main ?? firstNote(child),
 				folder: child,
 				kind: inboxKind(child.name, fm, files),
+				date: itemDate(child.name, fm),
+				path: child.path,
 			});
 		} else if (child instanceof TFile && child.extension === "md" && child.path !== own) {
 			out.push({
@@ -181,15 +188,26 @@ function inboxItems(app: App, inbox: string): InboxItem[] {
 				file: child,
 				folder: null,
 				kind: inboxKind(child.basename, frontmatter(app, child), []),
+				date: itemDate(child.basename, frontmatter(app, child)),
+				path: child.path,
 			});
 		}
 	}
-	// Oldest first, as the inbox is worked through.
-	return out.sort((a, b) => sortName(a).localeCompare(sortName(b)));
+	// Oldest first, as `bvault inbox list`: `created`, else the date in the name, undated last.
+	return out.sort(
+		(a, b) =>
+			Number(!a.date) - Number(!b.date) ||
+			a.date.localeCompare(b.date) ||
+			a.path.localeCompare(b.path),
+	);
 }
 
-function sortName(i: InboxItem): string {
-	return i.folder?.name ?? i.file?.basename ?? i.title;
+/** `created`, else the YYYYMMDD prefix of the name, as YYYY-MM-DD; "" when neither. */
+function itemDate(name: string, fm: Record<string, unknown>): string {
+	const created = dayOf(fm.created);
+	if (created) return created;
+	const m = /^(\d{4})(\d{2})(\d{2})/.exec(name);
+	return m ? `${m[1]}-${m[2]}-${m[3]}` : "";
 }
 
 function firstNote(folder: TFolder): TFile | null {
@@ -284,7 +302,8 @@ export class FinderView extends ItemView {
 	async render(): Promise<void> {
 		if (this.stopped) return;
 		const run = ++this.runs;
-		const profile = await this.plugin.profile();
+		// The view redraws on every change: a broken profile is logged, not announced each time.
+		const profile = await this.plugin.profile(true);
 		if (!profile || this.stopped || run !== this.runs) return;
 		try {
 			this.model = this.build(profile.toml, profile.info);

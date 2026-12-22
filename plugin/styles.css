@@ -1883,10 +1883,10 @@
 }
 
 /* Cockpit view (left sidebar). A vault snippet themes it through
-   --bv-cockpit-accent and puts a logo in .bv-cockpit-header. */
+   --bv-cockpit-accent and puts a logo in .bv-cockpit-header. Rules on
+   inputs and buttons carry the view class to win over Obsidian's own. */
 .bv-cockpit-view {
   --bv-cockpit-accent: var(--interactive-accent);
-  --bv-cockpit-accent-rgb: var(--interactive-accent-rgb);
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3);
@@ -1916,7 +1916,7 @@
   height: var(--icon-s);
 }
 
-.bv-cockpit-search-input {
+.bv-cockpit-view .bv-cockpit-search-input {
   width: 100%;
   padding-left: var(--size-4-8);
 }
@@ -1966,7 +1966,7 @@
   font-weight: var(--font-semibold);
 }
 
-.bv-cockpit-process {
+.bv-cockpit-view .bv-cockpit-process {
   margin-left: auto;
   padding: 0 var(--size-4-2);
   height: auto;
@@ -1974,7 +1974,7 @@
   font-size: var(--font-ui-smaller);
 }
 
-.bv-cockpit-process:not(:disabled) {
+.bv-cockpit-view .bv-cockpit-process:not(:disabled) {
   background-color: var(--bv-cockpit-accent);
   color: var(--text-on-accent);
 }
@@ -1987,7 +1987,7 @@
   padding: 0 var(--size-4-1);
 }
 
-.bv-cockpit-chip {
+.bv-cockpit-view .bv-cockpit-chip {
   display: inline-flex;
   align-items: center;
   gap: var(--size-4-1);
@@ -2000,8 +2000,8 @@
   font-size: var(--font-ui-smaller);
 }
 
-.bv-cockpit-chip.is-active {
-  background-color: rgba(var(--bv-cockpit-accent-rgb), 0.2);
+.bv-cockpit-view .bv-cockpit-chip.is-active {
+  background-color: color-mix(in srgb, var(--bv-cockpit-accent) 20%, transparent);
   color: var(--text-normal);
 }
 
@@ -2087,8 +2087,8 @@ a.bv-cockpit-more:hover {
   background-color: var(--background-modifier-hover);
 }
 
-.bv-cockpit-dossier-toggle,
-.bv-cockpit-quiet-toggle {
+.bv-cockpit-view .bv-cockpit-dossier-toggle,
+.bv-cockpit-view .bv-cockpit-quiet-toggle {
   display: flex;
   flex: 1;
   align-items: center;
@@ -2104,12 +2104,12 @@ a.bv-cockpit-more:hover {
   text-align: left;
 }
 
-.bv-cockpit-dossier-toggle:hover,
-.bv-cockpit-quiet-toggle:hover {
+.bv-cockpit-view .bv-cockpit-dossier-toggle:hover,
+.bv-cockpit-view .bv-cockpit-quiet-toggle:hover {
   background: none;
 }
 
-.bv-cockpit-quiet-toggle {
+.bv-cockpit-view .bv-cockpit-quiet-toggle {
   color: var(--text-faint);
 }
 
@@ -2151,7 +2151,7 @@ a.bv-cockpit-more:hover {
 }
 
 .bv-cockpit-badge.is-new {
-  background-color: rgba(var(--bv-cockpit-accent-rgb), 0.2);
+  background-color: color-mix(in srgb, var(--bv-cockpit-accent) 20%, transparent);
   color: var(--text-normal);
 }
 
@@ -2183,7 +2183,7 @@ a.bv-cockpit-more:hover {
   gap: var(--size-4-2);
 }
 
-.bv-cockpit-tool {
+.bv-cockpit-view .bv-cockpit-tool {
   width: 100%;
   justify-content: center;
 }

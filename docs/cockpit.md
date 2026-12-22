@@ -8,7 +8,7 @@ It is a view on Bubble Vault's own model and writes nothing. The tasks and event
 
 1. **Header.** An empty container (`.bv-cockpit-header`) for the vault's CSS, for example a logo. The plugin draws nothing in it and hides it while it is empty.
 2. **Search** (*Find event or dossier*). Finds events and dossiers by title (every word, without case or accents; a match on the path comes after the title matches), up to 30 hits. Each hit shows where the note lives: its folder, without the dossiers folder in front (`house/20261201-roof`). Enter opens the first hit, Escape clears the field, Ctrl or Cmd+click opens in a new tab.
-3. **Inbox (n).** Every package folder and loose note directly under the profile's inbox folder, as `bvault inbox list` counts them (the inbox's own folder note and hidden names left out), oldest first. Chips per kind filter the list; a second click on a chip clears it. The kind is read from the note: a task note is a **task**; a mail export (`.eml`, `.msg`), a message id in the frontmatter or the word *mail* in the name, `type`, `category`, `source` or `tags` is a **mail**; an audio file or a word such as *opname*, *recording* or *transcript* is a **recording**; anything else is a **note**. **Process** opens the first item of the list as filtered.
+3. **Inbox (n).** Every package folder and loose note directly under the profile's inbox folder, as `bvault inbox list` counts them (the inbox's own folder note and hidden names left out), oldest first: by `created`, else the date in the name, undated last. Chips per kind filter the list; a second click on a chip clears it. The kind is read from the note: a task note is a **task**; a mail export (`.eml`, `.msg`), a message id in the frontmatter or the word *mail* in the name, `type`, `category`, `source` or `tags` is a **mail**; an audio file or a word such as *opname*, *recording* or *transcript* is a **recording**; anything else is a **note**. **Process** opens the first item of the list as filtered.
 4. **Dossiers (n).** The dossier wikis under the dossiers folder that have open work: open tasks, or events not yet processed into the wiki or changed since (the **new** badge), most work first. A row unfolds to the events of that dossier, newest first, each with its path; a task among them has a check icon and a new event an accent-coloured icon. The file button on a row opens the wiki. The dossiers without open work are folded into one line, *37 quiet dossiers*, that unfolds to the same rows.
 5. **Tools.** Buttons that run a command of any plugin. Empty by default; the section shows only when a tool is set.
 
@@ -33,8 +33,7 @@ The view uses Obsidian's CSS variables only, so it follows the theme. A vault sn
 
 ```css
 .bv-cockpit-view {
-  --bv-cockpit-accent: #f37021;          /* the count, Process, new badges and new events */
-  --bv-cockpit-accent-rgb: 243, 112, 33; /* the same colour for the tinted chips and badges */
+  --bv-cockpit-accent: #f37021; /* counts, Process, tinted chips and badges, new events */
 }
 .bv-cockpit-header {
   display: block;
@@ -47,7 +46,7 @@ The classes, all stable:
 
 | Class | What |
 |---|---|
-| `.bv-cockpit-view` | the view's content element; holds `--bv-cockpit-accent` and `--bv-cockpit-accent-rgb`; `.is-searching` while the search field has text |
+| `.bv-cockpit-view` | the view's content element; holds `--bv-cockpit-accent`; `.is-searching` while the search field has text |
 | `.bv-cockpit-header` | the empty header container |
 | `.bv-cockpit-search`, `.bv-cockpit-search-input`, `.bv-cockpit-search-icon` | the search field |
 | `.bv-cockpit-hits`, `.bv-cockpit-hit` (`.is-event`, `.is-dossier`) | the search results |

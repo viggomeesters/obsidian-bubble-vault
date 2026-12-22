@@ -21,6 +21,9 @@ interface FinderHost extends Plugin {
 }
 
 const COCKPIT_HEADING = "Cockpit";
+const STARTUP_DESC = "Open the Cockpit view in the left sidebar when Obsidian starts.";
+const TOOLS_DESC =
+	"Buttons at the bottom of the Cockpit that run a command of any plugin. One per line: command id | label. The command id is in the plugin's documentation or its hotkey settings.";
 const COCKPIT_DESC =
 	"The Cockpit view (command Open cockpit) lists the inbox, the dossiers with open work and tool buttons. These settings are kept by the plugin, not in the profile.";
 
@@ -360,7 +363,7 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 	/** Open the cockpit on startup. */
 	private startupRow(s: Setting): void {
 		s.setName("Open on startup")
-			.setDesc("Open the Cockpit view in the left sidebar when Obsidian starts.")
+			.setDesc(STARTUP_DESC)
 			.addToggle((t) =>
 				t.setValue(this.host.finder.openOnStartup).onChange(async (v) => {
 					this.host.finder.openOnStartup = v;
@@ -373,9 +376,7 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 	private toolsRow(s: Setting): void {
 		const save = debounce(() => void this.host.saveFinder(), 600, true);
 		s.setName("Tools")
-			.setDesc(
-				"Buttons at the bottom of the Cockpit that run a command of any plugin. One per line: command id | label. The command id is in the plugin's documentation or its hotkey settings.",
-			)
+			.setDesc(TOOLS_DESC)
 			.addTextArea((t) => {
 				t.setPlaceholder("app:open-settings | Settings")
 					.setValue(this.host.finder.tools)
@@ -458,7 +459,7 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 				},
 			},
 		];
-	const cockpit: SettingDefinitionItem = {
+		const cockpit: SettingDefinitionItem = {
 			type: "group",
 			heading: COCKPIT_HEADING,
 			items: [
@@ -469,8 +470,18 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 						s.setName("").setDesc(COCKPIT_DESC);
 					},
 				},
-				{ name: "Open on startup", aliases: ["cockpit"], render: (s) => this.startupRow(s) },
-				{ name: "Tools", aliases: ["cockpit", "command"], render: (s) => this.toolsRow(s) },
+				{
+					name: "Open on startup",
+					desc: STARTUP_DESC,
+					aliases: ["cockpit"],
+					render: (s) => this.startupRow(s),
+				},
+				{
+					name: "Tools",
+					desc: TOOLS_DESC,
+					aliases: ["cockpit", "command"],
+					render: (s) => this.toolsRow(s),
+				},
 			],
 		};
 		const settings = loaded.settings;

@@ -390,14 +390,15 @@ export default class BubbleVaultPlugin extends Plugin {
 	}
 
 	/**
-	 * The cockpit view in the left sidebar: the open one, else a new one.
-	 * `reveal` brings it to the front; on startup it is only added.
+	 * The cockpit view in the left sidebar: the open one, else a new one,
+	 * the front tab of its group. `reveal` also opens a collapsed sidebar
+	 * and focuses it; on startup the sidebar is left as it is.
 	 */
 	async showFinder(reveal: boolean): Promise<void> {
 		const existing = this.app.workspace.getLeavesOfType(FINDER_VIEW)[0];
 		const leaf = existing ?? this.app.workspace.getLeftLeaf(false);
 		if (!leaf) return;
-		if (!existing) await leaf.setViewState({ type: FINDER_VIEW, active: reveal });
+		if (!existing) await leaf.setViewState({ type: FINDER_VIEW, active: true });
 		if (reveal) await this.app.workspace.revealLeaf(leaf);
 	}
 
@@ -488,7 +489,8 @@ export default class BubbleVaultPlugin extends Plugin {
 	toml: string | null = null;
 
 	/** The profile is read fresh for every action, so edits apply at once. */
-	async profile(): Promise<Profile | null> {
+	/** The profile; null when it cannot be read, with a notice unless `quiet` (only logged then). */
+	async profile(quiet = false): Promise<Profile | null> {
 		const adapter = this.app.vault.adapter;
 		try {
 			const custom = await adapter.exists(PROFILE_PATH);
@@ -497,7 +499,8 @@ export default class BubbleVaultPlugin extends Plugin {
 			this.toml = toml;
 			return { toml, info, custom };
 		} catch (error) {
-			fail(error);
+			if (quiet) void logError("profile", error);
+			else fail(error);
 			return null;
 		}
 	}
