@@ -383,7 +383,7 @@ status: Done
 `;
 
 test("logOf reads every bubble of Activity with its day, time and kind", () => {
-	const log = logOf(LOG_NOTE, "Activity", "activity-day", "activity-message", "Task status");
+	const log = logOf(LOG_NOTE, "Activity", "activity-message", "Task status");
 	assert.deepEqual(
 		log.map((e) => [e.day, e.time, e.author, e.kind, e.head, e.rest]),
 		[
@@ -396,13 +396,48 @@ test("logOf reads every bubble of Activity with its day, time and kind", () => {
 });
 
 test("logOf finds nothing without Activity, and stops at a section below it", () => {
-	assert.deepEqual(logOf("# Plain\n\nText\n", "Activity", "activity-day", "activity-message", "Task status"), []);
+	assert.deepEqual(logOf("# Plain\n\nText\n", "Activity", "activity-message", "Task status"), []);
 	const below = `${LOG_NOTE}\n## Notes\n\n> [!activity-message|human] Alex\n> late\n>\n> *10:00 · Alex · Add Bubble*\n`;
-	assert.equal(logOf(below, "Activity", "activity-day", "activity-message", "Task status").length, 4);
+	assert.equal(logOf(below, "Activity", "activity-message", "Task status").length, 4);
 });
 
 test("daysBefore counts back across months and years", () => {
 	assert.equal(daysBefore("2026-12-22", 13), "2026-12-09");
 	assert.equal(daysBefore("2027-01-03", 5), "2026-12-29");
 	assert.equal(daysBefore("2026-03-01", 1), "2026-02-28");
+});
+
+test("logOf keeps a [!…] line, an italic line and a fence inside a bubble's text", () => {
+	const note = [
+		"## Activity",
+		"",
+		"> [!day-old|2026-12-19] Saturday",
+		"",
+		"> [!activity-message]Alex",
+		"> Status: A → B",
+		">",
+		"> [!note] look",
+		">",
+		"> *14:00 · Alex · Task status*",
+		"",
+		"> [!activity-message|human] Alex",
+		"> ```",
+		"> code",
+		"> ```",
+		"> *just italic*",
+		"",
+		"> [!activity-message|human] Alex",
+		"> Deadline: 2026-12-30",
+		">",
+		"> *— · Alex · Task status*",
+	].join("\r\n");
+	const log = logOf(note, "Activity", "activity-message", "Task status");
+	assert.deepEqual(
+		log.map((e) => [e.day, e.time, e.author, e.kind, e.head, e.rest]),
+		[
+			["2026-12-19", "14:00", "Alex", "status", "Status: A → B", "[!note] look"],
+			["2026-12-19", "", "", "notes", "code", "```\n*just italic*"],
+			["2026-12-19", "", "Alex", "dates", "Deadline: 2026-12-30", ""],
+		],
+	);
 });

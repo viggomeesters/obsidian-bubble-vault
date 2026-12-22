@@ -402,7 +402,8 @@ export interface LogEntry {
 
 /**
  * Every bubble in the Activity (`heading`) of a note, in note order: its
- * day from the `dayCallout` header above it, its time, author and source
+ * day from the dated day header above it (any callout name, so an older
+ * one still counts), its time, author and source
  * from its footer. A bubble the task commands wrote (source `statusSource`)
  * is a status change, or a date change when its first line starts with
  * `Plan` or `Deadline`; any other bubble is a note.
@@ -410,7 +411,6 @@ export interface LogEntry {
 export function logOf(
 	note: string,
 	heading: string,
-	dayCallout: string,
 	messageCallout: string,
 	statusSource: string,
 ): LogEntry[] {
@@ -423,7 +423,7 @@ export function logOf(
 	const out: LogEntry[] = [];
 	let inActivity = false;
 	let fence = "";
-	let day = "";
+	let date = "";
 	let body: string[] | null = null;
 	const close = () => {
 		if (!body) return;
@@ -432,14 +432,14 @@ export function logOf(
 		// The footer is the last line in italics: `*14:05 · author · source*`.
 		while (lines.length && !lines.at(-1)?.trim()) lines.pop();
 		const foot = /^\*(.*)\*$/.exec(lines.at(-1)?.trim() ?? "")?.[1];
+		// A footer has a time, an author and a source; a line in italics alone is text.
 		const parts = foot?.split(" · ") ?? [];
-		if (foot !== undefined) lines.pop();
+		if (parts.length >= 3) lines.pop();
+		// The first line that says something: no marker, no code fence.
 		const text = lines.filter((l) => !l.trim().startsWith("%%invocation:"));
-		const head = text.find((l) => l.trim())?.trim() ?? "";
-		const rest = text
-			.slice(text.findIndex((l) => l.trim()) + 1)
-			.join("\n")
-			.trim();
+		const first = text.findIndex((l) => l.trim() && !/^(`{3,}|~{3,})/.test(l.trim()));
+		const head = first < 0 ? "" : (text[first]?.trim() ?? "");
+		const rest = first < 0 ? "" : text.slice(first + 1).join("\n").trim();
 		const source = parts.length >= 3 ? parts.slice(2).join(" · ") : "";
 		const kind: LogKind =
 			source !== statusSource
@@ -447,11 +447,11 @@ export function logOf(
 				: /^(Plan|Deadline)\b/.test(head)
 					? "dates"
 					: "status";
-		if (!head || !day) return;
+		if (!head || !date) return;
 		out.push({
-			day,
-			time: /^\d{1,2}:\d{2}$/.test(parts[0] ?? "") ? (parts[0] ?? "") : "",
-			author: parts[1] ?? "",
+			day: date,
+			time: parts.length >= 3 && /^\d{1,2}:\d{2}$/.test(parts[0] ?? "") ? (parts[0] ?? "") : "",
+			author: parts.length >= 3 ? (parts[1] ?? "") : "",
 			source,
 			head,
 			rest,
@@ -460,8 +460,12 @@ export function logOf(
 	};
 	for (; i < lines.length; i++) {
 		const line = lines[i] ?? "";
+		const day = /^> \[![^|\]]+\|(\d{4}-\d{2}-\d{2})\]/.exec(line);
+		const message =
+			line.startsWith(`> [!${messageCallout}|`) || line.startsWith(`> [!${messageCallout}]`);
 		if (body) {
-			if (line.startsWith(">") && !line.startsWith("> [!")) {
+			// Only the next bubble or day header ends a bubble; a `[!…]` line in its text does not.
+			if (line.startsWith(">") && !message && !day) {
 				body.push(line.replace(/^> ?/, ""));
 				continue;
 			}
@@ -480,19 +484,14 @@ export function logOf(
 			continue;
 		}
 		if (!inActivity) continue;
-		const date = new RegExp(`^> \\[!${escape(dayCallout)}\\|(\\d{4}-\\d{2}-\\d{2})\\]`).exec(line);
-		if (date) day = date[1] ?? "";
-		else if (line.startsWith(`> [!${messageCallout}|`) || line.startsWith(`> [!${messageCallout}]`))
-			body = [];
+		// A dated callout that is no bubble is a day header, also under an older callout name.
+		if (message) body = [];
+		else if (day) date = day[1] ?? "";
 	}
 	close();
 	return out;
 }
 
-/** A text for use inside a regular expression. */
-function escape(text: string): string {
-	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 /** The day `n` days before `day` (`YYYY-MM-DD`), as `YYYY-MM-DD`. */
 export function daysBefore(day: string, n: number): string {

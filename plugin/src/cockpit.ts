@@ -463,11 +463,11 @@ class Cockpit {
 							logOf(
 								note,
 								info.heading,
-								info.dayCallout,
 								info.messageCallout,
 								info.statusSource,
 							).forEach((entry, n) => {
-								if (entry.day >= from && entry.day <= today) log.push({ entry, task: t, n });
+								// No upper bound: the day headers are in the profile's zone, `today` in the computer's.
+								if (entry.day >= from) log.push({ entry, task: t, n });
 							});
 						} catch (error) {
 							void logError("tasks.cockpit", error, t.file.path);
