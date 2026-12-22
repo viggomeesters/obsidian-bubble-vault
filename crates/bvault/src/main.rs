@@ -16,6 +16,7 @@ use bubble_vault_fs::{CreateError, apply_create, apply_replace, inside};
 
 mod adopt;
 mod assign;
+mod backlog;
 mod bookmark;
 mod changed;
 mod checker;
@@ -96,6 +97,7 @@ USAGE:
   bvault resolve <id> --vault <dir> [--json]
   bvault resolve --key <key>=<value> --vault <dir> [--json]
   bvault prompt <note> --vault <dir> [--today <YYYY-MM-DD>] [--json]
+  bvault backlog --vault <dir> [--owner <folder>] [--json]
   bvault find <question> --vault <dir> [--scope <folder>] [--limit <n>] [--json]
   bvault open <action> --vault <dir> [--note <path>] [--text <text>] [--print]
                 actions: bubble.add, note.to-bubbles, capture.note, capture.task,
@@ -135,6 +137,11 @@ that zone. bubble takes --at unknown (or a bare date) for a source without
 a time: the footer shows — instead of a time. bubble --invocation <id> is
 repeat-safe: the same id with the same content adds no second bubble, with
 other content it is refused.
+backlog lists, per dossier or contact wiki, the events that wait to be
+processed into it: the events `prompt <wiki>` lists, for every wiki in one
+read of the vault (wikis without any are left out). --owner <folder> gives
+one wiki, also when it has none. Most events first; --json adds per event
+its path, type, date and wiki_status, and the total.
 open hands the action to the Obsidian plugin in the background (Route B);
 --print only prints the obsidian:// link. task and move without --note do
 the same for the note open in Obsidian (from-note uses its selection).
@@ -413,6 +420,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["resolve", id] => raw::resolve(&flags, id),
         ["resolve"] => identity::resolve(&flags, flags.required("key")?),
         ["prompt", note] => raw::prompt(&flags, note),
+        ["backlog"] => backlog::backlog(&flags),
         ["find", question @ ..] if !question.is_empty() => find::find(&flags, &question.join(" ")),
         [] | ["help"] => {
             println!("{USAGE}");

@@ -46,6 +46,7 @@ bvault task stage inbox/offer.pdf --vault ~/Notes --project dossiers/house --jso
 bvault raw adopt ~/Downloads/export.csv --vault ~/Notes --into dossiers/house --source https://example.com/export
 bvault resolve HOUSE-T08 --vault ~/Notes
 bvault prompt dossiers/house/house.md --vault ~/Notes
+bvault backlog --vault ~/Notes --json
 ```
 
 With `--note` the task commands and `move` edit the file directly, also when Obsidian is closed; `move` then updates the links itself. On an event or task, `move --note … --to <wiki>` goes into that dossier or contact wiki like Move note in the plugin (Back, Finder, owner links, task category and a "Moved from" bubble) and writes like `bvault apply`; a `--to` that is no such wiki is refused unless you pass `--plain`, which moves the package into that folder as it is (`--plain` only goes with `--note`). An event here is a dated package note (`<folder>/<slug>/<slug>.md`), as in the plugin; a loose note moves as it is. Without it they act on the note open in Obsidian.

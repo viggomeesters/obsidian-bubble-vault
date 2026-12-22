@@ -3,6 +3,8 @@
 //! processed once its frontmatter has `processed: YYYY-MM-DD`. Nothing here
 //! runs an agent; the plugin copies the text and `bvault prompt` prints it.
 
+use std::collections::{BTreeMap, HashSet};
+
 use crate::frontmatter;
 use crate::links::link_to;
 use crate::profile::Profile;
@@ -148,21 +150,78 @@ pub struct Prompt {
 /// The nearest wiki above the folder note `note`, not counting itself. A
 /// folder without its folder note is passed over, and so is a folder note
 /// inside an event package (it belongs to that event, see
-/// [`crate::rules::layout::is_wiki`]).
-fn wiki_above(profile: &Profile, snapshot: &Snapshot, note: &str) -> Option<String> {
+/// [`crate::rules::layout::is_wiki`]). `files` holds every file path.
+fn wiki_above(profile: &Profile, files: &HashSet<&str>, note: &str) -> Option<String> {
     let mut folder = split(split(note).0).0;
     while !folder.is_empty() {
         let candidate = join(folder, &format!("{}.md", split(folder).1));
-        let exists = snapshot
-            .entries
-            .iter()
-            .any(|e| e.kind == EntryKind::File && e.path == candidate);
-        if exists && is_wiki(profile, &candidate) {
+        if files.contains(candidate.as_str()) && is_wiki(profile, &candidate) {
             return Some(candidate);
         }
         folder = split(folder).0;
     }
     None
+}
+
+/// Every file path in the snapshot.
+fn file_set(snapshot: &Snapshot) -> HashSet<&str> {
+    snapshot
+        .entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::File)
+        .map(|e| e.path.as_str())
+        .collect()
+}
+
+/// Waiting to be processed, as the cockpit and the events Bases count it
+/// (`processed::pending`).
+fn pending(profile: &Profile, snapshot: &Snapshot, path: &str) -> bool {
+    let text = snapshot.notes.get(path);
+    crate::processed::pending(profile, path, |key| {
+        text.and_then(|t| frontmatter::get(t, key))
+    })
+}
+
+/// An open task is left to the tasks: its outcome is not there yet.
+fn open_task(profile: &Profile, snapshot: &Snapshot, path: &str) -> bool {
+    snapshot.notes.get(path).is_some_and(|t| {
+        crate::task::is_task(t)
+            && !crate::task::current_state(profile, t)
+                .and_then(|id| profile.tasks.states.iter().find(|s| s.id == id))
+                .is_some_and(|s| s.closed)
+    })
+}
+
+/// One wiki and the events that wait to be processed into it, sorted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Backlog {
+    pub wiki: String,
+    pub events: Vec<String>,
+}
+
+/// Every wiki with events that wait to be processed into it: the events a
+/// wiki prompt ([`build`]) lists, for all wikis in one pass. Sorted by wiki.
+pub fn backlog(profile: &Profile, snapshot: &Snapshot) -> Vec<Backlog> {
+    let files = file_set(snapshot);
+    let mut by_wiki: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for path in &files {
+        if note_kind(profile, path) != Some(NoteKind::Event)
+            || !pending(profile, snapshot, path)
+            || open_task(profile, snapshot, path)
+        {
+            continue;
+        }
+        if let Some(wiki) = wiki_above(profile, &files, path) {
+            by_wiki.entry(wiki).or_default().push((*path).to_string());
+        }
+    }
+    by_wiki
+        .into_iter()
+        .map(|(wiki, mut events)| {
+            events.sort();
+            Backlog { wiki, events }
+        })
+        .collect()
 }
 
 /// Build the prompt for `note`, a wiki or an event. The snapshot needs the
@@ -172,44 +231,20 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
         Some(base) => format!("{}/{path}", base.trim_end_matches(['/', '\\'])),
         None => path.to_string(),
     };
-    // Waiting to be processed, as the cockpit and the events Bases count it.
-    let pending = |path: &str| {
-        let text = snapshot.notes.get(path);
-        crate::processed::pending(profile, path, |key| {
-            text.and_then(|t| frontmatter::get(t, key))
-        })
-    };
-    // An open task is left to the tasks: its outcome is not there yet.
-    let open_task = |path: &str| {
-        snapshot.notes.get(path).is_some_and(|t| {
-            crate::task::is_task(t)
-                && !crate::task::current_state(profile, t)
-                    .and_then(|id| profile.tasks.states.iter().find(|s| s.id == id))
-                    .is_some_and(|s| s.closed)
-        })
-    };
+    let files = file_set(snapshot);
     let (wiki, events, template) = match note_kind(profile, note) {
         Some(NoteKind::Wiki) if is_wiki(profile, note) => {
-            let mut events: Vec<String> = snapshot
-                .entries
-                .iter()
-                .filter(|e| e.kind == EntryKind::File)
-                .map(|e| e.path.as_str())
-                .filter(|p| {
-                    note_kind(profile, p) == Some(NoteKind::Event)
-                        && wiki_above(profile, snapshot, p).as_deref() == Some(note)
-                        && pending(p)
-                        && !open_task(p)
-                })
-                .map(str::to_string)
-                .collect();
-            events.sort();
+            let events = backlog(profile, snapshot)
+                .into_iter()
+                .find(|b| b.wiki == note)
+                .map(|b| b.events)
+                .unwrap_or_default();
             (note.to_string(), events, &profile.ai.wiki_prompt)
         }
         Some(NoteKind::Event) => {
-            let wiki = wiki_above(profile, snapshot, note)
+            let wiki = wiki_above(profile, &files, note)
                 .ok_or_else(|| PromptError::NoWiki(note.into()))?;
-            let events = if pending(note) {
+            let events = if pending(profile, snapshot, note) {
                 vec![note.to_string()]
             } else {
                 Vec::new()
@@ -221,7 +256,7 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
     if events.is_empty() {
         return Err(PromptError::NothingToProcess(note.into()));
     }
-    let files: Vec<&str> = snapshot
+    let ordered: Vec<&str> = snapshot
         .entries
         .iter()
         .filter(|e| e.kind == EntryKind::File)
@@ -229,7 +264,7 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
         .collect();
     let list = events
         .iter()
-        .map(|e| format!("- {} ([[{}]])", full(e), link_to(&files, e)))
+        .map(|e| format!("- {} ([[{}]])", full(e), link_to(&ordered, e)))
         .collect::<Vec<_>>()
         .join("\n");
     let text = render(template, |name| match name {
@@ -390,6 +425,38 @@ mod tests {
         assert!(prompt.text.contains("([[20261201-offer]])\n- /vault/"));
         let roof = build(&Profile::default(), &s, "dossiers/house/roof/roof.md").unwrap();
         assert_eq!(roof.events, [SUB]);
+    }
+
+    #[test]
+    fn backlog_lists_what_each_wiki_prompt_lists() {
+        let s = snap(&[
+            (E2, "# Call\n"),
+            (E1, "---\nwiki_status: pending\n---\n"),
+            (
+                E3,
+                "---\nwiki_status: processed\nwiki_processed_on: 2026-12-01\n---\n",
+            ),
+            (SUB, "# Quote\n"),
+        ]);
+        let p = Profile::default();
+        let all = backlog(&p, &s);
+        assert_eq!(
+            all,
+            [
+                Backlog {
+                    wiki: WIKI.into(),
+                    events: vec![E1.into(), E2.into()],
+                },
+                Backlog {
+                    wiki: "dossiers/house/roof/roof.md".into(),
+                    events: vec![SUB.into()],
+                },
+            ]
+        );
+        for b in &all {
+            assert_eq!(build(&p, &s, &b.wiki).unwrap().events, b.events);
+        }
+        assert!(backlog(&p, &snap(&[(E3, "---\nwiki_status: skip\n---\n")])).is_empty());
     }
 
     #[test]
