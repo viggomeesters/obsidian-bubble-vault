@@ -78,6 +78,9 @@ const TEXT = {
 		noCommand: (id: string) => `Bubble Vault: no command "${id}". Is its plugin on?`,
 		cannotRun: (name: string) => `Bubble Vault: "${name}" cannot run here; it may need an open note.`,
 		missing: "command not found",
+		captureNote: "Quick note",
+		captureTask: "Quick task",
+		captureBookmark: "Quick bookmark",
 		noNote: "Bubble Vault: this inbox item has no note to open.",
 		event: "Event",
 		dossier: "Dossier",
@@ -109,6 +112,9 @@ const TEXT = {
 		noCommand: (id: string) => `Bubble Vault: geen commando "${id}". Staat de plugin aan?`,
 		cannotRun: (name: string) => `Bubble Vault: "${name}" kan hier niet; het vraagt misschien een open note.`,
 		missing: "commando niet gevonden",
+		captureNote: "Snelle note",
+		captureTask: "Snelle taak",
+		captureBookmark: "Snelle bookmark",
 		noNote: "Bubble Vault: dit inboxitem heeft geen note om te openen.",
 		event: "Event",
 		dossier: "Dossier",
@@ -245,6 +251,7 @@ export class FinderView extends ItemView {
 	private hitsEl!: HTMLElement;
 	private bodyEl!: HTMLElement;
 	private toolsEl!: HTMLElement;
+	private footerEl!: HTMLElement;
 	private noteLabel!: HTMLElement;
 	private readonly refresh = debounce(() => void this.render(), 800, true);
 
@@ -308,7 +315,7 @@ export class FinderView extends ItemView {
 			const open = !this.plugin.finder.noteFolded;
 			note.toggleClass("is-open", open);
 			toggle.setAttr("aria-expanded", String(open));
-			if (open && !child) child = this.addChild(this.plugin.notePanel(panel));
+			if (open && !child) child = this.addChild(this.plugin.notePanel(panel, true));
 			else if (!open && child) {
 				this.removeChild(child);
 				child = null;
@@ -322,6 +329,8 @@ export class FinderView extends ItemView {
 			void this.plugin.saveFinder(false);
 		});
 		this.bodyEl = root.createDiv({ cls: "bv-cockpit-body" });
+		// The profile in use and the vault checks, below everything else.
+		this.footerEl = root.createDiv({ cls: "bv-cockpit-footer" });
 
 		const cache = this.app.metadataCache;
 		const vault = this.app.vault;
@@ -493,6 +502,7 @@ export class FinderView extends ItemView {
 		this.bodyEl.empty();
 		this.drawInbox(model);
 		this.drawDossiers(model);
+		void this.plugin.statusBar(this.footerEl, () => void this.render());
 		this.contentEl.scrollTop = top;
 	}
 
@@ -632,14 +642,26 @@ export class FinderView extends ItemView {
 			this.link(events, "bv-cockpit-more", wiki, text.moreEvents(row.events.length - EVENT_ROWS), "", "more-horizontal");
 	}
 
-	/** The tool buttons in one compact row under the header; nothing when none is set. */
+	/**
+	 * The tool buttons in one compact row under the search field: capture
+	 * first (note, task, bookmark), then the tools of the settings.
+	 */
 	private drawTools(): void {
 		const text = this.model?.text ?? TEXT.en;
 		const el = this.toolsEl;
 		el.empty();
 		const tools = parseTools(this.plugin.finder.tools);
-		el.toggleClass("is-empty", !tools.length);
 		el.setAttr("aria-label", text.tools);
+		const capture = (icon: string, label: string, run: () => void) => {
+			const b = el.createEl("button", { cls: "bv-cockpit-tool bv-cockpit-capture clickable-icon" });
+			setIcon(b, icon);
+			setTooltip(b, label);
+			b.addEventListener("click", run);
+		};
+		capture("sticky-note", text.captureNote, () => void this.plugin.capture(false));
+		capture("square-check", text.captureTask, () => void this.plugin.capture(true));
+		capture("bookmark", text.captureBookmark, () => void this.plugin.bookmark());
+		if (tools.length) el.createSpan({ cls: "bv-cockpit-tools-rule" });
 		const commands = (this.app as unknown as Commands).commands;
 		for (const tool of tools) {
 			const known = commands?.commands?.[tool.command];
@@ -649,8 +671,10 @@ export class FinderView extends ItemView {
 			});
 			b.toggleClass("is-missing", !known);
 			// A misspelt icon name would leave an empty button: take the first that exists.
-			const icon = known ? [tool.icon, known.icon].find((i) => i && getIcon(i)) : "";
-			setIcon(b, icon || (known ? "square-terminal" : "circle-alert"));
+			const icon = known ? [tool.icon, known.icon].find((i) => i && getIcon(i)) : "circle-alert";
+			// A command without an icon shows the first letter of its label.
+			if (icon) setIcon(b, icon);
+			else b.createSpan({ cls: "bv-cockpit-tool-letter", text: (tool.label || tool.command).charAt(0).toUpperCase() });
 			setTooltip(b, known ? tool.label : `${tool.label} (${text.missing})`);
 			b.addEventListener("click", () => {
 				const now = commands?.commands?.[tool.command];

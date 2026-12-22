@@ -19,6 +19,7 @@ import {
 	debounce,
 	normalizePath,
 	setIcon,
+	setTooltip,
 } from "obsidian";
 import {
 	CHECKER_VIEW,
@@ -407,8 +408,46 @@ export default class BubbleVaultPlugin extends Plugin {
 	}
 
 	/** The open note's panel in `el`, for the cockpit to add as a child. */
-	notePanel(el: HTMLElement): Component {
-		return new NotePanel(this.app, this, el);
+	/**
+	 * The open note's panel. `compact` is the cockpit's form: three checks
+	 * (format, dossier, status and dates) and small icon buttons, without the
+	 * capture bar and the profile line, which the cockpit draws elsewhere.
+	 */
+	notePanel(el: HTMLElement, compact = false): Component {
+		return new NotePanel(this.app, this, el, compact);
+	}
+
+	/**
+	 * The profile line: the profile in use, a check of the folder or the
+	 * vault (these write a report note in the inbox) and a reload.
+	 */
+	async statusBar(footer: HTMLElement, reload: () => void): Promise<void> {
+		const profile = await this.profile(true);
+		footer.empty();
+		footer.addClass("bv-status");
+		footer.toggleClass("bv-status-error", !profile);
+		const profileText = footer.createSpan({ cls: "bv-status-text" });
+		profileText.setText(
+			!profile
+				? `Profile: error in ${PROFILE_PATH}`
+				: profile.custom
+					? `Profile: ${PROFILE_PATH} · ${profile.info.author}`
+					: `Profile: defaults (no ${PROFILE_PATH})`,
+		);
+		const tool = (icon: string, hint: string, run: () => void) => {
+			const el = footer.createEl("button", {
+				cls: "bv-reload clickable-icon",
+				attr: { "aria-label": hint },
+			});
+			setIcon(el, icon);
+			el.addEventListener("click", run);
+		};
+		const name = (id: string) => commandTooltip(this.app, `${this.manifest.id}:${id}`, id);
+		footer.createSpan({ cls: "bv-status-label", text: "Check" });
+		tool("folder-search", name("report.folder"), () => void this.checkReport("folder"));
+		tool("scan-search", name("report.vault"), () => void this.checkReport("vault"));
+		footer.createSpan({ cls: "bv-status-rule" });
+		tool("refresh-cw", "Reload", reload);
 	}
 
 	/** Save the cockpit view's settings and, unless told not to, draw open cockpits again. */
@@ -1765,6 +1804,8 @@ class NotePanel extends Component {
 		readonly app: App,
 		private readonly plugin: BubbleVaultPlugin,
 		private readonly root: HTMLElement,
+		/** The cockpit's compact form; see `notePanel`. */
+		private readonly compact = false,
 	) {
 		super();
 	}
@@ -1948,6 +1989,21 @@ class NotePanel extends Component {
 			tiles.setCssProps({ "--bv-tiles": String(columns) });
 			return tiles;
 		};
+
+		if (this.compact) {
+			this.drawCompact(root, {
+				file,
+				kind,
+				owner,
+				adds,
+				task,
+				checks,
+				loose,
+				taskStates: profile?.info.taskStates ?? [],
+				waiting: profile?.info.waitingState ?? "",
+			});
+			return;
+		}
 
 		// Capture: always at the top, also without an open note.
 		const bar = root.createDiv({ cls: "bv-capture-bar" });
@@ -2229,42 +2285,205 @@ class NotePanel extends Component {
 		}
 
 		// The footer: the profile, a check of the folder or the vault (Fix
-		// covers this note; these write a report note in the inbox), reload.
-		const footer = root.createDiv({ cls: "bv-status" });
-		const profileText = footer.createSpan({ cls: "bv-status-text" });
-		if (profile) {
-			profileText.setText(
-				profile.custom
-					? `Profile: ${PROFILE_PATH} · ${profile.info.author}`
-					: `Profile: defaults (no ${PROFILE_PATH})`,
-			);
-		} else {
-			footer.addClass("bv-status-error");
-			profileText.setText(`Profile: error in ${PROFILE_PATH}`);
+		// covers this note), reload.
+		void this.plugin.statusBar(root.createDiv(), () => void this.render());
+	}
+
+	/**
+	 * The cockpit's form: what the note needs, as three checks with the
+	 * button that fixes each, then the note's actions as small icons, in the
+	 * task cockpit's style. A check that does not apply is left out.
+	 */
+	private drawCompact(
+		root: HTMLElement,
+		note: {
+			file: TFile | null;
+			kind: NoteKind | null;
+			owner: string | null;
+			adds: AddTarget | null;
+			task: ReturnType<typeof taskRef> | null;
+			checks: Finding[] | null;
+			loose: number;
+			taskStates: ProfileInfo["taskStates"];
+			waiting: string;
+		},
+	): void {
+		const { file, kind, owner, adds, task, checks, loose } = note;
+		const text = ACTION_TEXT;
+		const today = todayText();
+		const path = file?.path ?? "";
+		const isEvent = kind === "event";
+		root.addClass("bv-np");
+		if (!file) {
+			root.createDiv({ cls: "bv-np-empty", text: "No note open" });
+			return;
 		}
-		const tool = (icon: string, hint: string, run: () => void) => {
-			const el = footer.createEl("button", {
-				cls: "bv-reload clickable-icon",
-				attr: { "aria-label": hint },
-			});
-			setIcon(el, icon);
-			el.addEventListener("click", run);
+		/** A small icon button, as on a task cockpit row. */
+		const icon = (parent: HTMLElement, name: string, label: string, run: (e: MouseEvent) => void) => {
+			const b = parent.createEl("button", { cls: "bv-ck-button clickable-icon" });
+			setIcon(b, name);
+			setTooltip(b, label);
+			b.setAttr("aria-label", label);
+			b.addEventListener("click", run);
+			return b;
 		};
-		footer.createSpan({ cls: "bv-status-label", text: "Check" });
-		tool("folder-search", this.tooltip("report.folder"), () => void this.plugin.checkReport("folder"));
-		tool("scan-search", this.tooltip("report.vault"), () => void this.plugin.checkReport("vault"));
-		footer.createSpan({ cls: "bv-status-rule" });
-		tool("refresh-cw", "Reload", () => void this.render());
+		/** One check: a state mark, what it says, and the buttons that fix it. */
+		const line = (ok: boolean | null, label: string) => {
+			const row = root.createDiv({ cls: "bv-np-line" });
+			row.toggleClass("is-ok", ok === true);
+			row.toggleClass("is-problem", ok === false);
+			setIcon(row.createSpan({ cls: "bv-np-mark" }), ok === true ? "circle-check" : ok === false ? "circle-alert" : "circle-dashed");
+			row.createSpan({ cls: "bv-np-label", text: label });
+			const value = row.createDiv({ cls: "bv-np-value bv-ck-meta" });
+			const actions = row.createDiv({ cls: "bv-ck-actions" });
+			return { value, actions };
+		};
+
+		// 1. Format: what Fix found; neutral until Fix has run once.
+		const state = fixState(checks, loose);
+		const format = line(state.inOrder ? true : state.checked || state.count > 0 ? false : null, "Format");
+		const n = (checks?.length ?? 0) + (loose > 0 ? 1 : 0);
+		format.value.createSpan({
+			text: state.inOrder
+				? "In order"
+				: state.count > 0
+					? `${state.count} to fix`
+					: state.checked
+						? `${n} to look at · Details`
+						: "Not checked yet",
+		});
+		icon(format.actions, "wand-sparkles", `${this.tooltip("note.fix")}: check again and apply every fix`, () => {
+			void this.plugin.fixNote(path).then((left) => {
+				if (left > 0) this.checksOpen = true;
+				void this.check(path).then(() => this.render());
+			});
+		});
+
+		// 2. Dossier: every event and task belongs in one; a wiki is one.
+		if (isEvent) {
+			const dossier = line(!!owner, "Dossier");
+			if (owner) dossier.value.createSpan({ cls: "bv-ck-dossier", text: ownerTitle(this.app, owner) });
+			else dossier.value.createSpan({ cls: "bv-np-warn", text: "In the inbox" });
+			icon(
+				dossier.actions,
+				"folder-input",
+				owner ? text.menuMove : text.menuAssign,
+				() => void this.plugin.toOwner(!owner, undefined, path).then(() => this.render()),
+			);
+		} else if (kind === "wiki") {
+			line(true, "Dossier").value.createSpan({ text: "This note is the dossier" });
+		}
+
+		// 3. A task: its status and dates. An open task needs a plan or a
+		// deadline that has not passed.
+		if (task) {
+			const targets = targetsOf(note.taskStates, note.waiting);
+			const quick = quickActions(task, today, targets, note.waiting);
+			const due = [task.plan, task.deadline].filter(Boolean);
+			const late = due.some((d) => d < today);
+			const ok = task.closed || (due.length > 0 && !late);
+			const facts = line(ok, "Task");
+			const { busy, why } = runner(this.plugin, facts.value, task, text);
+			const status = facts.value.createEl("button", { cls: "bv-np-chip" });
+			if (task.state) status.dataset.state = task.state;
+			status.setText(task.status || "No status");
+			setTooltip(status, text.statusMenu);
+			status.addEventListener("click", (e) =>
+				taskMenu(this.plugin, e, task, text, why, busy, today, "status"),
+			);
+			const date = (iconName: string, day: string, hint: string, run: (e: MouseEvent) => void) => {
+				const el = facts.value.createEl("button", { cls: "bv-ck-date bv-np-chip" });
+				setIcon(el.createSpan({ cls: "bv-ck-date-icon" }), iconName);
+				el.createSpan({ text: day ? shortDate(day, text.locale) : "—" });
+				setTooltip(el, hint);
+				el.toggleClass("is-late", !task.closed && !!day && day < today);
+				el.toggleClass("is-today", !task.closed && day === today);
+				el.addEventListener("click", run);
+			};
+			const plan = (e: MouseEvent) =>
+				taskMenu(this.plugin, e, task, text, why, busy, today, "plan", undefined, quick.start);
+			date("calendar", task.plan, text.plan, plan);
+			// A deadline only when there is one; the plan menu sets one.
+			if (task.deadline)
+				date(
+					"flag",
+					task.deadline,
+					text.deadline,
+					why(text.menuDeadline, (r, d) => this.plugin.taskDate("deadline", d, path, r), {
+						label: text.deadline,
+						current: task.deadline,
+					}),
+				);
+			const flip = task.closed ? targets.reopen : targets.done;
+			if (flip) {
+				const label = task.closed ? text.reopen : text.done;
+				icon(facts.actions, task.closed ? "rotate-ccw" : "check", label, why(label, (r) => this.plugin.taskStatus(flip, r, path)));
+			}
+			if (!task.closed) {
+				icon(facts.actions, quick.start ? "calendar-clock" : "calendar", quick.start ? text.startPlan : text.planMenu, plan);
+				if (quick.wait) icon(facts.actions, "hourglass", text.wait, why(text.wait, (r) => this.plugin.taskWait(path, r)));
+			}
+		}
+
+		// The checks themselves, folded away.
+		const rows = checks ?? [];
+		if (rows.length > 0 || loose > 0) {
+			const details = root.createEl("details", { cls: "bv-checks-details" });
+			details.open = this.checksOpen;
+			details.addEventListener("toggle", () => {
+				this.checksOpen = details.open;
+			});
+			details.createEl("summary", { cls: "bv-np-summary", text: `Details (${rows.length + (loose > 0 ? 1 : 0)})` });
+			const list = details.createDiv({ cls: "bv-checks" });
+			const row = (message: string, run: (() => Promise<unknown>) | null) => {
+				const item = list.createDiv({ cls: "bv-check-row", attr: { title: message } });
+				item.createSpan({ cls: "bv-check-message", text: message });
+				if (!run) return;
+				icon(item, "wand-sparkles", "Fix this one", () => {
+					void run()
+						.then(() => this.check(path))
+						.then(() => this.render());
+				});
+			};
+			if (loose > 0) row(looseMessage(loose), () => this.plugin.noteToBubbles(path, true));
+			for (const f of rows) row(f.message, f.fix ? () => this.plugin.fixFinding(path, f.id) : null);
+		}
+
+		// The note's actions, as small icons; only those that apply.
+		const bar = root.createDiv({ cls: "bv-np-actions" });
+		if (adds) icon(bar, "plus", `${ADD_LABEL[adds]} (${this.tooltip("note.add")})`, () => void this.plugin.add(path).then(() => this.render()));
+		if (kind === "wiki" || isEvent) {
+			if (task && !task.closed) {
+				const start = quickActions(task, today, targetsOf(note.taskStates, note.waiting), note.waiting).start;
+				const ai = icon(bar, "bot", start ? text.taskPromptStart : text.taskPrompt, () => {
+					if (ai.hasClass("is-busy")) return;
+					ai.addClass("is-busy");
+					void copyTaskPrompt(this.plugin, task, text, start).finally(() => ai.removeClass("is-busy"));
+				});
+				icon(bar, "bot-message-square", "Process into the wiki with AI", () => void this.plugin.aiPrompt(path, true));
+			} else {
+				icon(bar, "bot", kind === "wiki" ? "Process events with AI" : "Process with AI", () => void this.plugin.aiPrompt(path, true));
+			}
+			icon(bar, "square-plus", this.tooltip("task.new"), () => void this.plugin.newTask(undefined, path));
+		}
+		icon(bar, "list-plus", this.tooltip("task.from-selection"), () => void this.plugin.taskFromSelection());
+		if (isEvent) {
+			const to = task ? "note" : "task";
+			icon(bar, to === "task" ? "square-check" : "sticky-note", this.tooltip(`task.convert-to-${to}`), () => void this.plugin.convert(to, path).then(() => this.render()));
+		}
 	}
 
 	/** "Command name (hotkey)" for a command of this plugin. */
 	private tooltip(id: string): string {
-		const full = `${this.plugin.manifest.id}:${id}`;
-		const command = commands(this.app).commands?.[full];
-		const name = command?.name ?? id;
-		const keys = hotkeys(this.app, full);
-		return keys ? `${name} (${keys})` : name;
+		return commandTooltip(this.app, `${this.plugin.manifest.id}:${id}`, id);
 	}
+}
+
+/** "Command name (hotkey)" for a command, by its full id. */
+function commandTooltip(app: App, full: string, fallback: string): string {
+	const name = commands(app).commands?.[full]?.name ?? fallback;
+	const keys = hotkeys(app, full);
+	return keys ? `${name} (${keys})` : name;
 }
 
 // ---- Command names and hotkeys -------------------------------------------

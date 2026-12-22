@@ -7,13 +7,20 @@ It is a view on Bubble Vault's own model and writes nothing. The tasks and event
 ## From top to bottom
 
 1. **Search** (*Find event or dossier*). Finds events and dossiers by title (every word, without case or accents; a match on the path comes after the title matches), up to 30 hits. Each hit shows where the note lives: its folder, without the dossiers folder in front (`house/20261201-roof`). Enter opens the first hit, Escape clears the field, Ctrl or Cmd+click opens in a new tab. While the field has text, only the hits show.
-2. **Tools.** A row of small icon buttons that run a command of any plugin; the label shows as tooltip. A tool whose command does not exist (its plugin is off, or the id is wrong) shows a warning icon, dimmed. Empty by default; the row shows only when a tool is set (see below).
+2. **Tools.** A row of small icon buttons. First Bubble Vault's own capture: a quick note, a quick task and a quick bookmark. Then, after a thin rule, the tools of the settings, each running a command of any plugin; the label shows as tooltip. A tool whose command does not exist (its plugin is off, or the id is wrong) shows a warning icon, dimmed; a command without an icon of its own shows the first letter of its label (give it an icon as the third part, see below).
 3. **Header.** An empty container (`.bv-cockpit-header`) for the vault's CSS, for example a logo. The plugin draws nothing in it and hides it while it is empty. The view is a flex column, so a snippet can move it up with `order: -1`.
-4. **Bubble Vault.** The panel of the open note, the same as the Bubble Vault sidebar: its card, Fix, New bubble, New event or New wiki, the AI button and the task buttons. A click on its heading folds it; the cockpit remembers that. The separate sidebar (*Open sidebar*) still works for who wants it on the right.
+4. **Bubble Vault.** The open note in three checks, in the task cockpit's style, each with the button that fixes it:
+   - **Format**: whether the note follows the Bubble Vault format. *Not checked yet* until the wand (Fix) has run once for the note, then *In order*, *n to fix* or *n to look at*; **Details** lists the checks, each with its own fix.
+   - **Dossier**: the dossier of an event or task, or *In the inbox* in orange; the folder button assigns or moves it. A wiki is its own dossier.
+   - **Task**, for a task: its status and plan date (and deadline, when set), each a chip that opens its menu; marked when an open task has no date or one that has passed. The buttons close or reopen it, start or plan it (one menu, Start on top), and set it to waiting.
+
+   Below the checks the note's actions as small icons: New bubble, New event or New wiki (+), the AI prompt (for an open task the pick-up prompt, next to it the prompt that processes it into the wiki), New task, Sub task, and To task or To note. Only the actions that apply to the note show. A click on the heading folds the panel; the cockpit remembers that. The separate sidebar (*Open sidebar*) keeps the large buttons, for who wants it on the right.
 5. **Inbox (n).** Every package folder and loose note directly under the profile's inbox folder, as `bvault inbox list` counts them (the inbox's own folder note and hidden names left out), newest first: by `created`, else the date in the name, undated last. Chips per kind filter the list; a second click on a chip clears it. The kind is read from the note: a task note is a **task**; a mail export (`.eml`, `.msg`), a message id in the frontmatter or the word *mail* in the name, `type`, `category`, `source` or `tags` is a **mail**; an audio file or a word such as *opname*, *recording* or *transcript* is a **recording**; anything else is a **note**. **Process** opens the first item of the list as filtered, so the newest.
 6. **Dossiers (n).** The dossier wikis under the dossiers folder that have open work, most work first. Each row shows its open tasks (a check-list badge) and its events not yet processed into the wiki or changed since (a filled badge in the accent colour), with the full text as tooltip, and a thin bar under the row for its open work against the busiest dossier. A row unfolds to the events of that dossier, newest first, each with its path; a task among them has a check icon and a new event an accent-coloured icon. The file button on a row opens the wiki. The dossiers without open work are folded into one line, *37 quiet dossiers*, that unfolds to the same rows.
 
-The labels follow the profile's `locale` (`en` or `nl`).
+7. **Profile line.** At the very bottom: the profile in use, a check of the folder or the whole vault (each writes a report note in the inbox) and Reload.
+
+The labels of the inbox and dossiers follow the profile's `locale` (`en` or `nl`).
 
 ## Tools
 
@@ -63,10 +70,13 @@ The classes, all stable:
 | `.bv-cockpit-dossiers`, `.bv-cockpit-dossier[data-path]` (`.is-open`, `.is-quiet`) | the dossier rows; `.bv-cockpit-dossier-head`, `.bv-cockpit-dossier-toggle`, `.bv-cockpit-open` inside |
 | `.bv-cockpit-badges`, `.bv-cockpit-badge` (`.is-tasks`, `.is-new`), `.bv-cockpit-badge-icon`, `.bv-cockpit-badge-count` | the badges of a dossier |
 | `.bv-cockpit-work` | the bar under a busy dossier; its width comes from `--bv-cockpit-work` (0 to 1) |
-| `.bv-cockpit-note` (`.is-open`), `.bv-cockpit-note-toggle`, `.bv-cockpit-note-body` | the folding Bubble Vault panel; the body also carries the sidebar's `.bv-sidebar` |
+| `.bv-cockpit-note` (`.is-open`), `.bv-cockpit-note-toggle`, `.bv-cockpit-note-body` | the folding Bubble Vault panel; the body also carries `.bv-sidebar` and `.bv-np` |
+| `.bv-np-line` (`.is-ok`, `.is-problem`), `.bv-np-mark`, `.bv-np-label`, `.bv-np-value`, `.bv-np-chip`, `.bv-np-warn` | a check of the open note: its mark, label, value and chips; the buttons are the task cockpit's `.bv-ck-button` |
+| `.bv-np-actions`, `.bv-np-summary`, `.bv-np-empty` | the note's action icons, the Details line, and the text when no note is open |
+| `.bv-cockpit-footer` | the profile line at the bottom; also carries the sidebar's `.bv-status` |
 | `.bv-cockpit-events`, `.bv-cockpit-event` (`.is-new`, `.is-task`) | the events of an unfolded dossier |
 | `.bv-cockpit-quiet` (`.is-open`), `.bv-cockpit-quiet-toggle` | the folded quiet dossiers |
-| `.bv-cockpit-tools` (`.is-empty`), `.bv-cockpit-tool[data-command]` (`.is-missing`) | the row of icon buttons under the search |
+| `.bv-cockpit-tools`, `.bv-cockpit-tool[data-command]` (`.is-missing`), `.bv-cockpit-capture`, `.bv-cockpit-tools-rule`, `.bv-cockpit-tool-letter` | the row of icon buttons under the search: the capture buttons, the rule after them, and the letter of a command without an icon |
 | `.bv-cockpit-icon`, `.bv-cockpit-words`, `.bv-cockpit-name`, `.bv-cockpit-path`, `.bv-cockpit-chevron`, `.bv-cockpit-empty`, `.bv-cockpit-more` | the parts of a row |
 
 The view type is `bubble-vault-finder`, for a snippet that targets its leaf (`.workspace-leaf-content[data-type="bubble-vault-finder"]`).
