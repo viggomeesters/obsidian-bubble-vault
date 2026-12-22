@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- The default AI prompts for a task and a group aim to close each task, done or cancelled: they check whether it is still current and propose what closes it. They look for a duplicate only in the task's own dossier (`bvault task list --scope`) and no longer bundle tasks across the vault. For a task in the inbox they propose a dossier instead. The sidebar's AI button on an open task reads "Close with AI". A profile with its own `task_prompt` or `tasks_prompt` keeps its text (#356).
+
+### Added
+
+- Task cockpit: a **Triage** view, first in the row, with only what needs sorting out before the work: tasks still in the inbox, tasks with a status the profile does not know, and tasks whose plan date or deadline has passed. Each group says what to do; a task with more than one goes to the first (#355).
+
 ## [2.18.0] - 2026-12-22
 
 ### Changed

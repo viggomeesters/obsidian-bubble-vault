@@ -16,6 +16,7 @@ import {
 	quickActions,
 	targetsOf,
 	sortDossiers,
+	triageOf,
 } from "../src/cockpitlogic.ts";
 
 const roles = { waiting: "waiting", backlog: "backlog" };
@@ -28,6 +29,22 @@ const item = (over: Partial<CockpitItem>): CockpitItem => ({
 	title: "T",
 	dossier: "",
 	...over,
+});
+
+test("triageOf names what a task needs sorted out first", () => {
+	const filed = (over: Partial<CockpitItem>) => item({ dossier: "House", ...over });
+	// In order: a dossier, a known status, no date before today.
+	assert.equal(triageOf(filed({}), today), null);
+	assert.equal(triageOf(filed({ plan: today, deadline: "2026-12-20" }), today), null);
+	assert.equal(triageOf(filed({ deadline: today }), today), null);
+	// Each on its own.
+	assert.equal(triageOf(item({}), today), "inbox");
+	assert.equal(triageOf(filed({ state: null }), today), "status");
+	assert.equal(triageOf(filed({ plan: "2026-12-11" }), today), "passed");
+	assert.equal(triageOf(filed({ plan: "2026-12-20", deadline: "2026-12-01" }), today), "passed");
+	// More than one: the dossier first, then the status.
+	assert.equal(triageOf(item({ state: null, plan: "2026-12-01" }), today), "inbox");
+	assert.equal(triageOf(filed({ state: null, plan: "2026-12-01" }), today), "status");
 });
 
 test("addDays crosses months and years", () => {
