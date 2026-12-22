@@ -42,6 +42,9 @@ test("triageOf names what a task needs sorted out first", () => {
 	assert.equal(triageOf(filed({ state: null }), today), "status");
 	assert.equal(triageOf(filed({ plan: "2026-12-11" }), today), "passed");
 	assert.equal(triageOf(filed({ plan: "2026-12-20", deadline: "2026-12-01" }), today), "passed");
+	// A closed task needs only its dossier.
+	assert.equal(triageOf(item({ closed: true, state: "done" }), today), "inbox");
+	assert.equal(triageOf(filed({ closed: true, state: "done", plan: "2026-12-01" }), today), null);
 	// More than one: the dossier first, then the status.
 	assert.equal(triageOf(item({ state: null, plan: "2026-12-01" }), today), "inbox");
 	assert.equal(triageOf(filed({ state: null, plan: "2026-12-01" }), today), "status");

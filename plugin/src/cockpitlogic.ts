@@ -117,13 +117,14 @@ export const TRIAGE = ["inbox", "status", "passed"] as const;
 export type Triage = (typeof TRIAGE)[number];
 
 /**
- * What an open task needs sorted out before it is worked on, or null when
- * nothing: a dossier (it is still in the inbox), a status the profile knows,
- * or a new date (its plan date or deadline has passed). A task with more than
- * one goes to the first, in that order.
+ * What a task needs sorted out, or null when nothing: a dossier (it is still
+ * in the inbox, open or closed), a status the profile knows, or a new date
+ * (its plan date or deadline has passed). A task with more than one goes to
+ * the first, in that order. A closed task needs only its dossier.
  */
 export function triageOf(item: CockpitItem, today: string): Triage | null {
 	if (!item.dossier) return "inbox";
+	if (item.closed) return null;
 	if (item.state === null) return "status";
 	if ([item.plan, item.deadline].some((d) => d !== "" && d < today)) return "passed";
 	return null;
