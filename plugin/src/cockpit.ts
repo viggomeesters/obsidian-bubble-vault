@@ -342,7 +342,7 @@ class Cockpit {
 		const briefs = new Map<string, Brief>();
 		if (this.opened.size && this.area === "tasks" && this.view !== "calendar") {
 			await Promise.all(
-				[...open, ...closed, ...strays]
+				[...open, ...new Set([...closed, ...strays])]
 					.filter((t) => this.opened.has(t.file.path))
 					.map(async (t) => {
 						try {
@@ -447,7 +447,8 @@ class Cockpit {
 	}
 
 	/**
-	 * The open tasks, the most recently changed closed ones, and every task
+	 * The open tasks, the most recently changed closed ones, the closed ones
+	 * still in the inbox (for Triage), and every task
 	 * that is not hidden (for the counts of the Dossiers area).
 	 */
 	private collect(
