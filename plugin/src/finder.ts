@@ -6,6 +6,7 @@
 import {
 	type Component,
 	ItemView,
+	getIcon,
 	Notice,
 	TFile,
 	TFolder,
@@ -76,6 +77,7 @@ const TEXT = {
 		tools: "Tools",
 		noCommand: (id: string) => `Bubble Vault: no command "${id}". Is its plugin on?`,
 		cannotRun: (name: string) => `Bubble Vault: "${name}" cannot run here; it may need an open note.`,
+		missing: "command not found",
 		noNote: "Bubble Vault: this inbox item has no note to open.",
 		event: "Event",
 		dossier: "Dossier",
@@ -106,6 +108,7 @@ const TEXT = {
 		tools: "Tools",
 		noCommand: (id: string) => `Bubble Vault: geen commando "${id}". Staat de plugin aan?`,
 		cannotRun: (name: string) => `Bubble Vault: "${name}" kan hier niet; het vraagt misschien een open note.`,
+		missing: "commando niet gevonden",
 		noNote: "Bubble Vault: dit inboxitem heeft geen note om te openen.",
 		event: "Event",
 		dossier: "Dossier",
@@ -642,11 +645,13 @@ export class FinderView extends ItemView {
 			const known = commands?.commands?.[tool.command];
 			const b = el.createEl("button", {
 				cls: "bv-cockpit-tool clickable-icon",
-				attr: { "data-command": tool.command, "aria-label": tool.label },
+				attr: { "data-command": tool.command },
 			});
 			b.toggleClass("is-missing", !known);
-			setIcon(b, tool.icon || known?.icon || (known ? "square-terminal" : "circle-alert"));
-			setTooltip(b, known ? tool.label : `${tool.label}: ${text.noCommand(tool.command)}`);
+			// A misspelt icon name would leave an empty button: take the first that exists.
+			const icon = known ? [tool.icon, known.icon].find((i) => i && getIcon(i)) : "";
+			setIcon(b, icon || (known ? "square-terminal" : "circle-alert"));
+			setTooltip(b, known ? tool.label : `${tool.label} (${text.missing})`);
 			b.addEventListener("click", () => {
 				const now = commands?.commands?.[tool.command];
 				if (!now) new Notice(text.noCommand(tool.command));

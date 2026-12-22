@@ -427,7 +427,7 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 				b.setButtonText("Add command").onClick(() =>
 					new CommandPicker(this.app, (c) => {
 						const before = this.host.finder.tools.trimEnd();
-						this.host.finder.tools = `${before ? `${before}\n` : ""}${c.id} | ${c.name}`;
+						this.host.finder.tools = `${before ? `${before}\n` : ""}${c.id} | ${c.name.replace(/\|/g, "/")}`;
 						area?.setValue(this.host.finder.tools);
 						save.cancel();
 						void this.host.saveFinder();

@@ -100,7 +100,7 @@ subject_field = "subject"
 # {events}
 # Process the unprocessed events under this dossier and add new information to this wiki. …
 # """
-# event_prompt = "Event: {note}\nWiki: {wiki}\n\nProcess this note … Set `processed: {today}`.\n"
+# event_prompt = "Event: {note}\nWiki: {wiki}\n\nProcess this note … Mark it with `wiki_status: processed` and `wiki_processed_on: {today}`.\n"
 # task_prompt = "Pick up this task on your own.\n\nTask: {note}\nDossier: {wiki}\n\n1. Read the task note … set the task to done.\n"
 # tasks_prompt = "Pick up these tasks on your own, as the main session.\n\nTasks:\n{tasks}\n\n1. Read every task note … per task the result and its links.\n"
 

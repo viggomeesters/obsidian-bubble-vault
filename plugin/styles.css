@@ -2268,6 +2268,7 @@ a.bv-cockpit-more:hover {
   padding: var(--size-4-1) 0 0;
 }
 
+.bv-cockpit-view.is-searching .bv-cockpit-tools,
 .bv-cockpit-view.is-searching .bv-cockpit-note {
   display: none;
 }
