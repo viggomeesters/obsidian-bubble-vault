@@ -2090,7 +2090,7 @@ class NotePanel extends Component {
 			const row = card.createDiv({ cls: "bv-card-row" });
 			if (task && !task.closed) {
 				const start = quick?.start ?? null;
-				const ai = button(row, "bv-ai", "bot", "Pick up with AI", "note.ai-prompt", () => {
+				const ai = button(row, "bv-ai", "bot", "Close with AI", "note.ai-prompt", () => {
 					if (ai.hasClass("is-busy")) return;
 					ai.addClass("is-busy");
 					void copyTaskPrompt(this.plugin, task, text, start).finally(() =>

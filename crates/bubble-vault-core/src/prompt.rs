@@ -32,7 +32,7 @@ Task: {note}
 Dossier: {wiki}
 
 1. Read the task note, including the bubbles under Activity, the dossier wiki and the notes they link to. Work out whether the task is still current: what is done, what is still open, and what has changed since.
-2. Check only this dossier for an open task that asks the same thing (`bvault task list --scope <the dossier's folder> --json`). If there is one, propose to keep one and cancel the other with the reason `Duplicate of [[<the task that stays>]]`. Leave every other task alone.
+2. Check only this dossier for an open task that asks the same thing (`bvault task list --vault <the vault> --scope <the dossier's folder, relative to the vault> --json`). If there is one, include in the survey of step 3 to keep one and cancel the other with the reason `Duplicate of [[<the task that stays>]]`. Leave every other task alone. If the task is in the inbox, skip this check and propose a dossier for it instead.
 3. Propose what closes this task: the concrete next steps, or done or cancelled with a reason when nothing is left to do. Ask all your questions in one survey round: one decision per question, a few concrete options to choose from, your proposal first and marked as recommended. Then work on without checking in.
 4. In a repository, always work through an issue or work item, a branch, a pull request and a merge, so parallel sessions stay out of each other's way.
 5. Finish in the task note: a bubble with the result and links to the issue and pull request, and set the task to done, or to cancelled with the reason. If you cannot finish, write in a bubble what is still open.
@@ -46,7 +46,7 @@ Tasks:
 {tasks}
 
 1. Read every task note, including the bubbles under Activity, its dossier wiki and the notes they link to. Work out per task whether it is still current: what is done, what is still open, and what has changed since.
-2. Per task, check only its own dossier for an open task that asks the same thing (`bvault task list --scope <the dossier's folder> --json`). If there is one, propose to keep one and cancel the other with the reason `Duplicate of [[<the task that stays>]]`. Do not combine tasks of different dossiers.
+2. Per task, check only its own dossier for an open task that asks the same thing (`bvault task list --vault <the vault> --scope <the dossier's folder, relative to the vault> --json`). If there is one, include in the survey of step 3 to keep one and cancel the other with the reason `Duplicate of [[<the task that stays>]]`. Do not combine tasks of different dossiers. For a task in the inbox, skip this check and propose a dossier for it instead.
 3. Ask all your questions about all tasks in one survey round: per task what closes it (the concrete next steps, or done or cancelled with a reason), one decision per question, a few concrete options to choose from, your proposal first and marked as recommended. Then work on without checking in.
 4. Start a session of its own for each task and give it my answers. Run tasks that change the same repository or the same note one after another, the rest side by side. When you start a task, set it to in progress and plan it for {today}.
 5. In a repository, always work through an issue or work item, a branch, a pull request and a merge, so parallel sessions stay out of each other's way.

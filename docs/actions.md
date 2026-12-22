@@ -27,7 +27,7 @@ The sidebar has one layout for every kind of note, so nothing moves when you ope
 
 - **Capture**: Note, Task and Bookmark, always at the top.
 - **The note**: its kind and name, then its dossier. An event or task in a dossier names it (click to move it to another dossier); one without a dossier shows the warning *No dossier yet* (click to assign one). On a wiki the row says the note is the dossier. Below it: the Fix state next to the button for the next item (**New bubble**, **New event** or **New wiki**), and the AI button.
-- **The AI button** says what it copies: **Pick up with AI** on an open task (the cockpit's prompt: the task is set in progress and planned for today; the arrow next to it copies the prompt that processes the task into its wiki), **Process with AI** on an event or a closed task, **Process events with AI** on a wiki.
+- **The AI button** says what it copies: **Close with AI** on an open task (the cockpit's prompt, aimed at closing it: the task is set in progress and planned for today; the arrow next to it copies the prompt that processes the task into its wiki), **Process with AI** on an event or a closed task, **Process events with AI** on a wiki.
 - **This note**: **New task**, **Sub task** (Task from selection) and **To task** / **To note** (Convert).
 - **Task**, on a task: the round check (done, or reopen), the status (a menu of the states), the plan date and the deadline, and **Start**, **Today**, **Plan** and **Wait**. They are the cockpit's buttons: each opens the popup that asks why (required), offers the same menus and writes the same bubble.
 - **The footer**: the profile, **Check** for a report on this folder or the whole vault, and reload.
