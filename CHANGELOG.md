@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.23.0] - 2026-12-22
+
 ### Added
 
 - `bvault backlog --vault <dir> [--owner <folder>] [--json]` lists, per dossier or contact wiki, the events that wait to be processed into it, most first: the events `bvault prompt <wiki>` lists, for every wiki in one read of the vault instead of one read per wiki (#379).
@@ -473,7 +475,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.22.1...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.23.0...HEAD
+[2.23.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.22.1...2.23.0
 [2.22.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.22.0...2.22.1
 [2.22.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.21.0...2.22.0
 [2.21.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.20.2...2.21.0
