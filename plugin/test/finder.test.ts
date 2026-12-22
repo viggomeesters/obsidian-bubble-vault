@@ -92,9 +92,10 @@ test("parseTools: id | label per line, comments and blanks skipped", () => {
 });
 
 test("finderSettings: defaults, and values of the wrong type are ignored", () => {
-	assert.deepEqual(finderSettings(null), { openOnStartup: false, tools: "" });
+	assert.deepEqual(finderSettings(null), { openOnStartup: false, tools: "", noteFolded: false });
 	assert.deepEqual(finderSettings({ cockpit: { openOnStartup: true, tools: 3 } }), {
 		openOnStartup: true,
 		tools: "",
+		noteFolded: false,
 	});
 });

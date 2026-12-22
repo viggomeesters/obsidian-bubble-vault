@@ -36,19 +36,19 @@ test("an unchecked note is neutral, never in order", () => {
 
 test("the sidebar checks a note only after a click, never while drawing", () => {
 	const source = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
-	const render = source.slice(source.indexOf("\tasync render(): Promise<void> {", source.indexOf("class ActionsView")));
+	const render = source.slice(source.indexOf("\tasync render(): Promise<void> {", source.indexOf("class NotePanel")));
 	const body = render.slice(0, render.indexOf("\n\t}\n"));
 	assert.ok(body.length > 1000);
 	assert.doesNotMatch(body, /findings\(/);
 	// In the panel, `check` is the one place that runs it, and only the two
 	// click handlers (Fix and "Fix this one") call that.
-	const start = source.indexOf("class ActionsView");
+	const start = source.indexOf("class NotePanel");
 	const panel = source.slice(start, source.indexOf("\nclass ", start + 1));
 	assert.equal(panel.split("findings(").length - 1, 1);
 	assert.equal(panel.split("this.check(").length - 1, 2);
-	const onOpen = panel.slice(panel.indexOf("\tasync onOpen()"), panel.indexOf("\tprivate generation"));
-	assert.ok(onOpen.length > 100);
-	assert.doesNotMatch(onOpen, /check\(|findings\(/);
+	const onload = panel.slice(panel.indexOf("\tonload()"), panel.indexOf("\tprivate generation"));
+	assert.ok(onload.length > 100);
+	assert.doesNotMatch(onload, /check\(|findings\(/);
 });
 
 test("the sidebar never disables a button", () => {

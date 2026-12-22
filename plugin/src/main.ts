@@ -1,5 +1,6 @@
 import {
 	type App,
+	Component,
 	type Editor,
 	FuzzySuggestModal,
 	ItemView,
@@ -402,11 +403,17 @@ export default class BubbleVaultPlugin extends Plugin {
 		if (reveal) await this.app.workspace.revealLeaf(leaf);
 	}
 
-	/** Save the cockpit view's settings and draw open cockpits again. */
-	async saveFinder(): Promise<void> {
+	/** The open note's panel in `el`, for the cockpit to add as a child. */
+	notePanel(el: HTMLElement): Component {
+		return new NotePanel(this.app, this, el);
+	}
+
+	/** Save the cockpit view's settings and, unless told not to, draw open cockpits again. */
+	async saveFinder(redraw = true): Promise<void> {
 		const data: unknown = await this.loadData();
 		const saved = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
 		await this.saveData({ ...saved, cockpit: this.finder });
+		if (!redraw) return;
 		for (const leaf of this.app.workspace.getLeavesOfType(FINDER_VIEW))
 			if (leaf.view instanceof FinderView) void leaf.view.render();
 	}
@@ -1741,6 +1748,25 @@ class ActionsView extends ItemView {
 	}
 
 	async onOpen(): Promise<void> {
+		this.addChild(new NotePanel(this.app, this.plugin, this.contentEl));
+	}
+}
+
+/**
+ * The panel of the open note: its card, the Fix state, the add and task
+ * buttons. Drawn in the sidebar and at the top of the cockpit; it follows
+ * the active note and redraws when that note changes.
+ */
+class NotePanel extends Component {
+	constructor(
+		readonly app: App,
+		private readonly plugin: BubbleVaultPlugin,
+		private readonly root: HTMLElement,
+	) {
+		super();
+	}
+
+	onload(): void {
 		const refresh = debounce(() => void this.render(), 200, true);
 		this.registerEvent(this.app.workspace.on("file-open", refresh));
 		this.registerEvent(
@@ -1748,8 +1774,15 @@ class ActionsView extends ItemView {
 				if (file.path === this.app.workspace.getActiveFile()?.path) refresh();
 			}),
 		);
-		await this.render();
+		this.register(() => {
+			this.stopped = true;
+			refresh.cancel();
+		});
+		void this.render();
 	}
+
+	/** Unloaded: a render that finishes late draws nothing. */
+	private stopped = false;
 
 	private generation = 0;
 	/** Kept between notes: whether the check details are unfolded. */
@@ -1849,9 +1882,9 @@ class ActionsView extends ItemView {
 			// The loose-text row already covers the Activity section.
 			if (loose > 0 && checks) checks = checks.filter((f) => f.rule !== "loose-activity-text");
 		}
-		if (generation !== this.generation) return;
+		if (generation !== this.generation || this.stopped) return;
 
-		const root: HTMLElement = this.contentEl;
+		const root: HTMLElement = this.root;
 		root.empty();
 		root.addClass("bv-sidebar");
 		const text = ACTION_TEXT;
