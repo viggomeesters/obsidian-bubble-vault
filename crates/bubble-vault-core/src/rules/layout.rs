@@ -209,6 +209,9 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         .filter(|e| e.kind == EntryKind::File)
         .map(|e| e.path.as_str())
         .collect();
+    // The home note at its exact path, as `navigation-content` finds it.
+    let home = format!("{}.md", profile.layout.home.trim_matches('/'));
+    let has_home = files.contains(&home.as_str());
     let system = profile.folders.system.trim_matches('/');
     for (path, text) in &snapshot.notes {
         if path.ends_with(".md")
@@ -226,7 +229,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
             continue;
         }
         let folder = split(path).0;
-        shortcuts(profile, snapshot, path, folder, text, &mut out);
+        shortcuts(profile, snapshot, has_home, path, folder, text, &mut out);
         if kind == NoteKind::Wiki && !in_event_package(path) {
             blocks(profile, path, folder, text, &mut out);
         }
@@ -289,14 +292,20 @@ fn is_back(item: &str, target: &str, label: &str) -> bool {
 fn shortcuts(
     profile: &Profile,
     snapshot: &Snapshot,
+    has_home: bool,
     path: &str,
     folder: &str,
     text: &str,
     out: &mut Vec<Finding>,
 ) {
-    let Some((message, line, after)) =
-        fixed_shortcuts(profile, snapshot.base.as_deref(), folder, text, None)
-    else {
+    let Some((message, line, after)) = fixed_shortcuts(
+        profile,
+        snapshot.base.as_deref(),
+        has_home,
+        folder,
+        text,
+        None,
+    ) else {
         return;
     };
     out.extend(finding(
@@ -317,17 +326,21 @@ fn shortcuts(
 /// (message, one-based line, new text), or `None` when they already are.
 /// `base` is the vault's folder on disk. `moved_from` is the folder the note
 /// was in before a move: without `base`, a Finder button to that folder is
-/// pointed at `folder`.
+/// pointed at `folder`. `has_home` tells whether the home note exists: an
+/// area root (a folder note directly under the vault root) has no Back
+/// button to require without one, so its other items are left as they are.
 pub(crate) fn fixed_shortcuts(
     profile: &Profile,
     base: Option<&str>,
+    has_home: bool,
     folder: &str,
     text: &str,
     moved_from: Option<&str>,
 ) -> Option<(String, usize, String)> {
+    let needs_back = has_home || !split(folder).0.is_empty();
     let target = back_target(profile, folder);
     let label = &profile.layout.back;
-    let back = format!("> - [[{target}|{label}]]");
+    let back = needs_back.then(|| format!("> - [[{target}|{label}]]"));
     let mode = profile.layout.finder;
     let base = base.filter(|_| mode != FinderMode::Off);
     let finder = base.map(|base| format!("> - [Finder]({})", finder_url(base, folder)));
@@ -335,8 +348,12 @@ pub(crate) fn fixed_shortcuts(
     let lines: Vec<&str> = text.split('\n').collect();
     let (message, line, after) = match shortcuts_span(&lines) {
         None => {
+            if back.is_none() && finder.is_none() {
+                return None;
+            }
             let at = body_start(&lines);
-            let mut block = vec![String::new(), SHORTCUTS_HEAD.to_string(), back.clone()];
+            let mut block = vec![String::new(), SHORTCUTS_HEAD.to_string()];
+            block.extend(back.clone());
             block.extend(finder.clone());
             let mut new: Vec<String> = lines[..at].iter().map(|l| l.to_string()).collect();
             new.extend(block);
@@ -358,37 +375,60 @@ pub(crate) fn fixed_shortcuts(
                 .find(|l| l.trim_start_matches(['>', ' ']).starts_with("- [Finder]("));
             let rest = items.iter().filter(|l| {
                 let item = l.trim_start_matches(['>', ' ']);
-                !(item.starts_with("- [Finder](") || is_back(item, &target, label))
+                !(item.starts_with("- [Finder](")
+                    || back.is_some() && is_back(item, &target, label))
             });
-            let mut wanted = vec![back.clone()];
-            match (&finder, old_finder) {
+            let new_finder = match (&finder, old_finder) {
                 // Another host's vault root is fine; only the folder counts.
                 (Some(_), Some(old))
                     if mode == FinderMode::RelativeCheck && finder_points_at(old, folder) =>
                 {
-                    wanted.push(old.to_string())
+                    Some(old.to_string())
                 }
-                (Some(f), _) => wanted.push(f.clone()),
-                (None, Some(f)) => wanted.push(match moved_from {
+                (Some(f), _) => Some(f.clone()),
+                (None, Some(f)) => Some(match moved_from {
                     Some(from) => moved_finder(f, from, folder),
                     None => f.to_string(),
                 }),
-                (None, None) => {}
-            }
-            wanted.extend(rest.map(|l| l.to_string()));
+                (None, None) => None,
+            };
+            let wanted: Vec<String> = match &back {
+                Some(back) => std::iter::once(back.clone())
+                    .chain(new_finder)
+                    .chain(rest.map(|l| l.to_string()))
+                    .collect(),
+                // No Back button to put first: the items keep their order and
+                // the Finder button its place (first when it is new).
+                None => {
+                    let mut wanted: Vec<String> = Vec::new();
+                    let mut new_finder = new_finder;
+                    for l in items {
+                        if l.trim_start_matches(['>', ' ']).starts_with("- [Finder](") {
+                            wanted.extend(new_finder.take());
+                        } else {
+                            wanted.push(l.to_string());
+                        }
+                    }
+                    if let Some(f) = new_finder {
+                        wanted.insert(0, f);
+                    }
+                    wanted
+                }
+            };
             if wanted.iter().map(String::as_str).eq(items.iter().copied()) {
                 return None;
             }
-            let message = if items.first().map(|l| l.trim_end()) == Some(back.as_str()) {
-                "Finder button is missing or out of date.".to_string()
-            } else if items
-                .iter()
-                .any(|l| is_back(l.trim_start_matches(['>', ' ']), &target, label))
-            {
-                format!("Back button should be [[{target}|{label}]].")
-            } else {
-                "Back button is missing.".to_string()
-            };
+            let message =
+                if back.is_none() || items.first().map(|l| l.trim_end()) == back.as_deref() {
+                    "Finder button is missing or out of date.".to_string()
+                } else if items
+                    .iter()
+                    .any(|l| is_back(l.trim_start_matches(['>', ' ']), &target, label))
+                {
+                    format!("Back button should be [[{target}|{label}]].")
+                } else {
+                    "Back button is missing.".to_string()
+                };
             let mut new: Vec<String> = lines[..=start].iter().map(|l| l.to_string()).collect();
             new.extend(wanted);
             new.extend(lines[end..].iter().map(|l| l.to_string()));
@@ -1064,18 +1104,74 @@ mod tests {
         );
     }
 
+    /// `snap` with the default home note `HOME.md` in the tree.
+    fn snap_with_home(path: &str, text: &str, base: Option<&str>) -> Snapshot {
+        let mut s = snap(path, text, base);
+        s.entries.push(Entry {
+            path: "HOME.md".into(),
+            kind: EntryKind::File,
+        });
+        s
+    }
+
     #[test]
     fn missing_callout_is_inserted_after_the_title() {
         let text = "---\na: 1\n---\n\n# Inbox\n\nBody\n";
         let out = check(
             &Profile::default(),
-            &snap("inbox/inbox.md", text, Some("/my vault")),
+            &snap_with_home("inbox/inbox.md", text, Some("/my vault")),
         );
         assert_eq!(out[0].message, "Navigation buttons are missing.");
         assert_eq!(
             fixed(&out[0]),
             "---\na: 1\n---\n\n# Inbox\n\n> [!navigation|shortcuts]\n> - [[HOME|Back]]\n> - [Finder](file:///my%20vault/inbox)\n\nBody\n"
         );
+    }
+
+    #[test]
+    fn area_root_needs_a_back_button_when_the_home_note_exists() {
+        let text = "# Inbox\n\n> [!navigation|shortcuts]\n> - [Finder](file:///v/inbox)\n";
+        let out = check(
+            &Profile::default(),
+            &snap_with_home("inbox/inbox.md", text, Some("/v")),
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].message, "Back button is missing.");
+        assert_eq!(
+            fixed(&out[0]),
+            "# Inbox\n\n> [!navigation|shortcuts]\n> - [[HOME|Back]]\n> - [Finder](file:///v/inbox)\n"
+        );
+    }
+
+    #[test]
+    fn area_root_needs_no_back_button_without_a_home_note() {
+        let p = Profile::default();
+        let text = "# Inbox\n\n> [!navigation|shortcuts]\n> - [Finder](file:///v/inbox)\n";
+        assert!(check(&p, &snap("inbox/inbox.md", text, Some("/v"))).is_empty());
+        // Without any buttons only the Finder button is added, and nothing
+        // at all when there is no Finder button to add.
+        let bare = "# Inbox\n\nBody\n";
+        assert!(check(&p, &snap("inbox/inbox.md", bare, None)).is_empty());
+        let out = check(&p, &snap("inbox/inbox.md", bare, Some("/v")));
+        assert_eq!(
+            fixed(&out[0]),
+            "# Inbox\n\n> [!navigation|shortcuts]\n> - [Finder](file:///v/inbox)\n\nBody\n"
+        );
+        // A wrong Finder button is still reported; other items stay.
+        let stale = "# Inbox\n\n> [!navigation|shortcuts]\n> - [[HOME|Back]]\n> - [Finder](file:///v/old)\n";
+        let out = check(&p, &snap("inbox/inbox.md", stale, Some("/v")));
+        assert_eq!(out[0].message, "Finder button is missing or out of date.");
+        assert_eq!(
+            fixed(&out[0]),
+            "# Inbox\n\n> [!navigation|shortcuts]\n> - [[HOME|Back]]\n> - [Finder](file:///v/inbox)\n"
+        );
+        // The standard callout from before the home note went away passes.
+        let old = "# Inbox\n\n> [!navigation|shortcuts]\n> - [[HOME|Back]]\n> - [Finder](file:///v/inbox)\n";
+        assert!(check(&p, &snap("inbox/inbox.md", old, Some("/v"))).is_empty());
+        // Deeper folder notes still need their Back button.
+        let dossier = "# X\n\n> [!navigation|shortcuts]\n> - [Finder](file:///v/dossiers/x)\n";
+        let out = check(&p, &snap("dossiers/x/x.md", dossier, Some("/v")));
+        assert_eq!(out[0].message, "Back button is missing.");
     }
 
     #[test]

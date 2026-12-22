@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `shortcuts` no longer asks for a Back button on an area root (a folder note directly under the vault root) when the vault has no home note (`layout.home`) to go back to. Deeper folder notes still need theirs. `bvault clean` without `--vault` sees an empty vault, so it no longer adds a Back button to an area root (#376).
+
 ## [2.22.0] - 2026-12-22
 
 ### Added
