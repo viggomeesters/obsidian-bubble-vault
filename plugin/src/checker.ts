@@ -15,6 +15,7 @@ import {
 	setIcon,
 } from "obsidian";
 import { type Change, type Finding, type Snapshot, core } from "./core.ts";
+import { isEventPackage } from "./gather.ts";
 import { minimalEdit, stamp } from "./diff.ts";
 import { linkingNotes, safeSnippetName, writableHidden } from "./paths.ts";
 import { isSubmitKey } from "./keys.ts";
@@ -76,6 +77,7 @@ async function snapshot(
 	app: App,
 	scope: Scope,
 	reference: string[] = [],
+	read: (file: TFile) => boolean = () => true,
 ): Promise<Snapshot> {
 	const entries: Snapshot["entries"] = [];
 	const notes: Record<string, string> = {};
@@ -90,7 +92,7 @@ async function snapshot(
 			entries.push({ path: item.path, kind: "file" });
 			if (item.extension === "md") {
 				const wiki = isFolderNote(item.path);
-				const mine = inScope(item.path, scope);
+				const mine = inScope(item.path, scope) && read(item);
 				if (mine || wanted.has(item.path)) {
 					notes[item.path] = await app.vault.cachedRead(item);
 				}
@@ -198,6 +200,17 @@ export async function prompt(
 ): Promise<{ text: string; wiki: string; events: string[] }> {
 	const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 	return core.prompt(toml, await snapshot(app, { kind: "folder", path: folder }), path);
+}
+
+/**
+ * The AI prompt for every dossier with unprocessed events, and how many. Only
+ * the events are read: a wiki counts by its path.
+ */
+export async function wikisPrompt(
+	app: App,
+	toml: string,
+): Promise<{ text: string; wikis: number; events: number }> {
+	return core.wikisPrompt(toml, await snapshot(app, { kind: "vault" }, [], isEventPackage));
 }
 
 /** One line per change, for previews and confirmations. */

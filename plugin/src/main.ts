@@ -30,6 +30,7 @@ import {
 	findings,
 	fixNote,
 	prompt,
+	wikisPrompt,
 	referenceTexts,
 	ruleName,
 	vaultBase,
@@ -194,6 +195,12 @@ export default class BubbleVaultPlugin extends Plugin {
 			name: "AI prompt",
 			icon: "bot",
 			callback: () => void this.aiPrompt(),
+		});
+		this.addCommand({
+			id: "vault.ai-prompt",
+			name: "AI prompt for all dossiers",
+			icon: "bot",
+			callback: () => void this.aiPromptAll(),
 		});
 		this.addCommand({
 			id: "note.to-bubbles",
@@ -708,6 +715,39 @@ export default class BubbleVaultPlugin extends Plugin {
 			);
 		} catch (error) {
 			fail(error);
+		}
+	}
+
+	private promptingAll = false;
+
+	/**
+	 * Copy one prompt that processes the unprocessed events of every dossier,
+	 * for the command and the button of both cockpits.
+	 */
+	async aiPromptAll(): Promise<void> {
+		// Reading the events can take a moment: a second click waits for nothing.
+		if (this.promptingAll) return;
+		this.promptingAll = true;
+		try {
+			const profile = await this.profile();
+			if (!profile) return;
+			const nl = core.profileSettings(profile.toml).values.locale === "nl";
+			const built = await wikisPrompt(this.app, profile.toml);
+			if (!built.text) {
+				new Notice(nl ? "Geen dossier heeft onverwerkte events." : "No dossier has unprocessed events.");
+				return;
+			}
+			await navigator.clipboard.writeText(built.text);
+			const { wikis, events } = built;
+			new Notice(
+				nl
+					? `Prompt gekopieerd (${events} ${events === 1 ? "event" : "events"} in ${wikis} ${wikis === 1 ? "dossier" : "dossiers"})`
+					: `Prompt copied (${events} ${events === 1 ? "event" : "events"} in ${wikis} ${wikis === 1 ? "dossier" : "dossiers"})`,
+			);
+		} catch (error) {
+			fail(error);
+		} finally {
+			this.promptingAll = false;
 		}
 	}
 

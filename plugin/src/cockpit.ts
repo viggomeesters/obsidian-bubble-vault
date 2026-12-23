@@ -233,6 +233,8 @@ const TEXT = {
 		late: "Overdue: its date has passed",
 		dossiersEmpty: "No dossier has open tasks or unprocessed events.",
 		showAll: "Show all dossiers",
+		processAll: "Process all",
+		processAllHint: "Copy one AI prompt that processes the new events of all dossiers",
 		filter: "Filter dossiers…",
 		tasksOf: "Open tasks / all tasks",
 		eventsOf: "Unprocessed events / all events",
@@ -773,6 +775,12 @@ class Cockpit {
 			this.all = box.checked;
 			void this.render();
 		});
+		// All dossiers with new events, whatever the filter shows.
+		const processAll = bar.createEl("button", { cls: "bv-ck-new" });
+		setIcon(processAll.createSpan({ cls: "bv-ck-new-icon" }), "bot");
+		processAll.createSpan({ text: text.processAll });
+		setTooltip(processAll, text.processAllHint);
+		processAll.addEventListener("click", () => void this.plugin.aiPromptAll());
 		if (!rows.length) {
 			this.root.createDiv({ cls: "bv-ck-empty", text: text.dossiersEmpty });
 			return;

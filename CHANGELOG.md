@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- One button for all dossiers: **Process all** on the Dossiers tab of the task cockpit and **Process** in the Dossiers heading of the Cockpit copy one AI prompt that processes the unprocessed events of every dossier, with the full path of each wiki and how many events wait; contacts keep their own prompt. Also as the command *AI prompt for all dossiers*. The text is the new profile key `ai.wikis_prompt` with the placeholder `{wikis}` (#382).
+
 ## [2.23.0] - 2026-12-22
 
 ### Added
