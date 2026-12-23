@@ -872,6 +872,18 @@ pub fn prompt(toml: &str, snapshot_json: &str, path: &str) -> Result<String, JsE
     )
 }
 
+/// The AI prompt for every wiki with unprocessed events (`ai.wikis_prompt`)
+/// as `{ text, wikis, events }`, the last two as counts; `text` is empty when
+/// nothing waits. The snapshot needs the text of every event.
+#[wasm_bindgen(js_name = wikisPrompt)]
+pub fn wikis_prompt(toml: &str, snapshot_json: &str) -> Result<String, JsError> {
+    let p = profile(toml)?;
+    let snapshot = parse_snapshot(snapshot_json)?;
+    let (text, rows) = bubble_vault_core::prompt::wikis(&p, &snapshot).unwrap_or_default();
+    let events: usize = rows.iter().map(|b| b.events.len()).sum();
+    Ok(serde_json::json!({"text": text, "wikis": rows.len(), "events": events}).to_string())
+}
+
 /// The AI prompt for one task (`ai.task_prompt`): `wiki` is its owner, or
 /// empty for the inbox; `base` makes the paths absolute.
 #[wasm_bindgen(js_name = taskPrompt)]

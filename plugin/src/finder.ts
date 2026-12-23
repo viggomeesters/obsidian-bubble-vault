@@ -59,6 +59,7 @@ const TEXT = {
 		inbox: "Inbox",
 		process: "Process",
 		processHint: "Open the first item",
+		processAllHint: "Copy one AI prompt that processes the new events of all dossiers",
 		inboxEmpty: "The inbox is empty.",
 		kinds: { mail: "Mail", recording: "Recording", note: "Note", task: "Task" } satisfies Record<
 			InboxKind,
@@ -93,6 +94,7 @@ const TEXT = {
 		inbox: "Inbox",
 		process: "Verwerk",
 		processHint: "Open het eerste item",
+		processAllHint: "Kopieer één AI-prompt die de nieuwe events van alle dossiers verwerkt",
 		inboxEmpty: "De inbox is leeg.",
 		kinds: { mail: "Mail", recording: "Opname", note: "Notitie", task: "Taak" } satisfies Record<
 			InboxKind,
@@ -478,7 +480,10 @@ export class FinderView extends ItemView {
 
 	private drawDossiers(model: Model): void {
 		const { text, busy, quiet } = model;
-		const { body } = this.section("dossiers", text.dossiers, busy.length);
+		const { head, body } = this.section("dossiers", text.dossiers, busy.length);
+		const go = head.createEl("button", { cls: "bv-cockpit-process", text: text.process });
+		setTooltip(go, text.processAllHint);
+		go.addEventListener("click", () => void this.plugin.aiPromptAll());
 		if (!busy.length) body.createDiv({ cls: "bv-cockpit-empty", text: text.allQuiet });
 		const list = body.createDiv({ cls: "bv-cockpit-dossiers" });
 		for (const row of busy) this.dossier(list, row, model);

@@ -309,7 +309,7 @@ function sections(settings: ProfileSettings): Section[] {
 		},
 		{
 			heading: "AI prompt",
-			desc: "Text copied by AI prompt and the cockpit's task button. Placeholders: {note}, {wiki}, {events}, {today}. Nothing is sent anywhere.",
+			desc: "Text copied by AI prompt and the AI buttons of the cockpits. Placeholders: {note}, {wiki}, {events}, {tasks}, {wikis}, {today}. Nothing is sent anywhere.",
 			controls: [
 				{
 					kind: "area",
@@ -337,6 +337,13 @@ function sections(settings: ProfileSettings): Section[] {
 					key: "ai.tasks_prompt",
 					name: "Task group prompt",
 					desc: "Copied by the AI button of a group in the task cockpit: one agent session picks up all its open tasks. {tasks} lists each task with its dossier.",
+					rows: 6,
+				},
+				{
+					kind: "area",
+					key: "ai.wikis_prompt",
+					name: "All dossiers prompt",
+					desc: "Copied by Process at the dossiers in both cockpits: process the unprocessed events of every dossier. {wikis} lists each dossier's wiki with its number of events.",
 					rows: 6,
 				},
 			],

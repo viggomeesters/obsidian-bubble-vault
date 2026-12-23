@@ -380,6 +380,14 @@ export const core = {
       events: string[];
     };
   },
+  /** The AI prompt for every wiki with unprocessed events; `text` is "" when nothing waits. */
+  wikisPrompt(toml: string, snapshot: Snapshot): { text: string; wikis: number; events: number } {
+    return JSON.parse(init().wikisPrompt(toml, JSON.stringify(snapshot))) as {
+      text: string;
+      wikis: number;
+      events: number;
+    };
+  },
   /** The AI prompt for one task; `wiki` is its owner, "" for the inbox. */
   taskPrompt(toml: string, base: string, path: string, wiki: string, today: string): string {
     return init().taskPrompt(toml, base, path, wiki, today);

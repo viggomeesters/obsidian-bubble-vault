@@ -1,6 +1,7 @@
 //! The AI prompt: a ready-made instruction for an agent to process the
 //! unprocessed events of a wiki, or one event, into that wiki. An event is
-//! processed once its frontmatter has `processed: YYYY-MM-DD`. Nothing here
+//! processed once its frontmatter has `wiki_status: processed` and it has not
+//! changed since `wiki_processed_on` (see [`crate::processed`]). Nothing here
 //! runs an agent; the plugin copies the text and `bvault prompt` prints it.
 
 use std::collections::{BTreeMap, HashSet};
@@ -64,7 +65,19 @@ Instructions for each session:
 Work only on the task. Leave other tasks alone; cancel a duplicate only after my yes. Carry out a proposed step only after my yes; in a repository, always work through an issue or work item, a branch, a pull request and a merge, and link them in a bubble.
 ";
 
-const PLACEHOLDERS: [&str; 5] = ["note", "wiki", "events", "tasks", "today"];
+/// The default prompt for every dossier with unprocessed events at once.
+pub const WIKIS_PROMPT: &str = "Process the unprocessed events of these dossiers into their wikis.
+
+Dossiers (the wiki, and how many events wait):
+{wikis}
+
+1. List the events: `bvault backlog --vault <the vault> --json` names, per wiki, the events that wait now (bvault 2.23 or later). Without that command, an event waits when its `wiki_status` is not `processed` or `skip`, or when its `updated` is later than its `wiki_processed_on`; leave open tasks out. Take only the dossiers above.
+2. Per dossier: read its wiki, then its unprocessed events, and add the new information to that wiki. Cite every addition with a [[link]] to its event, with the path in the link when another note has the same name. Dossiers may run side by side, but never two agents on one wiki.
+3. Mark each event you processed with `wiki_status: processed` and `wiki_processed_on` (the date on which you mark it) in its frontmatter. Change nothing else.
+4. Close with one overview: per dossier what was added, and which events you left and why.
+";
+
+const PLACEHOLDERS: [&str; 6] = ["note", "wiki", "events", "tasks", "wikis", "today"];
 
 /// The `{name}` placeholders in `template`, with their byte ranges. Braces
 /// around anything other than a lowercase name are plain text.
@@ -97,7 +110,7 @@ pub fn check_template(template: &str) -> Result<(), String> {
         .find(|(_, _, name)| !PLACEHOLDERS.contains(name))
     {
         Some((_, _, name)) => Err(format!(
-            "unknown placeholder {{{name}}}; use {{note}}, {{wiki}}, {{events}}, {{tasks}} or {{today}}"
+            "unknown placeholder {{{name}}}; use {{note}}, {{wiki}}, {{events}}, {{tasks}}, {{wikis}} or {{today}}"
         )),
         None => Ok(()),
     }
@@ -271,7 +284,7 @@ pub fn build(profile: &Profile, snapshot: &Snapshot, note: &str) -> Result<Promp
         "note" => full(note),
         "wiki" => full(&wiki),
         "events" => list.clone(),
-        "tasks" => String::new(),
+        "tasks" | "wikis" => String::new(),
         "today" => snapshot.today.to_string(),
         other => format!("{{{other}}}"),
     });
@@ -295,7 +308,7 @@ pub fn task(
         "note" => full(note),
         "wiki" => wiki.map_or_else(|| "none (inbox)".to_string(), full),
         "today" => today.to_string(),
-        "events" | "tasks" => String::new(),
+        "events" | "tasks" | "wikis" => String::new(),
         other => format!("{{{other}}}"),
     })
 }
@@ -326,9 +339,50 @@ pub fn tasks(
     render(&profile.ai.tasks_prompt, |name| match name {
         "tasks" => list.clone(),
         "today" => today.to_string(),
-        "note" | "wiki" | "events" => String::new(),
+        "note" | "wiki" | "events" | "wikis" => String::new(),
         other => format!("{{{other}}}"),
     })
+}
+
+/// The prompt for every dossier with unprocessed events (`ai.wikis_prompt`)
+/// and the wikis it covers, most events first. Only wikis below
+/// `folders.dossiers` count, so contacts keep their own prompt: one line per wiki in `{wikis}`,
+/// with absolute paths under the snapshot's base. `None` when nothing waits.
+pub fn wikis(profile: &Profile, snapshot: &Snapshot) -> Option<(String, Vec<Backlog>)> {
+    let mut rows = backlog(profile, snapshot);
+    let root = profile.folders.dossiers.trim_matches('/');
+    if !root.is_empty() {
+        rows.retain(|b| {
+            b.wiki
+                .strip_prefix(root)
+                .is_some_and(|rest| rest.starts_with('/'))
+        });
+    }
+    if rows.is_empty() {
+        return None;
+    }
+    // Stable: wikis with as many events stay in path order.
+    rows.sort_by_key(|b| std::cmp::Reverse(b.events.len()));
+    let full = |path: &str| match &snapshot.base {
+        Some(base) => format!("{}/{path}", base.trim_end_matches(['/', '\\'])),
+        None => path.to_string(),
+    };
+    let list = rows
+        .iter()
+        .map(|b| {
+            let n = b.events.len();
+            let noun = if n == 1 { "event" } else { "events" };
+            format!("- {} ({n} {noun})", full(&b.wiki))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let text = render(&profile.ai.wikis_prompt, |name| match name {
+        "wikis" => list.clone(),
+        "today" => snapshot.today.to_string(),
+        "note" | "wiki" | "events" | "tasks" => String::new(),
+        other => format!("{{{other}}}"),
+    });
+    Some((text, rows))
 }
 
 #[cfg(test)]
@@ -575,6 +629,40 @@ mod tests {
         assert_eq!(
             tasks(&own, None, &list[..1], "2026-12-14"),
             "Do:\n- dossiers/house/20261201-fix/20261201-fix.md (dossier: dossiers/house/house.md)"
+        );
+    }
+
+    #[test]
+    fn wikis_prompt_lists_every_wiki_with_waiting_events() {
+        let done = "---\nwiki_status: processed\nwiki_processed_on: 2026-12-01\n---\n";
+        let s = snap(&[
+            (SUB, "# Quote\n"),
+            (E1, "# Offer\n"),
+            (E2, "# Call\n"),
+            (E3, done),
+        ]);
+        let p = Profile::default();
+        let (text, rows) = wikis(&p, &s).unwrap();
+        assert!(text.contains(
+            "\n- /vault/dossiers/house/house.md (2 events)\n- /vault/dossiers/house/roof/roof.md (1 event)\n"
+        ));
+        assert_eq!(
+            rows.iter().map(|b| b.events.len()).collect::<Vec<_>>(),
+            [2, 1]
+        );
+        assert!(wikis(&p, &snap(&[(E3, done)])).is_none());
+        // A wiki outside the dossiers folder keeps its own prompt.
+        let mut elsewhere = Profile::default();
+        elsewhere.folders.dossiers = "projects".into();
+        assert!(!backlog(&elsewhere, &s).is_empty());
+        assert!(wikis(&elsewhere, &s).is_none());
+        assert!(Profile::from_toml("[ai]\nwikis_prompt = \"Do {wiki}\"\n").is_err());
+        let own = Profile::from_toml("[ai]\nwikis_prompt = \"Do:\\n{wikis}\"\n").unwrap();
+        assert!(
+            wikis(&own, &s)
+                .unwrap()
+                .0
+                .starts_with("Do:\n- /vault/dossiers/house/house.md")
         );
     }
 

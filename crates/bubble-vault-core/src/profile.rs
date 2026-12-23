@@ -429,6 +429,8 @@ pub struct Ai {
     pub task_prompt: String,
     /// The prompt for a group of tasks, from a group in the task cockpit.
     pub tasks_prompt: String,
+    /// The prompt for every dossier with unprocessed events at once.
+    pub wikis_prompt: String,
 }
 
 impl Default for Ai {
@@ -438,6 +440,7 @@ impl Default for Ai {
             event_prompt: crate::prompt::EVENT_PROMPT.into(),
             task_prompt: crate::prompt::TASK_PROMPT.into(),
             tasks_prompt: crate::prompt::TASKS_PROMPT.into(),
+            wikis_prompt: crate::prompt::WIKIS_PROMPT.into(),
         }
     }
 }
@@ -840,6 +843,11 @@ impl Profile {
             .map_err(|e| format!("ai.tasks_prompt: {e}"))?;
         if !self.ai.tasks_prompt.contains("{tasks}") {
             return Err("ai.tasks_prompt: the prompt needs {tasks}, the list of tasks".into());
+        }
+        crate::prompt::check_template(&self.ai.wikis_prompt)
+            .map_err(|e| format!("ai.wikis_prompt: {e}"))?;
+        if !self.ai.wikis_prompt.contains("{wikis}") {
+            return Err("ai.wikis_prompt: the prompt needs {wikis}, the list of dossiers".into());
         }
         Ok(())
     }

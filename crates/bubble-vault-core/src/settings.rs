@@ -126,7 +126,8 @@ fn kind(key: &str) -> Option<Kind> {
         "links.aliases" => Kind::Aliases,
         "naming.event_package" | "naming.folder_notes" | "layers.adopt_bubble" => Kind::Flag,
         "tasks.id_pattern" | "layers.raw_id_pattern" => Kind::IdPattern,
-        "ai.wiki_prompt" | "ai.event_prompt" | "ai.task_prompt" | "ai.tasks_prompt" => Kind::Prompt,
+        "ai.wiki_prompt" | "ai.event_prompt" | "ai.task_prompt" | "ai.tasks_prompt"
+        | "ai.wikis_prompt" => Kind::Prompt,
         "activity.day_callout" | "activity.message_callout" => Kind::Callout,
         "tasks.field" | "tasks.plan_field" | "tasks.deadline_field" | "tasks.code_field" => {
             Kind::Field
@@ -208,6 +209,7 @@ pub fn values(p: &Profile) -> Vec<(String, Setting)> {
         ("ai.event_prompt", text(&p.ai.event_prompt)),
         ("ai.task_prompt", text(&p.ai.task_prompt)),
         ("ai.tasks_prompt", text(&p.ai.tasks_prompt)),
+        ("ai.wikis_prompt", text(&p.ai.wikis_prompt)),
         (
             "templates.project_meta",
             Setting::List(p.templates.project_meta.clone()),
@@ -351,6 +353,9 @@ fn clean(key: &str, value: Setting, profile: &Profile) -> Result<Value, SettingE
                     .map_err(|e| bad(key, &e)),
                 Kind::Prompt if key == "ai.tasks_prompt" && !text.contains("{tasks}") => {
                     Err(bad(key, "the prompt needs {tasks}, the list of tasks"))
+                }
+                Kind::Prompt if key == "ai.wikis_prompt" && !text.contains("{wikis}") => {
+                    Err(bad(key, "the prompt needs {wikis}, the list of dossiers"))
                 }
                 Kind::Prompt => crate::prompt::check_template(text)
                     .map(|()| Value::from(text))
@@ -667,6 +672,10 @@ mod tests {
             err("ai.tasks_prompt", text("Do {note}")),
             SettingError::BadValue { .. }
         ));
+        assert!(matches!(
+            err("ai.wikis_prompt", text("Do {wiki}")),
+            SettingError::BadValue { .. }
+        ));
         // A prompt is stored as typed, trailing line break included.
         let kept = set("", "ai.event_prompt", text("  Do {note}\n")).unwrap();
         let p = Profile::from_toml(&kept).unwrap();
@@ -753,7 +762,7 @@ mod tests {
     #[test]
     fn values_cover_every_setting() {
         let list = values(&Profile::default());
-        assert_eq!(list.len(), 36 + RULE_IDS.len());
+        assert_eq!(list.len(), 37 + RULE_IDS.len());
         for (key, _) in &list {
             assert!(kind(key).is_some(), "{key}");
         }
