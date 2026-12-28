@@ -10,7 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- Bubbles that Fix and Note to Bubbles put under an earlier day no longer show `—` for their time: without a time in the text they get the time of the run (#387).
+- Bubbles that Fix and Note to Bubbles put under an earlier day no longer show `—` for their time: they get the time of the run (a section of a daily note keeps the time its first line starts with) (#387).
 
 ## [2.24.0] - 2026-12-23
 
