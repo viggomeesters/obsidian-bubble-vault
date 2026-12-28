@@ -2399,6 +2399,8 @@ class NotePanel extends Component {
 			if (iconName) setIcon(b.createSpan({ cls: "bv-np-icon" }), iconName);
 			b.createSpan({ cls: "bv-np-text", text: label });
 			setTooltip(b, hint);
+			// The name a screen reader hears holds the text on the button.
+			b.setAttr("aria-label", hint.startsWith(label) ? hint : `${label}: ${hint}`);
 			b.addEventListener("click", run);
 			return b;
 		};
@@ -2585,7 +2587,7 @@ class NotePanel extends Component {
 		}
 		// One action needs no menu.
 		const [only] = more;
-		if (only && more.length === 1 && !bar.hasChildNodes()) {
+		if (only && more.length === 1) {
 			button(bar, "bv-np-button", only.icon, only.label, only.label, only.run);
 			return;
 		}

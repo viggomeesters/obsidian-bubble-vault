@@ -262,7 +262,12 @@ export class FinderView extends ItemView {
 
 		const cache = this.app.metadataCache;
 		const vault = this.app.vault;
-		this.registerEvent(cache.on("changed", () => this.refresh()));
+		this.registerEvent(
+			cache.on("changed", (file) => {
+				if (file === this.app.workspace.getActiveFile()) void this.drawNoteHead();
+				this.refresh();
+			}),
+		);
 		this.registerEvent(this.app.workspace.on("file-open", () => void this.drawNoteHead()));
 		this.registerEvent(vault.on("create", () => this.refresh()));
 		this.registerEvent(vault.on("delete", () => this.refresh()));
@@ -586,7 +591,8 @@ export class FinderView extends ItemView {
 		const el = this.noteHeadEl;
 		el.empty();
 		if (head) setIcon(el.createSpan({ cls: "bv-cockpit-icon" }), head.icon);
-		el.createSpan({ cls: "bv-cockpit-note-title", text: head?.title ?? text.noNoteOpen });
+		const title = head?.title ?? text.noNoteOpen;
+		setTooltip(el.createSpan({ cls: "bv-cockpit-note-title", text: title }), title);
 		if (head) el.createSpan({ cls: "bv-cockpit-note-kind", text: head.kind });
 	}
 
