@@ -2048,15 +2048,50 @@
 
 .bv-cockpit-view .bv-cockpit-process {
   margin-left: auto;
-  padding: 0 var(--size-4-2);
+  /* As high as the badges in the rows below. */
   height: auto;
-  min-height: var(--size-4-6);
+  min-height: 0;
+  padding: 1px var(--size-4-2);
+  border-radius: var(--radius-l);
+  box-shadow: none;
   font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  line-height: inherit;
+  transition: filter 80ms, transform 80ms;
+}
+
+.is-phone .bv-cockpit-view .bv-cockpit-process {
+  min-height: 32px;
+  padding: 0 var(--size-4-3);
 }
 
 .bv-cockpit-view .bv-cockpit-process:not(:disabled) {
   background-color: var(--bv-cockpit-accent);
   color: var(--text-on-accent);
+}
+
+.bv-cockpit-view .bv-cockpit-process:not(:disabled):hover {
+  filter: brightness(1.1);
+}
+
+.bv-cockpit-view .bv-cockpit-process.is-pressed:not(:disabled) {
+  filter: brightness(0.75);
+  transform: scale(0.94);
+}
+
+.bv-cockpit-view .bv-cockpit-process.is-busy {
+  opacity: 0.6;
+}
+
+/* The item Process opened lights up for a moment. */
+.bv-cockpit-item.is-picked {
+  animation: bv-cockpit-picked 1.2s ease-out;
+}
+
+@keyframes bv-cockpit-picked {
+  from {
+    background-color: color-mix(in srgb, var(--bv-cockpit-accent) 45%, transparent);
+  }
 }
 
 .bv-cockpit-chips {

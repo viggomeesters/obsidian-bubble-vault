@@ -768,18 +768,18 @@ export default class BubbleVaultPlugin extends Plugin {
 	 * Copy one prompt that processes the unprocessed events of every dossier,
 	 * for the command and the button of both cockpits.
 	 */
-	async aiPromptAll(): Promise<void> {
+	async aiPromptAll(): Promise<boolean> {
 		// Reading the events can take a moment: a second click waits for nothing.
-		if (this.promptingAll) return;
+		if (this.promptingAll) return false;
 		this.promptingAll = true;
 		try {
 			const profile = await this.profile();
-			if (!profile) return;
+			if (!profile) return false;
 			const nl = core.profileSettings(profile.toml).values.locale === "nl";
 			const built = await wikisPrompt(this.app, profile.toml);
 			if (!built.text) {
 				new Notice(nl ? "Geen dossier heeft onverwerkte events." : "No dossier has unprocessed events.");
-				return;
+				return false;
 			}
 			await navigator.clipboard.writeText(built.text);
 			const { wikis, events } = built;
@@ -788,8 +788,10 @@ export default class BubbleVaultPlugin extends Plugin {
 					? `Prompt gekopieerd (${events} ${events === 1 ? "event" : "events"} in ${wikis} ${wikis === 1 ? "dossier" : "dossiers"})`
 					: `Prompt copied (${events} ${events === 1 ? "event" : "events"} in ${wikis} ${wikis === 1 ? "dossier" : "dossiers"})`,
 			);
+			return true;
 		} catch (error) {
 			fail(error);
+			return false;
 		} finally {
 			this.promptingAll = false;
 		}
