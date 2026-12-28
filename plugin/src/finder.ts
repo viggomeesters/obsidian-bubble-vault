@@ -22,6 +22,7 @@ import {
 	type Findable,
 	type InboxKind,
 	parseTools,
+	pluginIcons,
 	search,
 	shortPath,
 	splitDossiers,
@@ -131,8 +132,8 @@ interface Commands {
 		commands?: Record<string, { name: string; icon?: string }>;
 		executeCommandById(id: string): boolean;
 	};
+	workspace: { leftRibbon?: { items?: { id: string; icon: string }[] } };
 }
-
 
 /** One event under a dossier, and in the search. */
 interface EventRow extends Findable {
@@ -606,15 +607,21 @@ export class FinderView extends ItemView {
 		capture("bookmark", text.capture.bookmark, text.captureBookmark, () => void this.plugin.bookmark());
 	}
 
-	/** The tools of the settings, in one row; nothing when there are none. */
+	/** The tools of the settings, each an icon over its label; nothing when there are none. */
 	private drawTools(): void {
 		const text = this.model?.text ?? TEXT.en;
 		const el = this.toolsEl;
 		el.empty();
 		const tools = parseTools(this.plugin.finder.tools);
 		el.toggle(tools.length > 0);
-		el.createSpan({ cls: "bv-cockpit-tools-label", text: text.tools });
-		const commands = (this.app as unknown as Commands).commands;
+		el.setAttrs({ role: "group", "aria-label": text.tools });
+		const internals = this.app as unknown as Commands;
+		const commands = internals.commands;
+		const ribbon = internals.workspace.leftRibbon?.items ?? [];
+		const views: { type: string; icon: string }[] = [];
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			views.push({ type: leaf.view.getViewType(), icon: leaf.view.getIcon() });
+		});
 		for (const tool of tools) {
 			const known = commands?.commands?.[tool.command];
 			const b = el.createEl("button", {
@@ -623,11 +630,15 @@ export class FinderView extends ItemView {
 			});
 			b.toggleClass("is-missing", !known);
 			// A misspelt icon name would leave an empty button: take the first that exists.
-			const icon = known ? [tool.icon, known.icon].find((i) => i && getIcon(i)) : "circle-alert";
-			// A command without an icon shows the first letter of its label.
-			if (icon) setIcon(b, icon);
-			else b.createSpan({ cls: "bv-cockpit-tool-letter", text: (tool.label || tool.command).charAt(0).toUpperCase() });
-			setTooltip(b, known ? tool.label : `${tool.label} (${text.missing})`);
+			const icon = known
+				? [tool.icon, known.icon, ...pluginIcons(tool.command, ribbon, views)].find((i) => i && getIcon(i))
+				: "circle-alert";
+			// Without any icon: the first letter of the label.
+			const mark = b.createSpan({ cls: "bv-cockpit-tool-icon" });
+			if (icon) setIcon(mark, icon);
+			else mark.createSpan({ cls: "bv-cockpit-tool-letter", text: tool.label.charAt(0).toUpperCase() });
+			b.createSpan({ cls: "bv-cockpit-tool-label", text: tool.label });
+			setTooltip(b, known ? known.name : `${tool.label} (${text.missing})`);
 			b.addEventListener("click", () => {
 				const now = commands?.commands?.[tool.command];
 				if (!now) new Notice(text.noCommand(tool.command));

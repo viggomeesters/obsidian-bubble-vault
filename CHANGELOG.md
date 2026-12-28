@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- Cockpit: the open note's panel is calmer. Its heading is the note's title and kind; a check is changed by a click on its own value (the dossier, the status, the plan date, *Check and fix*); one main action, *Process with AI* or *Pick up with AI*, stands out, with the next item to add beside it and the other actions by name in a ⋯ menu. Capture (*Note*, *Task*, *Bookmark*) carries text, and the tools of the settings have a row of their own below the note. For CSS snippets: `.bv-np-chip`, `.bv-np-warn`, `.bv-np-empty` and `.bv-cockpit-tools-rule` are gone, the capture buttons are no longer a `.bv-cockpit-tool`; see the class list in the Cockpit docs (#385).
+- Cockpit: the open note's panel is calmer. Its heading is the note's title and kind; a check is changed by a click on its own value (the dossier, the status, the plan date, *Check and fix*); one main action, *Process with AI* or *Pick up with AI*, stands out, with the next item to add beside it and the other actions by name in a ⋯ menu. Capture (*Note*, *Task*, *Bookmark*) carries text, and the tools of the settings are tiles below the note, each with its label under the icon. A tool whose command has no icon takes the one its plugin uses on the ribbon or on an open view, instead of a letter. For CSS snippets: `.bv-np-chip`, `.bv-np-warn`, `.bv-np-empty` and `.bv-cockpit-tools-rule` are gone, the capture buttons are no longer a `.bv-cockpit-tool`; see the class list in the Cockpit docs (#385).
 
 ## [2.24.0] - 2026-12-23
 

@@ -58,7 +58,7 @@ interface FinderHost extends Plugin {
 const COCKPIT_HEADING = "Cockpit";
 const STARTUP_DESC = "Open the Cockpit view in the left sidebar when Obsidian starts.";
 const TOOLS_DESC =
-	"Small icon buttons under the Cockpit's search that run a command of any plugin. One per line: command id | label | icon (label and icon optional; the icon is a Lucide name, else the command's own). Add command picks one by name.";
+	"Tiles in the Cockpit, below the open note, that run a command of any plugin. One per line: command id | label | icon (label and icon optional; the icon is a Lucide name, else the command's or its plugin's own). Add command picks one by name.";
 const COCKPIT_DESC =
 	"The Cockpit view (command Open cockpit) shows tool buttons, search, the open note's panel, the inbox and the dossiers with open work. These settings are kept by the plugin, not in the profile.";
 
