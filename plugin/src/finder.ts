@@ -209,6 +209,7 @@ export class FinderView extends ItemView {
 
 	async onOpen(): Promise<void> {
 		this.stopped = false;
+		this.processing = "idle";
 		const root = this.contentEl;
 		root.empty();
 		root.addClass("bv-cockpit-view");
@@ -499,8 +500,12 @@ export class FinderView extends ItemView {
 			this.openNote(first.file, e);
 			// Point it out in the list, also when the note was open already.
 			const row = list.children[shown.indexOf(first)];
-			row?.removeClass("is-picked");
-			window.requestAnimationFrame(() => row?.addClass("is-picked"));
+			if (!row?.instanceOf(HTMLElement)) return;
+			row.removeClass("is-picked");
+			// Reading the width makes a second press start the animation again.
+			void row.offsetWidth;
+			row.addClass("is-picked");
+			row.addEventListener("animationend", () => row.removeClass("is-picked"), { once: true });
 		});
 		if (!inbox.length) {
 			body.createDiv({ cls: "bv-cockpit-empty", text: text.inboxEmpty });
