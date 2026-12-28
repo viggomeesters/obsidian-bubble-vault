@@ -140,14 +140,14 @@ export function shortPath(path: string, root: string): string {
 export interface Tool {
 	command: string;
 	label: string;
-	/** A Lucide icon name; "" for the command's own icon. */
+	/** A Lucide icon name; "" for the command's or its plugin's own icon. */
 	icon: string;
 }
 
 /**
  * The tool buttons from the settings text: one per line, `command-id |
  * Label | icon`. Label and icon may be left out: the label is then the
- * command id, the icon the command's own. Empty lines and lines starting
+ * command id, the icon the command's or its plugin's own. Empty lines and lines starting
  * with `#` are skipped.
  */
 export function parseTools(text: string): Tool[] {
@@ -160,6 +160,23 @@ export function parseTools(text: string): Tool[] {
 		out.push({ command, label: label || command, icon });
 	}
 	return out;
+}
+
+/**
+ * The icons the plugin of `command` shows elsewhere, best first: its ribbon
+ * buttons (id `plugin-id:title`), then its open views (a type that is the
+ * plugin id, or starts with it). For a command without an icon of its own.
+ */
+export function pluginIcons(
+	command: string,
+	ribbon: { id: string; icon: string }[],
+	views: { type: string; icon: string }[],
+): string[] {
+	const plugin = command.split(":")[0] ?? "";
+	return [
+		...ribbon.filter((r) => r.id.startsWith(`${plugin}:`)),
+		...views.filter((v) => v.type === plugin || v.type.startsWith(`${plugin}-`)),
+	].map((i) => i.icon);
 }
 
 /** What the cockpit view keeps in the plugin's data. */

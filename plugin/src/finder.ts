@@ -22,6 +22,7 @@ import {
 	type Findable,
 	type InboxKind,
 	parseTools,
+	pluginIcons,
 	search,
 	shortPath,
 	splitDossiers,
@@ -52,7 +53,7 @@ const EVENT_ROWS = 50;
 const TEXT = {
 	en: {
 		title: "Cockpit",
-		note: "Bubble Vault",
+		noNoteOpen: "No note open",
 		search: "Find event or dossier",
 		noHits: "Nothing found.",
 		moreHits: (n: number) => `${n} more; type more to narrow down.`,
@@ -78,6 +79,7 @@ const TEXT = {
 		noCommand: (id: string) => `Bubble Vault: no command "${id}". Is its plugin on?`,
 		cannotRun: (name: string) => `Bubble Vault: "${name}" cannot run here; it may need an open note.`,
 		missing: "command not found",
+		capture: { note: "Note", task: "Task", bookmark: "Bookmark" },
 		captureNote: "Quick note",
 		captureTask: "Quick task",
 		captureBookmark: "Quick bookmark",
@@ -87,7 +89,7 @@ const TEXT = {
 	},
 	nl: {
 		title: "Cockpit",
-		note: "Bubble Vault",
+		noNoteOpen: "Geen notitie open",
 		search: "Zoek event of dossier",
 		noHits: "Niets gevonden.",
 		moreHits: (n: number) => `Nog ${n}; typ verder om te verfijnen.`,
@@ -113,6 +115,7 @@ const TEXT = {
 		noCommand: (id: string) => `Bubble Vault: geen commando "${id}". Staat de plugin aan?`,
 		cannotRun: (name: string) => `Bubble Vault: "${name}" kan hier niet; het vraagt misschien een open note.`,
 		missing: "commando niet gevonden",
+		capture: { note: "Note", task: "Taak", bookmark: "Bookmark" },
 		captureNote: "Snelle note",
 		captureTask: "Snelle taak",
 		captureBookmark: "Snelle bookmark",
@@ -129,8 +132,8 @@ interface Commands {
 		commands?: Record<string, { name: string; icon?: string }>;
 		executeCommandById(id: string): boolean;
 	};
+	workspace: { leftRibbon?: { items?: { id: string; icon: string }[] } };
 }
-
 
 /** One event under a dossier, and in the search. */
 interface EventRow extends Findable {
@@ -171,7 +174,10 @@ export class FinderView extends ItemView {
 	private bodyEl!: HTMLElement;
 	private toolsEl!: HTMLElement;
 	private footerEl!: HTMLElement;
-	private noteLabel!: HTMLElement;
+	private captureEl!: HTMLElement;
+	/** The heading of the note panel: the open note's icon, title and kind. */
+	private noteHeadEl!: HTMLElement;
+	private noteHeads = 0;
 	private readonly refresh = debounce(() => void this.render(), 800, true);
 
 	constructor(
@@ -218,15 +224,16 @@ export class FinderView extends ItemView {
 			}
 		});
 		this.hitsEl = root.createDiv({ cls: "bv-cockpit-hits" });
-		this.toolsEl = root.createDiv({ cls: "bv-cockpit-tools" });
-		this.drawTools();
+		this.captureEl = root.createDiv({ cls: "bv-cockpit-capture-bar" });
+		this.drawCapture();
 		// The vault's CSS puts its logo here (and may move it with `order`); the plugin draws nothing in it.
 		root.createDiv({ cls: "bv-cockpit-header" });
 		// The open note's panel, as in the Bubble Vault sidebar, folded on request.
 		const note = root.createDiv({ cls: "bv-cockpit-note" });
 		const toggle = note.createEl("button", { cls: "bv-cockpit-note-toggle" });
 		setIcon(toggle.createSpan({ cls: "bv-cockpit-chevron" }), "chevron-right");
-		this.noteLabel = toggle.createSpan({ cls: "bv-cockpit-section-title", text: TEXT.en.note });
+		this.noteHeadEl = toggle.createSpan({ cls: "bv-cockpit-note-head" });
+		void this.drawNoteHead();
 		const panel = note.createDiv({ cls: "bv-cockpit-note-body" });
 		// A folded panel is unloaded, so it listens to nothing and draws nothing.
 		let child: Component | null = null;
@@ -247,13 +254,21 @@ export class FinderView extends ItemView {
 			fold();
 			void this.plugin.saveFinder(false);
 		});
+		this.toolsEl = root.createDiv({ cls: "bv-cockpit-tools" });
+		this.drawTools();
 		this.bodyEl = root.createDiv({ cls: "bv-cockpit-body" });
 		// The profile in use and the vault checks, below everything else.
 		this.footerEl = root.createDiv({ cls: "bv-cockpit-footer" });
 
 		const cache = this.app.metadataCache;
 		const vault = this.app.vault;
-		this.registerEvent(cache.on("changed", () => this.refresh()));
+		this.registerEvent(
+			cache.on("changed", (file) => {
+				if (file === this.app.workspace.getActiveFile()) void this.drawNoteHead();
+				this.refresh();
+			}),
+		);
+		this.registerEvent(this.app.workspace.on("file-open", () => void this.drawNoteHead()));
 		this.registerEvent(vault.on("create", () => this.refresh()));
 		this.registerEvent(vault.on("delete", () => this.refresh()));
 		this.registerEvent(vault.on("rename", () => this.refresh()));
@@ -285,7 +300,8 @@ export class FinderView extends ItemView {
 		const text = this.model.text;
 		this.searchEl.placeholder = text.search;
 		this.searchEl.setAttr("aria-label", text.search);
-		this.noteLabel.setText(text.note);
+		void this.drawNoteHead();
+		this.drawCapture();
 		this.drawTools();
 		this.drawHits();
 		this.drawBody();
@@ -566,27 +582,52 @@ export class FinderView extends ItemView {
 			this.link(events, "bv-cockpit-more", wiki, text.moreEvents(row.events.length - EVENT_ROWS), "", "more-horizontal");
 	}
 
-	/**
-	 * The tool buttons in one compact row under the search field: capture
-	 * first (note, task, bookmark), then the tools of the settings.
-	 */
+	/** The open note's title and kind, also while its panel is folded. */
+	private async drawNoteHead(): Promise<void> {
+		const run = ++this.noteHeads;
+		const head = await this.plugin.noteHead();
+		if (this.stopped || run !== this.noteHeads) return;
+		const text = this.model?.text ?? TEXT.en;
+		const el = this.noteHeadEl;
+		el.empty();
+		if (head) setIcon(el.createSpan({ cls: "bv-cockpit-icon" }), head.icon);
+		const title = head?.title ?? text.noNoteOpen;
+		setTooltip(el.createSpan({ cls: "bv-cockpit-note-title", text: title }), title);
+		if (head) el.createSpan({ cls: "bv-cockpit-note-kind", text: head.kind });
+	}
+
+	/** Capture into the vault: a note, a task or a bookmark, one click each. */
+	private drawCapture(): void {
+		const text = this.model?.text ?? TEXT.en;
+		const el = this.captureEl;
+		el.empty();
+		const capture = (icon: string, label: string, hint: string, run: () => void) => {
+			const b = el.createEl("button", { cls: "bv-cockpit-capture" });
+			setIcon(b.createSpan({ cls: "bv-np-icon" }), icon);
+			b.createSpan({ cls: "bv-np-text", text: label });
+			setTooltip(b, hint);
+			b.addEventListener("click", run);
+		};
+		capture("sticky-note", text.capture.note, text.captureNote, () => void this.plugin.capture(false));
+		capture("square-check", text.capture.task, text.captureTask, () => void this.plugin.capture(true));
+		capture("bookmark", text.capture.bookmark, text.captureBookmark, () => void this.plugin.bookmark());
+	}
+
+	/** The tools of the settings, each an icon over its label; nothing when there are none. */
 	private drawTools(): void {
 		const text = this.model?.text ?? TEXT.en;
 		const el = this.toolsEl;
 		el.empty();
 		const tools = parseTools(this.plugin.finder.tools);
-		el.setAttr("aria-label", text.tools);
-		const capture = (icon: string, label: string, run: () => void) => {
-			const b = el.createEl("button", { cls: "bv-cockpit-tool bv-cockpit-capture clickable-icon" });
-			setIcon(b, icon);
-			setTooltip(b, label);
-			b.addEventListener("click", run);
-		};
-		capture("sticky-note", text.captureNote, () => void this.plugin.capture(false));
-		capture("square-check", text.captureTask, () => void this.plugin.capture(true));
-		capture("bookmark", text.captureBookmark, () => void this.plugin.bookmark());
-		if (tools.length) el.createSpan({ cls: "bv-cockpit-tools-rule" });
-		const commands = (this.app as unknown as Commands).commands;
+		el.toggle(tools.length > 0);
+		el.setAttrs({ role: "group", "aria-label": text.tools });
+		const internals = this.app as unknown as Commands;
+		const commands = internals.commands;
+		const ribbon = internals.workspace.leftRibbon?.items ?? [];
+		const views: { type: string; icon: string }[] = [];
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			views.push({ type: leaf.view.getViewType(), icon: leaf.view.getIcon() });
+		});
 		for (const tool of tools) {
 			const known = commands?.commands?.[tool.command];
 			const b = el.createEl("button", {
@@ -595,11 +636,15 @@ export class FinderView extends ItemView {
 			});
 			b.toggleClass("is-missing", !known);
 			// A misspelt icon name would leave an empty button: take the first that exists.
-			const icon = known ? [tool.icon, known.icon].find((i) => i && getIcon(i)) : "circle-alert";
-			// A command without an icon shows the first letter of its label.
-			if (icon) setIcon(b, icon);
-			else b.createSpan({ cls: "bv-cockpit-tool-letter", text: (tool.label || tool.command).charAt(0).toUpperCase() });
-			setTooltip(b, known ? tool.label : `${tool.label} (${text.missing})`);
+			const icon = known
+				? [tool.icon, known.icon, ...pluginIcons(tool.command, ribbon, views)].find((i) => i && getIcon(i))
+				: "circle-alert";
+			// Without any icon: the first letter of the label.
+			const mark = b.createSpan({ cls: "bv-cockpit-tool-icon" });
+			if (icon) setIcon(mark, icon);
+			else mark.createSpan({ cls: "bv-cockpit-tool-letter", text: tool.label.charAt(0).toUpperCase() });
+			b.createSpan({ cls: "bv-cockpit-tool-label", text: tool.label });
+			setTooltip(b, known ? known.name : `${tool.label} (${text.missing})`);
 			b.addEventListener("click", () => {
 				const now = commands?.commands?.[tool.command];
 				if (!now) new Notice(text.noCommand(tool.command));

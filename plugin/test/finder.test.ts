@@ -5,6 +5,7 @@ import {
 	inboxKind,
 	matches,
 	parseTools,
+	pluginIcons,
 	search,
 	shortPath,
 	splitDossiers,
@@ -93,6 +94,14 @@ test("parseTools: id | label | icon per line, comments and blanks skipped", () =
 			{ command: "x:y", label: "Y", icon: "" },
 		],
 	);
+});
+
+test("pluginIcons: the plugin's ribbon icon, then its open view, never another plugin's", () => {
+	const ribbon = [{ id: "money-extra:Open", icon: "x" }, { id: "money:Open", icon: "wallet" }];
+	const views = [{ type: "money-dashboard", icon: "coins" }, { type: "moneybox", icon: "y" }, { type: "recent", icon: "clock" }];
+	assert.deepEqual(pluginIcons("money:open", ribbon, views), ["wallet", "coins"]);
+	assert.deepEqual(pluginIcons("recent:show", ribbon, views), ["clock"]);
+	assert.deepEqual(pluginIcons("other:show", ribbon, views), []);
 });
 
 test("finderSettings: defaults, and values of the wrong type are ignored", () => {
