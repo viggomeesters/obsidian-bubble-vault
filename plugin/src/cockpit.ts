@@ -62,7 +62,7 @@ import {
 	gatherTasks,
 	type InboxItem,
 	inboxItems,
-	isEventPackage,
+	isFolderNote,
 	isTask,
 	ownerTitle,
 } from "./gather.ts";
@@ -305,6 +305,9 @@ class Cockpit {
 	private folded = new Set<string>(["later", "backlog", "recent"]);
 	private redraw: Redraw | null = null;
 	private readonly notes = new ShownNotes();
+	/** The closed tasks of the last draw, and the one changed last. */
+	private done = new Set<string>();
+	private newestDone: string | null = null;
 	private stopped = false;
 	private area: Area = "tasks";
 	private logFilter: LogFilter = "all";
@@ -379,19 +382,25 @@ class Cockpit {
 		const changed = cache.on("changed", (file, _data, meta) => {
 			// The Log and the opened details show text of the note as well.
 			const shows = this.notes.changed(file, meta);
-			if (!shows && this.area !== "log" && !this.opened.has(file.path)) return;
+			// Recently closed is in the order of the last change.
+			const moves = this.done.has(file.path) && file.path !== this.newestDone;
+			if (!shows && !moves && this.area !== "log" && !this.opened.has(file.path)) return;
 			if (
 				this.shown.has(file.path) ||
 				inInbox(file.path) ||
 				isTask(meta.frontmatter) ||
-				isEventPackage(file)
+				isFolderNote(file.path)
 			)
 				redraw.request();
+		});
+		// A file added to an inbox package can change its kind.
+		const created = vault.on("create", (file) => {
+			if (inInbox(file.path)) redraw.request();
 		});
 		const deleted = vault.on("delete", (file) => {
 			this.notes.forget(file.path);
 			this.opened.delete(file.path);
-			if (this.shown.has(file.path) || inInbox(file.path) || isEventPackage(file)) redraw.request();
+			if (this.shown.has(file.path) || inInbox(file.path) || isFolderNote(file.path)) redraw.request();
 		});
 		const renamed = vault.on("rename", (file, old) => {
 			this.notes.forget(old);
@@ -402,7 +411,7 @@ class Cockpit {
 				inInbox(old) ||
 				inInbox(file.path) ||
 				(file instanceof TFile &&
-					(isEventPackage(file) || isTask(cache.getFileCache(file)?.frontmatter)))
+					(isFolderNote(file.path) || isTask(cache.getFileCache(file)?.frontmatter)))
 			)
 				redraw.request();
 		});
@@ -412,11 +421,17 @@ class Cockpit {
 		register(() => {
 			this.app.workspace.offref(fileOpened);
 			cache.offref(changed);
+			vault.offref(created);
 			vault.offref(deleted);
 			vault.offref(renamed);
 			window.clearInterval(timer);
 		});
 		redraw.now();
+	}
+
+	/** Draw again now, or when the view shows. */
+	refresh(): void {
+		this.redraw?.now();
 	}
 
 	stop(): void {
@@ -498,6 +513,8 @@ class Cockpit {
 			);
 		}
 		this.day = today;
+		this.done = new Set(done.map((t) => t.file.path));
+		this.newestDone = done[0]?.file.path ?? null;
 		this.shown = new Set([
 			...[...open, ...closed, ...strays, ...pending].map((t) => t.file.path),
 			...inbox.flatMap((i) => (i.file ? [i.file.path] : [])),
@@ -1532,7 +1549,7 @@ export class CockpitView extends ItemView {
 			const s = state as Partial<CockpitState>;
 			if (this.cockpit) {
 				this.cockpit.state = s;
-				void this.cockpit.render();
+				this.cockpit.refresh();
 			} else this.pending = s;
 		}
 		await super.setState(state, result);
@@ -1544,6 +1561,11 @@ export class CockpitView extends ItemView {
 		this.cockpit = new Cockpit(this.plugin, root, () => this.app.workspace.requestSaveLayout());
 		this.cockpit.state = this.pending;
 		this.cockpit.start((unhook) => this.register(unhook));
+	}
+
+	/** Draw again now, or when the view shows. */
+	refresh(): void {
+		this.cockpit?.refresh();
 	}
 
 	async onClose(): Promise<void> {

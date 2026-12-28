@@ -306,6 +306,11 @@ export class FinderView extends ItemView {
 		this.contentEl.empty();
 	}
 
+	/** Draw again now, or when the view shows. */
+	refresh(): void {
+		this.redraw?.now();
+	}
+
 	/** Read the vault again and draw everything below the search field. */
 	async render(): Promise<void> {
 		if (this.stopped) return;

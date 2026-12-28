@@ -53,6 +53,8 @@ class CommandPicker extends FuzzySuggestModal<PaletteCommand> {
 interface FinderHost extends Plugin {
 	finder: FinderSettings;
 	saveFinder(): Promise<void>;
+	/** Reads the profile; a changed one redraws the open cockpits. */
+	profile(quiet?: boolean): Promise<unknown>;
 }
 
 const COCKPIT_HEADING = "Cockpit";
@@ -465,6 +467,8 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 					if (!(await adapter.exists(PROFILE_DIR)))
 						await adapter.mkdir(PROFILE_DIR);
 					await adapter.write(PROFILE_PATH, next);
+					// Reading it tells the open cockpits.
+					await this.host.profile(true);
 				}
 				error?.setText("");
 			} catch (e) {
@@ -613,6 +617,7 @@ export class BubbleVaultSettingTab extends PluginSettingTab {
 							await adapter.mkdir(PROFILE_DIR);
 						if (!(await adapter.exists(PROFILE_PATH)))
 							await adapter.write(PROFILE_PATH, core.exampleProfile());
+						await this.host.profile(true);
 						await this.redraw();
 					}),
 			);

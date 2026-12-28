@@ -30,6 +30,12 @@ export function isEventPackage(file: { path: string }): boolean {
 	return path.slice(path.lastIndexOf("/", at - 1) + 1, at) === name;
 }
 
+/** A folder note (`x/x.md`), so perhaps a wiki or an event: its title shows in the lists. */
+export function isFolderNote(path: string): boolean {
+	const [name = "", parent] = path.split("/").reverse();
+	return parent !== undefined && name === `${parent}.md`;
+}
+
 /** An event that waits to be processed into its wiki. */
 export interface CockpitEvent {
 	file: TFile;
