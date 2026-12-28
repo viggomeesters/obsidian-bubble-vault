@@ -407,6 +407,7 @@ class Cockpit {
 			// A moved or renamed task keeps its row open.
 			if (this.opened.delete(old)) this.opened.add(file.path);
 			if (
+				isFolderNote(old) ||
 				this.shown.has(old) ||
 				inInbox(old) ||
 				inInbox(file.path) ||
