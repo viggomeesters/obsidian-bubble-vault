@@ -60,6 +60,8 @@ const TEXT = {
 		inbox: "Inbox",
 		process: "Process",
 		processHint: "Open the first item",
+		processing: "Working…",
+		copied: "Copied",
 		processAllHint: "Copy one AI prompt that processes the new events of all dossiers",
 		inboxEmpty: "The inbox is empty.",
 		kinds: { mail: "Mail", recording: "Recording", note: "Note", task: "Task" } satisfies Record<
@@ -96,6 +98,8 @@ const TEXT = {
 		inbox: "Inbox",
 		process: "Verwerk",
 		processHint: "Open het eerste item",
+		processing: "Bezig…",
+		copied: "Gekopieerd",
 		processAllHint: "Kopieer één AI-prompt die de nieuwe events van alle dossiers verwerkt",
 		inboxEmpty: "De inbox is leeg.",
 		kinds: { mail: "Mail", recording: "Opname", note: "Notitie", task: "Taak" } satisfies Record<
@@ -178,6 +182,9 @@ export class FinderView extends ItemView {
 	/** The heading of the note panel: the open note's icon, title and kind. */
 	private noteHeadEl!: HTMLElement;
 	private noteHeads = 0;
+	private processEl: HTMLElement | null = null;
+	private processing: "idle" | "busy" | "copied" = "idle";
+	private copiedTimer = 0;
 	private redraw: Redraw | null = null;
 	private readonly notes = new ShownNotes();
 
@@ -202,6 +209,7 @@ export class FinderView extends ItemView {
 
 	async onOpen(): Promise<void> {
 		this.stopped = false;
+		this.processing = "idle";
 		const root = this.contentEl;
 		root.empty();
 		root.addClass("bv-cockpit-view");
@@ -303,6 +311,7 @@ export class FinderView extends ItemView {
 	async onClose(): Promise<void> {
 		this.stopped = true;
 		this.redraw?.stop();
+		window.clearTimeout(this.copiedTimer);
 		this.contentEl.empty();
 	}
 
@@ -479,12 +488,24 @@ export class FinderView extends ItemView {
 		if (this.chip && !inbox.some((i) => i.kind === this.chip)) this.chip = null;
 		const shown = this.chip ? inbox.filter((i) => i.kind === this.chip) : inbox;
 		const go = head.createEl("button", { cls: "bv-cockpit-process", text: text.process });
+		showPress(go);
 		setTooltip(go, text.processHint);
 		go.disabled = !shown.length;
 		go.addEventListener("click", (e) => {
 			const first = shown.find((i) => i.file);
-			if (first?.file) this.openNote(first.file, e);
-			else new Notice(text.noNote);
+			if (!first?.file) {
+				new Notice(text.noNote);
+				return;
+			}
+			this.openNote(first.file, e);
+			// Point it out in the list, also when the note was open already.
+			const row = list.children[shown.indexOf(first)];
+			if (!row?.instanceOf(HTMLElement)) return;
+			row.removeClass("is-picked");
+			// Reading the width makes a second press start the animation again.
+			void row.offsetWidth;
+			row.addClass("is-picked");
+			row.addEventListener("animationend", () => row.removeClass("is-picked"), { once: true });
 		});
 		if (!inbox.length) {
 			body.createDiv({ cls: "bv-cockpit-empty", text: text.inboxEmpty });
@@ -527,9 +548,11 @@ export class FinderView extends ItemView {
 	private drawDossiers(model: Model): void {
 		const { text, busy, quiet } = model;
 		const { head, body } = this.section("dossiers", text.dossiers, busy.length);
-		const go = head.createEl("button", { cls: "bv-cockpit-process", text: text.process });
-		setTooltip(go, text.processAllHint);
-		go.addEventListener("click", () => void this.plugin.aiPromptAll());
+		this.processEl = head.createEl("button", { cls: "bv-cockpit-process" });
+		showPress(this.processEl);
+		setTooltip(this.processEl, text.processAllHint);
+		this.processEl.addEventListener("click", () => void this.processAll());
+		this.drawProcess();
 		if (!busy.length) body.createDiv({ cls: "bv-cockpit-empty", text: text.allQuiet });
 		const list = body.createDiv({ cls: "bv-cockpit-dossiers" });
 		for (const row of busy) this.dossier(list, row, model);
@@ -550,6 +573,36 @@ export class FinderView extends ItemView {
 			const rest = fold.createDiv({ cls: "bv-cockpit-dossiers" });
 			for (const row of quiet) this.dossier(rest, row, model);
 		}
+	}
+
+	/** The Process button of the dossiers says what it is doing, also after a redraw. */
+	private drawProcess(): void {
+		const el = this.processEl;
+		const text = this.model?.text;
+		if (!el || !text) return;
+		const state = this.processing;
+		el.setText(state === "busy" ? text.processing : state === "copied" ? text.copied : text.process);
+		el.toggleClass("is-busy", state === "busy");
+		el.toggleClass("is-copied", state === "copied");
+		el.setAttr("aria-busy", String(state === "busy"));
+	}
+
+	private async processAll(): Promise<void> {
+		if (this.processing === "busy") return;
+		window.clearTimeout(this.copiedTimer);
+		this.processing = "busy";
+		this.drawProcess();
+		// Building the prompt holds the main thread: let the button draw first.
+		await new Promise((done) => window.setTimeout(done, 30));
+		const copied = await this.plugin.aiPromptAll();
+		if (this.stopped) return;
+		this.processing = copied ? "copied" : "idle";
+		this.drawProcess();
+		if (!copied) return;
+		this.copiedTimer = window.setTimeout(() => {
+			this.processing = "idle";
+			this.drawProcess();
+		}, 2000);
 	}
 
 	/** One dossier: a fold button with its badges, and its events when unfolded. */
@@ -684,6 +737,29 @@ export class FinderView extends ItemView {
 			});
 		}
 	}
+}
+
+/**
+ * `is-pressed` while the button is held, and long enough to see on a quick
+ * tap. Not `:active`: in Obsidian a button loses that right after the press.
+ */
+function showPress(el: HTMLElement): void {
+	let since = 0;
+	el.addEventListener("pointerdown", () => {
+		since = Date.now();
+		el.addClass("is-pressed");
+	});
+	const release = () => {
+		const press = since;
+		window.setTimeout(
+			() => {
+				if (press === since) el.removeClass("is-pressed");
+			},
+			Math.max(0, 150 - (Date.now() - since)),
+		);
+	};
+	for (const type of ["pointerup", "pointerleave", "pointercancel"] as const)
+		el.addEventListener(type, release);
 }
 
 const KIND_ICON: Record<InboxKind, string> = {
