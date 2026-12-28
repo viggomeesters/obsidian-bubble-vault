@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.25.0] - 2026-12-28
+
 ### Changed
 
 - Cockpit: the open note's panel is calmer. Its heading is the note's title and kind; a check is changed by a click on its own value (the dossier, the status, the plan date, *Check and fix*); one main action, *Process with AI* or *Pick up with AI*, stands out, with the next item to add beside it and the other actions by name in a ⋯ menu. Capture (*Note*, *Task*, *Bookmark*) carries text, and the tools of the settings are tiles below the note, each with its label under the icon. A tool whose command has no icon takes the one its plugin uses on the ribbon or on an open view, instead of a letter. For CSS snippets: `.bv-np-chip`, `.bv-np-warn`, `.bv-np-empty` and `.bv-cockpit-tools-rule` are gone, the capture buttons are no longer a `.bv-cockpit-tool`; see the class list in the Cockpit docs (#385).
@@ -490,7 +492,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.24.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.25.0...HEAD
+[2.25.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.24.0...2.25.0
 [2.24.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.23.0...2.24.0
 [2.23.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.22.1...2.23.0
 [2.22.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.22.0...2.22.1
