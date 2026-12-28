@@ -8,7 +8,7 @@
 //! starts with a time (`14:00 Call`) gets that time. A heading whose text
 //! all moved goes too; an empty heading that nothing moved from stays.
 
-use crate::activity::{ActivityError, Bubble, Provenance, Speaker, add_bubble_with};
+use crate::activity::{ActivityError, Bubble, Speaker, add_bubble};
 use crate::date::{Date, DateTime, Time};
 use crate::profile::Profile;
 
@@ -215,6 +215,7 @@ pub fn note_to_bubbles(
         loop {
             let date = day.unwrap_or(request.at.date);
             let bubble = Bubble {
+                // Without a time in the text: the time of the run.
                 at: DateTime {
                     date,
                     time: own_time.unwrap_or(request.at.time),
@@ -224,12 +225,7 @@ pub fn note_to_bubbles(
                 source: request.source,
                 text: &text,
             };
-            // Converted on another day: the hour it was written is not known.
-            let provenance = Provenance {
-                time_unknown: own_time.is_none() && date != request.at.date,
-                ..Provenance::default()
-            };
-            match add_bubble_with(profile, &out, &bubble, &provenance) {
+            match add_bubble(profile, &out, &bubble) {
                 Ok(added) => {
                     out = added;
                     break;
@@ -697,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn daily_converted_later_keeps_its_day_without_a_time() {
+    fn daily_converted_later_keeps_its_day_with_the_time_of_the_run() {
         let moved = daily(
             "## Today\n\nDone.\n\n## Plan\n\n9:15 Stand-up\n",
             "2026-12-05T10:00",
@@ -705,21 +701,21 @@ mod tests {
         .unwrap();
         assert_eq!(
             moved.note,
-            "## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> **Today**\n>\n> Done.\n>\n> *— · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> **Plan**\n>\n> 9:15 Stand-up\n>\n> *09:15 · Alex · Note to Bubbles*\n"
+            "## Activity\n\n> [!activity-day|2026-12-02] Wednesday 2 December 2026\n\n> [!activity-message|human] Alex\n> **Today**\n>\n> Done.\n>\n> *10:00 · Alex · Note to Bubbles*\n\n> [!activity-message|human] Alex\n> **Plan**\n>\n> 9:15 Stand-up\n>\n> *09:15 · Alex · Note to Bubbles*\n"
         );
         // A timeline that already runs past the day of the note: the bubble
         // joins its newest day.
         let later = "## Today\n\nMore.\n\n## Activity\n\n> [!activity-day|2026-12-04] Friday 4 December 2026\n";
         let moved = daily(later, "2026-12-05T10:00").unwrap();
         assert!(moved.note.ends_with(
-            "> [!activity-day|2026-12-04] Friday 4 December 2026\n\n> [!activity-message|human] Alex\n> **Today**\n>\n> More.\n>\n> *— · Alex · Note to Bubbles*\n"
+            "> [!activity-day|2026-12-04] Friday 4 December 2026\n\n> [!activity-message|human] Alex\n> **Today**\n>\n> More.\n>\n> *10:00 · Alex · Note to Bubbles*\n"
         ));
         // There a time in the text is not the time of the bubble.
         let moved = daily(&later.replace("More.", "8:00 More."), "2026-12-05T10:00").unwrap();
         assert!(
             moved
                 .note
-                .ends_with("> 8:00 More.\n>\n> *— · Alex · Note to Bubbles*\n")
+                .ends_with("> 8:00 More.\n>\n> *10:00 · Alex · Note to Bubbles*\n")
         );
         // A daily of a later day is written today, so New bubble keeps working.
         let moved = daily("## Plan\n\n+1:30 no time\n", "2026-11-30T09:00").unwrap();

@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Cockpit: the open note's panel is calmer. Its heading is the note's title and kind; a check is changed by a click on its own value (the dossier, the status, the plan date, *Check and fix*); one main action, *Process with AI* or *Pick up with AI*, stands out, with the next item to add beside it and the other actions by name in a ⋯ menu. Capture (*Note*, *Task*, *Bookmark*) carries text, and the tools of the settings are tiles below the note, each with its label under the icon. A tool whose command has no icon takes the one its plugin uses on the ribbon or on an open view, instead of a letter. For CSS snippets: `.bv-np-chip`, `.bv-np-warn`, `.bv-np-empty` and `.bv-cockpit-tools-rule` are gone, the capture buttons are no longer a `.bv-cockpit-tool`; see the class list in the Cockpit docs (#385).
 
+### Fixed
+
+- Bubbles that Fix and Note to Bubbles put under an earlier day no longer show `—` for their time: they get the time of the run (a section of a daily note keeps the time its first line starts with) (#387).
+
 ## [2.24.0] - 2026-12-23
 
 ### Added
