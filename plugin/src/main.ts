@@ -16,7 +16,6 @@ import {
 	TFile,
 	TFolder,
 	type WorkspaceLeaf,
-	debounce,
 	normalizePath,
 	setIcon,
 	setTooltip,
@@ -62,6 +61,7 @@ import {
 	type Dossier,
 } from "./cockpit.ts";
 import { log, logError, startLog } from "./log.ts";
+import { Redraw } from "./redraw.ts";
 import { createApi } from "./api.ts";
 import type { BubbleVaultApi } from "./apilogic.ts";
 import { minimalEdit, selectedLines, stamp } from "./diff.ts";
@@ -490,7 +490,14 @@ export default class BubbleVaultPlugin extends Plugin {
 		await this.saveData({ ...saved, cockpit: this.finder });
 		if (!redraw) return;
 		for (const leaf of this.app.workspace.getLeavesOfType(FINDER_VIEW))
-			if (leaf.view instanceof FinderView) void leaf.view.render();
+			if (leaf.view instanceof FinderView) leaf.view.refresh();
+	}
+
+	/** Draw the open cockpits again; one out of view waits until it shows. */
+	private refreshCockpits(): void {
+		for (const type of [FINDER_VIEW, COCKPIT_VIEW])
+			for (const { view } of this.app.workspace.getLeavesOfType(type))
+				if (view instanceof FinderView || view instanceof CockpitView) view.refresh();
 	}
 
 	async showSidebar(): Promise<void> {
@@ -570,6 +577,15 @@ export default class BubbleVaultPlugin extends Plugin {
 	/** The last profile read, for paste handlers that must decide at once. */
 	toml: string | null = null;
 
+	/** The last profile read or its error; a different one redraws the cockpits. */
+	private profileSeen: string | null = null;
+
+	private sawProfile(state: string): void {
+		const changed = this.profileSeen !== null && this.profileSeen !== state;
+		this.profileSeen = state;
+		if (changed) this.refreshCockpits();
+	}
+
 	/**
 	 * The profile, read fresh for every action so edits apply at once; null
 	 * when it cannot be read, with a notice unless `quiet` (only logged then).
@@ -581,8 +597,10 @@ export default class BubbleVaultPlugin extends Plugin {
 			const toml = custom ? await adapter.read(PROFILE_PATH) : "";
 			const info = core.loadProfile(toml);
 			this.toml = toml;
+			this.sawProfile(`read:${toml}`);
 			return { toml, info, custom };
 		} catch (error) {
+			this.sawProfile(`error:${String(error)}`);
 			if (quiet) void logError("profile", error);
 			else fail(error);
 			return null;
@@ -1192,15 +1210,18 @@ export default class BubbleVaultPlugin extends Plugin {
 
 	/** Every dossier and contact wiki (a folder note of kind wiki), by title. */
 	wikis(toml: string): Dossier[] {
-		const out: Dossier[] = [];
-		for (const file of this.app.vault.getMarkdownFiles()) {
-			if (file.basename !== file.parent?.name) continue;
-			if (core.noteKind(toml, file.path) !== "wiki") continue;
-			out.push({
+		const files = this.app.vault.getMarkdownFiles().filter((f) => f.basename === f.parent?.name);
+		// One call for all: a call per note parses the profile for each.
+		const wiki = core.areWikis(
+			toml,
+			files.map((f) => f.path),
+		);
+		const out: Dossier[] = files
+			.filter((_, i) => wiki[i])
+			.map((file) => ({
 				title: noteTitle(this.app.metadataCache.getFileCache(file), file.basename),
 				path: file.path,
-			});
-		}
+			}));
 		return out.sort((a, b) => a.title.localeCompare(b.title));
 	}
 
@@ -1877,18 +1898,18 @@ class NotePanel extends Component {
 	}
 
 	onload(): void {
-		const refresh = debounce(() => void this.render(), 200, true);
-		this.registerEvent(this.app.workspace.on("file-open", refresh));
+		const redraw = new Redraw(this.root, () => void this.render(), 200);
+		this.registerEvent(this.app.workspace.on("file-open", () => redraw.request()));
 		this.registerEvent(
 			this.app.metadataCache.on("changed", (file) => {
-				if (file.path === this.app.workspace.getActiveFile()?.path) refresh();
+				if (file.path === this.app.workspace.getActiveFile()?.path) redraw.request();
 			}),
 		);
 		this.register(() => {
 			this.stopped = true;
-			refresh.cancel();
+			redraw.stop();
 		});
-		void this.render();
+		redraw.now();
 	}
 
 	/** Unloaded: a render that finishes late draws nothing. */

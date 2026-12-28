@@ -243,6 +243,15 @@ test("noteKind reads folder and name", () => {
   assert.equal(wasm.noteKind("", "dossiers/x/note.md"), "");
   // A folder note inside an event package belongs to that event, no wiki (#152).
   assert.equal(wasm.noteKind("", "dossiers/x/20261202-a/kitchen/kitchen.md"), "");
+  // The batch the Cockpit uses says the same.
+  const paths = [
+    "dossiers/dossiers.md",
+    "dossiers/x/x.md",
+    "dossiers/x/20261202-a/20261202-a.md",
+    "dossiers/x/note.md",
+    "dossiers/x/20261202-a/kitchen/kitchen.md",
+  ];
+  assert.deepEqual(Array.from(wasm.areWikis("", JSON.stringify(paths))), [0, 1, 0, 0, 0]);
 });
 
 test("planAdd picks the next item by note kind", () => {

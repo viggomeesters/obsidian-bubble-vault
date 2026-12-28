@@ -63,6 +63,8 @@ function dropSingleEmphasis(text: string): string {
  * emphasis and code markers are dropped. Unpaired markers stay as they are.
  */
 export function plainTitle(text: string): string {
+	// Most titles carry no markup; the lists read thousands of them per redraw.
+	if (!/[[`*_~=]/.test(text)) return text.replace(/\s+/g, " ").trim();
 	const paired = text
 		.replace(/!?\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2")
 		.replace(/!?\[\[([^\]]*)\]\]/g, (_, target: string) => {

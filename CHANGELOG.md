@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Bubbles that Fix and Note to Bubbles put under an earlier day no longer show `—` for their time: they get the time of the run (a section of a daily note keeps the time its first line starts with) (#387).
+- The Cockpit and the task cockpit no longer slow Obsidian down in a large vault. Every save of a note made them read the whole vault again, also behind another tab or in a collapsed sidebar. Out of view they now wait until they show again, text typed in a note no longer makes them read the vault (only the Log, an unfolded task and a closed task that moves up do), and the draw that is needed takes about half the time (#390).
 
 ## [2.24.0] - 2026-12-23
 

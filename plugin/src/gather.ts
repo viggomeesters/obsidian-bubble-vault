@@ -21,9 +21,19 @@ export function isTask(fm: unknown): boolean {
  * the core decides whether it is an event that waits to be processed.
  */
 export function isEventPackage(file: { path: string }): boolean {
-	const parts = file.path.split("/");
-	const name = parts.pop()?.replace(/\.md$/, "") ?? "";
-	return /^\d{8}-/.test(name) && parts.pop() === name;
+	// Runs for every note of the vault on each redraw, so without splitting the path.
+	const { path } = file;
+	const at = path.lastIndexOf("/");
+	if (at < 0) return false;
+	const name = path.slice(at + 1).replace(/\.md$/, "");
+	if (!/^\d{8}-/.test(name)) return false;
+	return path.slice(path.lastIndexOf("/", at - 1) + 1, at) === name;
+}
+
+/** A folder note (`x/x.md`), so perhaps a wiki or an event: its title shows in the lists. */
+export function isFolderNote(path: string): boolean {
+	const [name = "", parent] = path.split("/").reverse();
+	return parent !== undefined && name === `${parent}.md`;
 }
 
 /** An event that waits to be processed into its wiki. */
@@ -128,17 +138,16 @@ export function gatherTasks(
 }
 
 /**
- * The event packages and whether each waits to be processed (`notes`), and
- * the waiting ones that have an owning wiki (`pending`); the inbox has its
- * own round. An open task is left to the Tasks side; a closed one whose
+ * The event packages with their frontmatter and whether each waits to be
+ * processed. An open task is left to the Tasks side; a closed one whose
  * outcome is not in the wiki yet counts as an event.
  */
-export function gatherEvents(
+function packages(
 	app: App,
 	toml: string,
 	info: ProfileInfo,
 	scope: string,
-): { pending: CockpitEvent[]; notes: EventCount[] } {
+): { file: TFile; fm: Record<string, unknown>; pending: boolean }[] {
 	const closed = new Set(info.taskStates.filter((s) => s.closed).flatMap((s) => [s.id, s.label]));
 	const notes: [TFile, Record<string, unknown>][] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
@@ -158,15 +167,39 @@ export function gatherEvents(
 		);
 	} catch (error) {
 		void logError(scope, error);
-		return { pending: [], notes: [] };
+		return [];
 	}
-	const waiting = notes.filter((_, i) => pending[i]);
+	return notes.map(([file, fm], i) => ({ file, fm, pending: pending[i] ?? false }));
+}
+
+/** The paths of the events that wait to be processed. */
+export function pendingPaths(app: App, toml: string, info: ProfileInfo, scope: string): Set<string> {
+	return new Set(
+		packages(app, toml, info, scope)
+			.filter((n) => n.pending)
+			.map((n) => n.file.path),
+	);
+}
+
+/**
+ * The event packages and whether each waits to be processed (`notes`), and
+ * the waiting ones that have an owning wiki (`pending`); the inbox has its
+ * own round.
+ */
+export function gatherEvents(
+	app: App,
+	toml: string,
+	info: ProfileInfo,
+	scope: string,
+): { pending: CockpitEvent[]; notes: EventCount[] } {
+	const notes = packages(app, toml, info, scope);
+	const waiting = notes.filter((n) => n.pending);
 	const owners = core.captureOwners(
 		toml,
-		waiting.map(([f]) => f.path),
+		waiting.map((n) => n.file.path),
 	);
 	const out: CockpitEvent[] = [];
-	waiting.forEach(([file, fm], i) => {
+	waiting.forEach(({ file, fm }, i) => {
 		const owner = owners[i];
 		if (!owner) return;
 		const status = typeof fm.wiki_status === "string" ? fm.wiki_status.trim() : "";
@@ -181,7 +214,7 @@ export function gatherEvents(
 	});
 	return {
 		pending: out,
-		notes: notes.map(([file], i) => ({ path: file.path, pending: pending[i] ?? false })),
+		notes: notes.map((n) => ({ path: n.file.path, pending: n.pending })),
 	};
 }
 

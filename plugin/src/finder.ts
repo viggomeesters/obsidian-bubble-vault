@@ -9,7 +9,6 @@ import {
 	getIcon,
 	Notice,
 	TFile,
-	debounce,
 	setIcon,
 	setTooltip,
 	type WorkspaceLeaf,
@@ -29,15 +28,16 @@ import {
 } from "./finderlogic.ts";
 import {
 	eventDay,
-	gatherEvents,
 	gatherTasks,
 	isEventPackage,
 	isTask,
 	frontmatter,
 	inboxItems,
 	type InboxItem,
+	pendingPaths,
 } from "./gather.ts";
 import { logError } from "./log.ts";
+import { Redraw, ShownNotes } from "./redraw.ts";
 import { noteTitle } from "./taskviews.ts";
 import type BubbleVaultPlugin from "./main.ts";
 
@@ -178,7 +178,8 @@ export class FinderView extends ItemView {
 	/** The heading of the note panel: the open note's icon, title and kind. */
 	private noteHeadEl!: HTMLElement;
 	private noteHeads = 0;
-	private readonly refresh = debounce(() => void this.render(), 800, true);
+	private redraw: Redraw | null = null;
+	private readonly notes = new ShownNotes();
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -262,23 +263,52 @@ export class FinderView extends ItemView {
 
 		const cache = this.app.metadataCache;
 		const vault = this.app.vault;
+		const redraw = new Redraw(root, () => void this.render(), 800);
+		this.redraw = redraw;
 		this.registerEvent(
-			cache.on("changed", (file) => {
+			cache.on("changed", (file, _data, meta) => {
+				if (!this.notes.changed(file, meta)) return;
 				if (file === this.app.workspace.getActiveFile()) void this.drawNoteHead();
-				this.refresh();
+				redraw.request();
 			}),
 		);
-		this.registerEvent(this.app.workspace.on("file-open", () => void this.drawNoteHead()));
-		this.registerEvent(vault.on("create", () => this.refresh()));
-		this.registerEvent(vault.on("delete", () => this.refresh()));
-		this.registerEvent(vault.on("rename", () => this.refresh()));
-		this.app.workspace.onLayoutReady(() => void this.render());
+		this.registerEvent(
+			this.app.workspace.on("file-open", (file) => {
+				this.notes.remember(file, file && cache.getFileCache(file));
+				void this.drawNoteHead();
+			}),
+		);
+		this.registerEvent(vault.on("create", () => redraw.request()));
+		this.registerEvent(
+			vault.on("delete", (file) => {
+				this.notes.forget(file.path);
+				redraw.request();
+			}),
+		);
+		this.registerEvent(
+			vault.on("rename", (file, old) => {
+				this.notes.forget(old);
+				if (file === this.app.workspace.getActiveFile()) void this.drawNoteHead();
+				redraw.request();
+			}),
+		);
+		this.app.workspace.onLayoutReady(() => {
+			if (this.stopped) return;
+			const file = this.app.workspace.getActiveFile();
+			this.notes.remember(file, file && cache.getFileCache(file));
+			redraw.now();
+		});
 	}
 
 	async onClose(): Promise<void> {
 		this.stopped = true;
-		this.refresh.cancel();
+		this.redraw?.stop();
 		this.contentEl.empty();
+	}
+
+	/** Draw again now, or when the view shows. */
+	refresh(): void {
+		this.redraw?.now();
 	}
 
 	/** Read the vault again and draw everything below the search field. */
@@ -318,8 +348,7 @@ export class FinderView extends ItemView {
 			.filter((w) => !root || w.path.startsWith(`${root}/`));
 
 		const { open } = gatherTasks(app, toml, info, "cockpit");
-		const { notes } = gatherEvents(app, toml, info, "cockpit");
-		const pending = new Map(notes.map((n) => [n.path, n.pending]));
+		const pending = pendingPaths(app, toml, info, "cockpit");
 		// Every event package, open tasks included, for the lists and the search.
 		const events: EventRow[] = [];
 		for (const file of app.vault.getMarkdownFiles()) {
@@ -331,7 +360,7 @@ export class FinderView extends ItemView {
 				path: file.path,
 				title: noteTitle(app.metadataCache.getFileCache(file), file.basename),
 				day: eventDay(file, fm),
-				fresh: pending.get(file.path) ?? false,
+				fresh: pending.has(file.path),
 				task: isTask(fm),
 			});
 		}
@@ -349,16 +378,17 @@ export class FinderView extends ItemView {
 		const byOwner = new Map<string, EventRow[]>();
 		events.forEach((e, i) => {
 			const owner = eventOwner(i);
-			if (owner) byOwner.set(owner, [...(byOwner.get(owner) ?? []), e]);
+			if (!owner) return;
+			const list = byOwner.get(owner);
+			if (list) list.push(e);
+			else byOwner.set(owner, [e]);
 		});
 		const rows: DossierRow[] = counts.map((r) => ({
 			path: r.path,
 			title: r.title,
 			openTasks: r.openTasks,
 			newEvents: r.pendingEvents,
-			events: (byOwner.get(r.path) ?? []).sort(
-				(a, b) => b.day.localeCompare(a.day) || a.title.localeCompare(b.title),
-			),
+			events: byOwner.get(r.path) ?? [],
 		}));
 		const { busy, quiet } = splitDossiers(rows);
 		const findable: (Findable & { file: TFile })[] = [...events];
@@ -566,6 +596,8 @@ export class FinderView extends ItemView {
 		if (!open) return;
 		const events = el.createDiv({ cls: "bv-cockpit-events" });
 		if (!row.events.length) events.createDiv({ cls: "bv-cockpit-empty", text: text.noEvents });
+		// Newest first; sorted here, for the unfolded dossiers only.
+		row.events.sort((a, b) => b.day.localeCompare(a.day) || a.title.localeCompare(b.title));
 		for (const e of row.events.slice(0, EVENT_ROWS)) {
 			const a = this.link(
 				events,
