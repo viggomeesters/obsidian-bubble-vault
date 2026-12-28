@@ -35,6 +35,8 @@ pub(super) fn heading_links(snapshot: &Snapshot) -> HeadingLinks {
 
 /// What the notes link to, for a fix that moves sections.
 pub(super) struct LinkContext<'a> {
+    /// The time of the run, for the bubbles a fix writes.
+    pub time: Option<Time>,
     pub linked: &'a HeadingLinks,
     pub notes: &'a BTreeMap<String, String>,
     pub index: &'a LinkIndex<'a>,
@@ -499,6 +501,7 @@ fn fix_for(
             subs: &subs,
             ..*layout
         },
+        ctx.time,
         is_linked,
     )?;
     let after = relink(ctx, path, path, &after, &moved);
@@ -588,7 +591,8 @@ enum Place {
 }
 
 /// The note with each extra section moved into a bubble of the profile's
-/// author, with an unknown time (`—`), under the day of [`note_date`]. The
+/// author, with the time of the run (`—` without a clock), under the day of
+/// [`note_date`]. The
 /// bubble opens with the section's heading in bold and holds its text as
 /// written. `None` (report only) when the note has no date, Activity is not
 /// the last section, a comment is open above Activity, a section holds a
@@ -602,6 +606,7 @@ fn plan(
     path: &str,
     text: &str,
     layout: &Layout,
+    time: Option<Time>,
     is_linked: &dyn Fn(&str) -> bool,
 ) -> Result<String, String> {
     let Layout {
@@ -637,10 +642,10 @@ fn plan(
     }
     let at = DateTime {
         date,
-        time: Time { hour: 0, minute: 0 },
+        time: time.unwrap_or(Time { hour: 0, minute: 0 }),
     };
     let provenance = Provenance {
-        time_unknown: true,
+        time_unknown: time.is_none(),
         invocation: None,
     };
     let mut removed = vec![false; chunks.len()];
@@ -840,7 +845,7 @@ fn plan(
 /// line `tail` to the end of the note) turned into bubbles where they
 /// stand: in the order they were typed, below the bubbles already there,
 /// under the last day. Each bubble opens with its heading in bold and has
-/// an unknown time (`—`), as the bubbles of [`plan`] do. `None` leaves the
+/// the time of the run, as the bubbles of [`plan`] do. `None` leaves the
 /// part to the move above Activity: no day above it, a `#` heading, a
 /// section the profile allows above Activity, a heading some note links
 /// to, a callout start, an underlined heading, or an open comment or code
@@ -850,6 +855,7 @@ pub(super) fn trailing_as_bubbles(
     text: &str,
     tail: usize,
     linked: &HeadingLinks,
+    time: Option<Time>,
 ) -> Option<String> {
     let heading = format!("## {}", profile.activity.heading);
     let lines = prose_lines(text);
@@ -904,10 +910,10 @@ pub(super) fn trailing_as_bubbles(
             month: 1,
             day: 1,
         },
-        time: Time { hour: 0, minute: 0 },
+        time: time.unwrap_or(Time { hour: 0, minute: 0 }),
     };
     let provenance = Provenance {
-        time_unknown: true,
+        time_unknown: time.is_none(),
         invocation: None,
     };
     let mut bubbles = Vec::new();
@@ -1104,7 +1110,7 @@ mod tests {
             .collect();
         let author = Profile::default().author;
         format!(
-            "> [!activity-message|human] {author}\n> **{heading}**\n>\n{}\n>\n> *— · {author} · Note to Bubbles*",
+            "> [!activity-message|human] {author}\n> **{heading}**\n>\n{}\n>\n> *09:30 · {author} · Note to Bubbles*",
             quoted.join("\n")
         )
     }

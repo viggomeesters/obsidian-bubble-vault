@@ -61,6 +61,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
         if event {
             event_loose(profile, path, text, at, &mut out);
             let ctx = super::event_sections::LinkContext {
+                time: snapshot.time,
                 linked: &linked,
                 notes: &snapshot.notes,
                 index: &index,
@@ -219,7 +220,13 @@ fn activity(
     if let Some((line, _)) = rest.get(end) {
         // An event's sections typed below its bubbles become bubbles there.
         let in_place = event_links.and_then(|linked| {
-            super::event_sections::trailing_as_bubbles(profile, text, *line, linked)
+            super::event_sections::trailing_as_bubbles(
+                profile,
+                text,
+                *line,
+                linked,
+                at.map(|at| at.time),
+            )
         });
         let fix = in_place
             .or_else(|| activity_last(text, lines[start].0, *line, &heading, event))
@@ -837,8 +844,8 @@ fn loose(
         return;
     };
     // Text that follows a day keeps its place; elsewhere it moves to today.
-    let after =
-        quote_in_place(profile, text, lines.is_none()).or_else(|| at.map(|_| moved.note.clone()));
+    let after = quote_in_place(profile, text, lines.is_none(), at)
+        .or_else(|| at.map(|_| moved.note.clone()));
     let fix = after.map(|after| {
         WriteSet::single(Change::Replace {
             path: path.to_string(),
@@ -866,12 +873,17 @@ fn loose(
 }
 
 /// The note with every run of loose text in the Activity section quoted in
-/// place as a bubble of the profile's author, with an unknown time (`—`):
-/// the text keeps the day it was typed under. `None` when loose text comes
+/// place as a bubble of the profile's author, with the time of the
+/// run (`—` without a clock): the text keeps the day it was typed under. `None` when loose text comes
 /// before the first day header, an event (`whole`) has loose text above
 /// Activity, a run holds quote lines or code, or the section holds anything
 /// but bubbles and plain paragraphs outside them.
-fn quote_in_place(profile: &Profile, text: &str, whole: bool) -> Option<String> {
+fn quote_in_place(
+    profile: &Profile,
+    text: &str,
+    whole: bool,
+    at: Option<DateTime>,
+) -> Option<String> {
     use crate::activity::{Bubble, Provenance, Speaker, render_bubble_with};
     let heading = format!("## {}", profile.activity.heading);
     let lines = prose_lines(text);
@@ -904,7 +916,7 @@ fn quote_in_place(profile: &Profile, text: &str, whole: bool) -> Option<String> 
         time: Time { hour: 0, minute: 0 },
     };
     let provenance = Provenance {
-        time_unknown: true,
+        time_unknown: at.is_none(),
         invocation: None,
     };
     // Only plain paragraphs move into a bubble: a comment, heading, rule,
@@ -972,7 +984,7 @@ fn quote_in_place(profile: &Profile, text: &str, whole: bool) -> Option<String> 
         let body: Vec<&str> = (first..=last).map(bare).collect();
         let body = body.join("\n");
         let bubble = Bubble {
-            at: probe,
+            at: at.unwrap_or(probe),
             speaker: Speaker::Human,
             author: &profile.author,
             source: "Note to Bubbles",
@@ -1143,7 +1155,7 @@ mod tests {
         assert_eq!(
             after,
             format!(
-                "# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n> [!activity-message|human] Me\n> **Review**\n>\n> 1. One\n>    1. Sub\n>\n> *— · Me · Note to Bubbles*\n\n> [!activity-message|human] Me\n> **Open**\n>\n> - Alex\n>\n> *— · Me · Note to Bubbles*\n"
+                "# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n> [!activity-message|human] Me\n> **Review**\n>\n> 1. One\n>    1. Sub\n>\n> *09:30 · Me · Note to Bubbles*\n\n> [!activity-message|human] Me\n> **Open**\n>\n> - Alex\n>\n> *09:30 · Me · Note to Bubbles*\n"
             )
         );
         assert!(run(&[(path, &after)], &[]).is_empty(), "{after}");
@@ -1702,11 +1714,11 @@ mod tests {
         let Change::Replace { after, .. } = &found[0].fix.as_ref().unwrap().changes[0] else {
             panic!()
         };
-        // After a day the text keeps its place, with an unknown time.
+        // After a day the text keeps its place, with the time of the run.
         assert_eq!(
             after,
             &format!(
-                "# N\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n> [!activity-message|human] Me\n> Typed here.\n>\n> *— · Me · Note to Bubbles*\n"
+                "# N\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n> [!activity-message|human] Me\n> Typed here.\n>\n> *09:30 · Me · Note to Bubbles*\n"
             )
         );
         assert!(run(&[("n.md", after)], &[]).is_empty());
@@ -1718,7 +1730,7 @@ mod tests {
             panic!()
         };
         assert!(
-            after.contains("> One\r\n>\r\n> Two\r\n>\r\n> *— · Me · Note to Bubbles*\r\n\r\n> [!activity-message|human] Alex"),
+            after.contains("> One\r\n>\r\n> Two\r\n>\r\n> *09:30 · Me · Note to Bubbles*\r\n\r\n> [!activity-message|human] Alex"),
             "{after}"
         );
         assert!(run(&[("n.md", after)], &[]).is_empty());
@@ -1744,6 +1756,8 @@ mod tests {
             ("Notes\n-----\n\nOther text\n", "-----"),
         ] {
             let note = format!("# N\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n{extra}");
+            let in_place = super::quote_in_place(&Profile::default(), &note, false, None);
+            assert_eq!(in_place, None, "{extra}");
             for f in run(&[("n.md", &note)], &[])
                 .iter()
                 .filter(|f| f.rule == LOOSE)
@@ -1752,10 +1766,6 @@ mod tests {
                 let Change::Replace { after, .. } = &fix.changes[0] else {
                     continue;
                 };
-                assert!(
-                    !after.contains("— · Me · Note to Bubbles"),
-                    "{extra}: {after}"
-                );
                 assert!(!after.contains(&format!("> {kept}")), "{extra}: {after}");
             }
         }
