@@ -1192,15 +1192,18 @@ export default class BubbleVaultPlugin extends Plugin {
 
 	/** Every dossier and contact wiki (a folder note of kind wiki), by title. */
 	wikis(toml: string): Dossier[] {
-		const out: Dossier[] = [];
-		for (const file of this.app.vault.getMarkdownFiles()) {
-			if (file.basename !== file.parent?.name) continue;
-			if (core.noteKind(toml, file.path) !== "wiki") continue;
-			out.push({
+		const files = this.app.vault.getMarkdownFiles().filter((f) => f.basename === f.parent?.name);
+		// One call for all: a call per note parses the profile for each.
+		const wiki = core.areWikis(
+			toml,
+			files.map((f) => f.path),
+		);
+		const out: Dossier[] = files
+			.filter((_, i) => wiki[i])
+			.map((file) => ({
 				title: noteTitle(this.app.metadataCache.getFileCache(file), file.basename),
 				path: file.path,
-			});
-		}
+			}));
 		return out.sort((a, b) => a.title.localeCompare(b.title));
 	}
 

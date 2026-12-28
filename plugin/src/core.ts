@@ -156,6 +156,10 @@ export const core = {
   peerText(text: string): string {
     return init().peerText(text);
   },
+  /** Whether each note is a wiki, as `noteKind` says it, with one profile parse. */
+  areWikis(toml: string, paths: string[]): boolean[] {
+    return Array.from(init().areWikis(toml, JSON.stringify(paths)), (b) => b === 1);
+  },
   /** The kind of a folder note, or null for other notes. */
   noteKind(toml: string, path: string): NoteKind | null {
     return (init().noteKind(toml, path) || null) as NoteKind | null;

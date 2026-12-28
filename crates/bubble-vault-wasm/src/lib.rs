@@ -690,14 +690,28 @@ pub fn plan_owner_move(
 /// The kind of the note at `path`: "navigation", "wiki", "event" or "".
 #[wasm_bindgen(js_name = noteKind)]
 pub fn note_kind(toml: &str, path: &str) -> Result<String, JsError> {
-    use bubble_vault_core::rules::layout::{NoteKind, is_wiki, note_kind};
+    Ok(kind_of(&profile(toml)?, path).to_string())
+}
+
+/// Whether each path in `paths_json` is a wiki, as `noteKind` says it: 1 or
+/// 0 per path, with one profile parse for the batch.
+#[wasm_bindgen(js_name = areWikis)]
+pub fn are_wikis(toml: &str, paths_json: &str) -> Result<Vec<u8>, JsError> {
     let p = profile(toml)?;
+    let paths: Vec<String> = serde_json::from_str(paths_json).map_err(js)?;
+    Ok(paths
+        .iter()
+        .map(|path| u8::from(kind_of(&p, path) == "wiki"))
+        .collect())
+}
+
+fn kind_of(p: &Profile, path: &str) -> &'static str {
+    use bubble_vault_core::rules::layout::{NoteKind, is_wiki, note_kind};
     // A folder note inside an event package belongs to that event: no wiki.
-    Ok(match note_kind(&p, path) {
-        Some(NoteKind::Wiki) if !is_wiki(&p, path) => "",
+    match note_kind(p, path) {
+        Some(NoteKind::Wiki) if !is_wiki(p, path) => "",
         kind => kind.map_or("", |k| k.as_str()),
     }
-    .to_string())
 }
 
 /// What Add makes for the note at `path`: "wiki", "event", "bubble" or "".

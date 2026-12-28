@@ -10,7 +10,6 @@ import {
 	Notice,
 	Setting,
 	TFile,
-	debounce,
 	setIcon,
 	setTooltip,
 	type App,
@@ -74,6 +73,7 @@ import {
 	taskMenu,
 } from "./taskactions.ts";
 import { logError } from "./log.ts";
+import { Redraw, ShownNotes } from "./redraw.ts";
 import { dayOf } from "./taskdates.ts";
 import { shortDate, todayText } from "./taskviews.ts";
 import type BubbleVaultPlugin from "./main.ts";
@@ -303,7 +303,8 @@ class Cockpit {
 	private filter = "";
 	/** Section keys the user folded, kept across renders. */
 	private folded = new Set<string>(["later", "backlog", "recent"]);
-	private readonly refresh = debounce(() => void this.render(), 250, true);
+	private redraw: Redraw | null = null;
+	private readonly notes = new ShownNotes();
 	private stopped = false;
 	private area: Area = "tasks";
 	private logFilter: LogFilter = "all";
@@ -366,24 +367,34 @@ class Cockpit {
 	start(register: (unhook: () => void) => void): void {
 		const cache = this.app.metadataCache;
 		const vault = this.app.vault;
+		const redraw = new Redraw(this.root.parentElement ?? this.root, () => void this.render(), 250);
+		this.redraw = redraw;
 		// Only a task, an event, anything in the inbox (for Triage), or a note
 		// that was one at the last render, changes the cockpit.
 		const inInbox = (path: string) =>
 			!!this.inboxFolder && path.startsWith(`${this.inboxFolder}/`);
+		const remember = (file: TFile | null) => this.notes.remember(file, file && cache.getFileCache(file));
+		remember(this.app.workspace.getActiveFile());
+		const fileOpened = this.app.workspace.on("file-open", remember);
 		const changed = cache.on("changed", (file, _data, meta) => {
+			// The Log and the opened details show text of the note as well.
+			const shows = this.notes.changed(file, meta);
+			if (!shows && this.area !== "log" && !this.opened.has(file.path)) return;
 			if (
 				this.shown.has(file.path) ||
 				inInbox(file.path) ||
 				isTask(meta.frontmatter) ||
 				isEventPackage(file)
 			)
-				this.refresh();
+				redraw.request();
 		});
 		const deleted = vault.on("delete", (file) => {
+			this.notes.forget(file.path);
 			this.opened.delete(file.path);
-			if (this.shown.has(file.path) || inInbox(file.path) || isEventPackage(file)) this.refresh();
+			if (this.shown.has(file.path) || inInbox(file.path) || isEventPackage(file)) redraw.request();
 		});
 		const renamed = vault.on("rename", (file, old) => {
+			this.notes.forget(old);
 			// A moved or renamed task keeps its row open.
 			if (this.opened.delete(old)) this.opened.add(file.path);
 			if (
@@ -393,23 +404,24 @@ class Cockpit {
 				(file instanceof TFile &&
 					(isEventPackage(file) || isTask(cache.getFileCache(file)?.frontmatter)))
 			)
-				this.refresh();
+				redraw.request();
 		});
 		const timer = window.setInterval(() => {
-			if (this.day && this.day !== todayText()) this.refresh();
+			if (this.day && this.day !== todayText()) redraw.request();
 		}, 60_000);
 		register(() => {
+			this.app.workspace.offref(fileOpened);
 			cache.offref(changed);
 			vault.offref(deleted);
 			vault.offref(renamed);
 			window.clearInterval(timer);
 		});
-		void this.render();
+		redraw.now();
 	}
 
 	stop(): void {
 		this.stopped = true;
-		this.refresh.cancel();
+		this.redraw?.stop();
 		this.drawn?.unload();
 		this.drawn = null;
 	}

@@ -2,7 +2,7 @@
 
 The Cockpit is a view for the left sidebar that can take the place of the file explorer, and of the Bubble Vault sidebar: the open note's panel is part of it. It shows what needs attention, not every folder: whether anything waits in the inbox, which dossiers have open work, which events sit in a dossier and where each one lives. Open it with the command **Open cockpit** (`bubble-vault:cockpit.open`), or turn on **Open on startup** under Settings → Bubble Vault → Cockpit.
 
-It is a view on Bubble Vault's own model and writes nothing. The tasks and events come from the same lists as the [task cockpit](actions.md#task-cockpit): the core's task filter (`task::hidden`), its unprocessed-events rule (`processed::pending`) and its owner of each note (`captureOwners`). The counts follow the vault: a change to a note, or a file created, renamed or deleted, draws the view again within a second.
+It is a view on Bubble Vault's own model and writes nothing. The tasks and events come from the same lists as the [task cockpit](actions.md#task-cockpit): the core's task filter (`task::hidden`), its unprocessed-events rule (`processed::pending`) and its owner of each note (`captureOwners`). The counts follow the vault: a change to a note's title or properties, or a file created, renamed or deleted, draws the view again about a second later. Text typed in a note draws nothing again, and a Cockpit out of view (behind another tab, or in a collapsed sidebar) waits until it shows.
 
 ## From top to bottom
 
