@@ -841,14 +841,15 @@ fn plan(
     Ok(out)
 }
 
-/// The event with the `##` sections that follow Activity (from the 1-based
+/// The event with the `#` and `##` sections that follow Activity (from the 1-based
 /// line `tail` to the end of the note) turned into bubbles where they
 /// stand: in the order they were typed, below the bubbles already there,
-/// under the last day. Each bubble opens with its heading in bold and has
-/// the time of the run, as the bubbles of [`plan`] do. `None` leaves the
-/// part to the move above Activity: no day above it, a `#` heading, a
-/// section the profile allows above Activity, a heading some note links
-/// to, a callout start, an underlined heading, or an open comment or code
+/// under the last day. Each bubble opens with its heading in bold, below a
+/// `#` heading with both (`**Review · Q1**`), and has the time of the run,
+/// as the bubbles of [`plan`] do. A heading without text keeps its title.
+/// `None` leaves the part to the move above Activity: no day above it, a
+/// `##` section the profile allows above Activity (not below a `#`), a
+/// heading some note links to or with a block id, a callout start, an underlined heading, or an open comment or code
 /// fence.
 pub(super) fn trailing_as_bubbles(
     profile: &Profile,
@@ -884,24 +885,34 @@ pub(super) fn trailing_as_bubbles(
         let a = anchor(name);
         linked.keys().any(|(_, x)| *x == a)
     };
-    let mut sections: Vec<(usize, &str)> = Vec::new();
+    // Each section: its line, the `#` title it stands under, its name.
+    let mut sections: Vec<(usize, Option<&str>, &str)> = Vec::new();
+    let mut top: Option<&str> = None;
     for (i, (_, l)) in lines.iter().enumerate().skip(first) {
         let line = l.trim_end_matches('\r');
-        if let Some(rest) = line.strip_prefix("## ") {
-            let name = section_name(rest);
-            if name.is_empty()
-                || line.trim_end() == heading
-                || profile.activity.event_sections.iter().any(|a| a == name)
-                || is_linked(name)
-            {
-                return None;
+        if !is_section_heading(line) {
+            continue;
+        }
+        let (parent, name) = match line.strip_prefix("## ") {
+            Some(rest) => (top, section_name(rest)),
+            None => {
+                let name = section_name(&line[1..]);
+                top = Some(name);
+                (None, name)
             }
-            sections.push((i, name));
-        } else if is_section_heading(line) {
+        };
+        if name.is_empty()
+            || line.trim_end() == heading
+            // A block id works only at the end of its line, not in a label.
+            || name.split_whitespace().last().is_some_and(|w| w.starts_with('^'))
+            || (top.is_none() && profile.activity.event_sections.iter().any(|a| a == name))
+            || is_linked(name)
+        {
             return None;
         }
+        sections.push((i, parent, name));
     }
-    if sections.first().map(|(i, _)| *i) != Some(first) {
+    if sections.first().map(|(i, ..)| *i) != Some(first) {
         return None;
     }
     let at = DateTime {
@@ -917,12 +928,12 @@ pub(super) fn trailing_as_bubbles(
         invocation: None,
     };
     let mut bubbles = Vec::new();
-    for (k, &(i, name)) in sections.iter().enumerate() {
-        let next = sections.get(k + 1).map_or(lines.len(), |(j, _)| *j);
+    for (k, &(i, parent, name)) in sections.iter().enumerate() {
+        let next = sections.get(k + 1).map_or(lines.len(), |(j, ..)| *j);
         let start = lines[i].0;
         let end = sections
             .get(k + 1)
-            .map_or(chunks.len(), |(j, _)| lines[*j].0 - 1);
+            .map_or(chunks.len(), |(j, ..)| lines[*j].0 - 1);
         let body: Vec<&str> = (start..end).map(bare).collect();
         if body.iter().any(|l| {
             let t = l.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
@@ -955,15 +966,26 @@ pub(super) fn trailing_as_bubbles(
             }
             previous = line;
         }
-        // An empty section is only removed.
-        let Some(from) = body.iter().position(|l| !l.trim().is_empty()) else {
-            continue;
+        let label = match parent {
+            Some(top) => format!("**{top} · {name}**"),
+            None => format!("**{name}**"),
         };
-        let to = body
-            .iter()
-            .rposition(|l| !l.trim().is_empty())
-            .unwrap_or(from);
-        let text = format!("**{name}**\n\n{}", body[from..=to].join("\n"));
+        let text = match body.iter().position(|l| !l.trim().is_empty()) {
+            Some(from) => {
+                let to = body
+                    .iter()
+                    .rposition(|l| !l.trim().is_empty())
+                    .unwrap_or(from);
+                format!("{label}\n\n{}", body[from..=to].join("\n"))
+            }
+            // Its title is in the label of the section below it.
+            None if sections.get(k + 1).is_some_and(|(_, p, _)| p.is_some())
+                && parent.is_none() =>
+            {
+                continue;
+            }
+            None => label,
+        };
         let bubble = Bubble {
             at,
             speaker: Speaker::Human,
