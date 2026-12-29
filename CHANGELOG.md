@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.25.1] - 2026-12-29
+
 ### Changed
 
 - Cockpit: the *Process* buttons are as small as the badges and show what they do. A press is visible at once, the one for the dossiers says *Working…* and then *Copied*, and the one for the inbox lights up the item it opened (#393).
@@ -501,7 +503,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.25.0...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.25.1...HEAD
+[2.25.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.25.0...2.25.1
 [2.25.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.24.0...2.25.0
 [2.24.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.23.0...2.24.0
 [2.23.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.22.1...2.23.0
