@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Fix no longer gets stuck on an event with a `#` heading typed below Activity: its sections become bubbles as `##` sections do, labelled with both headings (**Review · Q1**). A heading without text keeps its title instead of being removed (#398).
+- Cockpit: the *Note*, *Task* and *Bookmark* buttons no longer shrink to a line when the inbox and dossiers fill the view (#400).
 
 ## [2.25.0] - 2026-12-28
 

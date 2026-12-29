@@ -1973,6 +1973,11 @@
   padding: var(--size-4-2) var(--size-4-2) var(--size-4-6);
 }
 
+/* The view scrolls: a long list never squashes the parts above it. */
+.bv-cockpit-view > * {
+  flex-shrink: 0;
+}
+
 .bv-cockpit-header:empty {
   display: none;
 }
