@@ -11,7 +11,7 @@ This page describes `main`. Features not yet in a release are listed under `[Unr
 | `readme-instead-of-folder-note` | `README.md` or `index.md` as folder note | rename to `<dir>.md` |
 | `event-package-mismatch` | `20261202-foo/20261201-bar.md` | rename the note |
 | `name-case` | names that break the naming case | rename |
-| `activity-not-last` | a section after `## Activity` | report only |
+| `activity-not-last` | a section after `## Activity` | move it above Activity; in an event, turn its sections into bubbles; report only when neither is safe |
 | `stray-file-in-area-root` | loose files in an area root | offer "move to inbox" |
 | `folder-out-of-place` | a dossier or contact directly in the contacts folder | move it to `people/`, `companies/` or the dossiers |
 | `bubble-malformed` | bubbles without footer, days out of order | rewrite; a line inside a bubble that lost its `> ` gets it back when the footer follows without a blank line |

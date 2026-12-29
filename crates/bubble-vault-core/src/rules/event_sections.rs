@@ -848,8 +848,8 @@ fn plan(
 /// `#` heading with both (`**Review · Q1**`), and has the time of the run,
 /// as the bubbles of [`plan`] do. A heading without text keeps its title.
 /// `None` leaves the part to the move above Activity: no day above it, a
-/// section the profile allows above Activity, a heading some note links
-/// to, a callout start, an underlined heading, or an open comment or code
+/// `##` section the profile allows above Activity (not below a `#`), a
+/// heading some note links to or with a block id, a callout start, an underlined heading, or an open comment or code
 /// fence.
 pub(super) fn trailing_as_bubbles(
     profile: &Profile,
@@ -903,6 +903,8 @@ pub(super) fn trailing_as_bubbles(
         };
         if name.is_empty()
             || line.trim_end() == heading
+            // A block id works only at the end of its line, not in a label.
+            || name.split_whitespace().last().is_some_and(|w| w.starts_with('^'))
             || (top.is_none() && profile.activity.event_sections.iter().any(|a| a == name))
             || is_linked(name)
         {

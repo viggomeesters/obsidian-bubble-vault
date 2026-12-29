@@ -1232,6 +1232,15 @@ mod tests {
                 "{after}"
             );
         }
+        // A block id would stop working in a label: the heading stays one.
+        let note =
+            format!("# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n## Persons ^p\n\n- Alex\n");
+        let found = run(&[(path, &note)], &[]);
+        let after = apply(found.iter().find(|f| f.rule == ACTIVITY).unwrap());
+        assert!(
+            after.starts_with("# Call\n\n## Persons ^p\n\n- Alex\n\n## Activity"),
+            "{after}"
+        );
         // A `#` part that cannot be bubbles would count as loose text above
         // Activity: report only.
         let note =
