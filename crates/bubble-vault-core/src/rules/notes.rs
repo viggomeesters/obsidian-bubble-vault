@@ -1155,7 +1155,7 @@ mod tests {
         assert_eq!(
             after,
             format!(
-                "# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n> [!activity-message|human] Me\n> **Review**\n>\n> 1. One\n>    1. Sub\n>\n> *09:30 · Me · Note to Bubbles*\n\n> [!activity-message|human] Me\n> **Open**\n>\n> - Alex\n>\n> *09:30 · Me · Note to Bubbles*\n"
+                "# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n> [!activity-message|human] Me\n> **Review**\n>\n> 1. One\n>    1. Sub\n>\n> *09:30 · Me · Note to Bubbles*\n\n> [!activity-message|human] Me\n> **Open**\n>\n> - Alex\n>\n> *09:30 · Me · Note to Bubbles*\n\n> [!activity-message|human] Me\n> **Empty**\n>\n> *09:30 · Me · Note to Bubbles*\n"
             )
         );
         assert!(run(&[(path, &after)], &[]).is_empty(), "{after}");
@@ -1168,6 +1168,37 @@ mod tests {
         let found = run(&[("n.md", &note)], &[]);
         let moved = apply(found.iter().find(|f| f.rule == ACTIVITY).unwrap());
         assert!(moved.starts_with("# Call\n\n## Review\n"), "{moved}");
+    }
+
+    #[test]
+    fn a_top_heading_below_the_bubbles_of_an_event_labels_its_sections() {
+        let path = "dossiers/house/20261202-call/20261202-call.md";
+        let note = format!(
+            "# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n## Before\n\na\n\n# Review\n\n## Q1\n\nb\n\n## Context\n\n# Outlook\n\nc\n\n## Q2\n\nd\n\n# Last\n"
+        );
+        let found = run(&[(path, &note)], &[]);
+        let after = apply(found.iter().find(|f| f.rule == ACTIVITY).unwrap());
+        let bubble = |text: &str| {
+            format!(
+                "\n> [!activity-message|human] Me\n{text}\n>\n> *09:30 · Me · Note to Bubbles*\n"
+            )
+        };
+        // `# Review` has no text: its title is in the labels below it.
+        let bubbles = [
+            "> **Before**\n>\n> a",
+            "> **Review · Q1**\n>\n> b",
+            "> **Review · Context**",
+            "> **Outlook**\n>\n> c",
+            "> **Outlook · Q2**\n>\n> d",
+            "> **Last**",
+        ]
+        .map(bubble)
+        .concat();
+        assert_eq!(
+            after,
+            format!("# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n{bubbles}")
+        );
+        assert!(run(&[(path, &after)], &[]).is_empty(), "{after}");
     }
 
     #[test]
@@ -1201,8 +1232,10 @@ mod tests {
                 "{after}"
             );
         }
-        // A `#` part would count as loose text above Activity: report only.
-        let note = format!("# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n# Other\n\ntext\n");
+        // A `#` part that cannot be bubbles would count as loose text above
+        // Activity: report only.
+        let note =
+            format!("# Call\n\n## Activity\n\n{DAY}\n\n{BUBBLE_OK}\n\n# Other\n\n[!info] text\n");
         let found = run(&[(path, &note)], &[]);
         assert!(
             found

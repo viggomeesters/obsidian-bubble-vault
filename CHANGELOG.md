@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Cockpit: the *Process* buttons are as small as the badges and show what they do. A press is visible at once, the one for the dossiers says *Working…* and then *Copied*, and the one for the inbox lights up the item it opened (#393).
 
+### Fixed
+
+- Fix no longer gets stuck on an event with a `#` heading typed below Activity: its sections become bubbles as `##` sections do, labelled with both headings (**Review · Q1**). A heading without text keeps its title instead of being removed (#398).
+
 ## [2.25.0] - 2026-12-28
 
 ### Changed
