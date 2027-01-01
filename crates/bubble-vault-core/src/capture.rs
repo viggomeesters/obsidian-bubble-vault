@@ -173,6 +173,8 @@ pub(crate) struct Extra<'a> {
     pub fallback_slug: Option<&'a str>,
     /// The name after the date in the package name, instead of the title's slug.
     pub slug: Option<&'a str>,
+    /// The whole `# ` heading, instead of the title cut to its maximum.
+    pub heading: Option<&'a str>,
     /// No first bubble: the event starts without an Activity.
     pub no_bubble: bool,
 }
@@ -233,10 +235,10 @@ pub(crate) fn plan_with(
         .find(|name| !taken(&folder(name)))
         .ok_or_else(|| CaptureError::NoFreeName(base.clone()))?;
 
-    let heading = if title.is_empty() {
-        capture.kind.as_str()
-    } else {
-        &title
+    let heading = match extra.heading {
+        Some(heading) => heading,
+        None if title.is_empty() => capture.kind.as_str(),
+        None => &title,
     };
     let header = template::event(
         profile,
@@ -253,9 +255,15 @@ pub(crate) fn plan_with(
         },
     );
 
+    // A task by an agent shows the agent as its writer. A note keeps the
+    // human bubble it always had, also from another plugin.
+    let speaker = match capture.kind {
+        Kind::Task => Speaker::of(profile, capture.author),
+        Kind::Note => Speaker::Human,
+    };
     let bubble = Bubble {
         at: capture.at,
-        speaker: Speaker::Human,
+        speaker,
         author: capture.author,
         source,
         text: &text,
@@ -271,7 +279,7 @@ pub(crate) fn plan_with(
     if let Some((_, label)) = status {
         let status = Bubble {
             at: capture.at,
-            speaker: Speaker::Human,
+            speaker,
             author: capture.author,
             source: STATUS_SOURCE,
             text: &format!("Status: {label}"),
@@ -466,7 +474,10 @@ mod tests {
 
     #[test]
     fn quick_task_shows_its_status_right_after_the_first_bubble() {
-        let p = Profile::default();
+        let p = Profile {
+            author: "Alex".into(),
+            ..Profile::default()
+        };
         let (_, note) = create(plan(&p, &capture(Kind::Note, "Call"), |_| false).unwrap());
         assert!(!note.contains("Task status"), "{note}");
         assert!(!note.contains("status:"), "{note}");

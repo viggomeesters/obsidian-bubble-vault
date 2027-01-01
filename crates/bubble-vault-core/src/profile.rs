@@ -122,6 +122,97 @@ pub struct Tasks {
     /// Frontmatter values that leave a task out of task lists: `key` (any
     /// value) or `key=value` (that value, or that item of a list).
     pub hide_fields: Vec<String>,
+    /// What `bvault task create` needs and writes.
+    pub create: TaskCreate,
+}
+
+/// `bvault task create`. Which values a field may hold comes from
+/// `[schema]`, so it is said in one place.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TaskCreate {
+    /// Id of a new task, such as `T-{n}`, like `tasks.id_pattern`; empty:
+    /// no id.
+    pub id_pattern: String,
+    /// Input fields a new task must have, besides the title; `a|b` needs
+    /// one of them.
+    pub required: Vec<String>,
+    /// Frontmatter key for the kind of task.
+    pub kind_field: String,
+    /// Frontmatter key for the priority.
+    pub priority_field: String,
+    /// Frontmatter key for who does the task.
+    pub assignee_field: String,
+    /// The frontmatter value per assignee, such as `claude = "ai"`; an
+    /// assignee that is not listed is only named in the text. Empty: the
+    /// name as it is given.
+    pub assignee_values: BTreeMap<String, String>,
+}
+
+impl Default for TaskCreate {
+    fn default() -> Self {
+        Self {
+            id_pattern: String::new(),
+            required: Vec::new(),
+            kind_field: "kind".into(),
+            priority_field: "priority".into(),
+            assignee_field: "assignee".into(),
+            assignee_values: BTreeMap::new(),
+        }
+    }
+}
+
+impl Tasks {
+    pub(crate) fn validate_create(&self) -> Result<(), String> {
+        let create = &self.create;
+        if !create.id_pattern.is_empty() {
+            crate::raw::IdPattern::parse(&create.id_pattern)
+                .map_err(|e| format!("tasks.create.id_pattern: {e}"))?;
+        }
+        for entry in &create.required {
+            if let Some(bad) = entry
+                .split('|')
+                .map(str::trim)
+                .find(|f| !crate::task_create::is_field(f))
+            {
+                return Err(format!(
+                    "tasks.create.required: {bad:?} is no field of `bvault task create`"
+                ));
+            }
+        }
+        let mut used = vec![
+            "type",
+            "id",
+            "category",
+            "created",
+            "event_date",
+            "captured",
+            "source",
+            "cssclasses",
+            "activity_contract",
+            self.field.as_str(),
+            self.plan_field.as_str(),
+            self.deadline_field.as_str(),
+        ];
+        for (key, field) in [
+            ("kind_field", &create.kind_field),
+            ("priority_field", &create.priority_field),
+            ("assignee_field", &create.assignee_field),
+        ] {
+            if !crate::frontmatter::is_plain_key(field) {
+                return Err(format!(
+                    "tasks.create.{key}: {field:?} is not a frontmatter key (letters, digits, - and _)"
+                ));
+            }
+            if used.contains(&field.as_str()) {
+                return Err(format!(
+                    "tasks.create.{key}: a new task already uses {field:?}"
+                ));
+            }
+            used.push(field);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -768,6 +859,11 @@ impl Profile {
                 ));
             }
         }
+        // A profile without these settings loads as it always did, whatever
+        // its other field names are; `task create` checks it again.
+        if self.tasks.create != TaskCreate::default() {
+            self.tasks.validate_create()?;
+        }
         self.mail.validate()?;
         for t in &self.templates.wiki {
             let from = t.bases_from.trim_matches('/');
@@ -1096,6 +1192,7 @@ impl Default for Tasks {
             code_field: "code".into(),
             hide_paths: Vec::new(),
             hide_fields: Vec::new(),
+            create: TaskCreate::default(),
         }
     }
 }
@@ -1317,5 +1414,22 @@ mod tests {
         ] {
             assert!(Profile::from_toml(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn task_create_settings_are_checked() {
+        for (bad, part) in [
+            ("id_pattern = \"T-\"", "tasks.create.id_pattern"),
+            ("required = [\"colour\"]", "\"colour\" is no field"),
+            ("required = [\"request|sauce\"]", "\"sauce\" is no field"),
+            ("kind_field = \"my kind\"", "tasks.create.kind_field"),
+            ("kind_field = \"status\"", "already uses \"status\""),
+            ("kind_field = \"priority\"", "already uses \"priority\""),
+        ] {
+            let error = Profile::from_toml(&format!("[tasks.create]\n{bad}\n")).unwrap_err();
+            assert!(error.to_string().contains(part), "{bad}: {error}");
+        }
+        // A profile without these settings loads whatever its other keys are.
+        assert!(Profile::from_toml("[tasks]\nplan_field = \"priority\"\n").is_ok());
     }
 }

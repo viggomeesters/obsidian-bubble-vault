@@ -4,6 +4,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `bvault task create` makes a complete task in one command from a compact text on stdin: title, dossier, kind, priority, assignee, plan date, deadline with its reason, dependencies, "done when", the user's literal words and a free description. It gives the next id, lists every problem with the input at once, and first compares the task with every task outside ignored folders, closed ones included; with a probable duplicate it writes nothing until `--allow-similar` is given. The new profile block `[tasks.create]` sets the id pattern, the required fields and the frontmatter keys; an older Bubble Vault refuses a profile with that block, so update every device first (#405).
+- `--help` works after every `bvault` command (#405).
+
+### Changed
+
+- `--author <name>` on a task command without `--note` is refused when it is not the profile's author: the plugin would write the bubble in the author's name (#405).
+
+### Fixed
+
+- A task command with `--author <agent>` records the agent as an agent instead of as a person, also for the reason of `task status` (#405).
+- `capture task --placed-by <agent>` writes the text in the agent's name instead of the vault owner's; `--author` still names another writer (#405).
+- Fix leaves `uitvoerder` in a task alone when the profile uses it as the assignee field (#405).
+
 ## [2.25.1] - 2026-12-29
 
 ### Changed

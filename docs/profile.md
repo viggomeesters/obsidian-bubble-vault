@@ -40,6 +40,22 @@ exclude = ["**/extracted.md", "topics/*/sources/**"]
 
 `tasks.hide_paths` and `tasks.hide_fields` keep tasks out of the task cockpit and `bvault task list`: `hide_paths` lists folders (a task in one of them or below is left out), `hide_fields` lists `key` (any non-empty value) or `key=value` (that value, or that item of a list), such as `hide_fields = ["uitvoerder=ai", "external_work_items"]`. Tasks in hidden, ignored and templates folders are always left out; the templates folder of the system folder (`system/templates` by default) counts as one even without `folders.templates`, and unlike `folders.templates` the rules still check it.
 
+`[tasks.create]` sets what `bvault task create` needs. `id_pattern` is the id of a new task, such as `T-{n}` (one series for the vault, `{nnn}` for at least three digits, `{code}` for the dossier's `tasks.code_field`); the next number counts every note in the vault. `required` lists the input fields a task must have besides its title: `dossier`, `kind`, `priority`, `assignee`, `search`, `request`, `source`, `done_when`, `plan`, `deadline`, `deadline_reason` (only asked for when there is a deadline), `depends_on` and `description`; `request|source` asks for one of the two. `kind_field`, `priority_field` and `assignee_field` name the frontmatter keys. With `assignee_values` only the assignees listed there get a frontmatter value (`claude = "ai"`) and the others are named in the text. The values a field may hold stay in `[schema]`, so they are written down once:
+
+```toml
+[tasks.create]
+id_pattern = "T-{n}"
+required = ["dossier", "kind", "priority", "assignee", "done_when", "request|source", "deadline_reason"]
+assignee_values = { claude = "ai", codex = "ai" }
+
+[[schema.rules]]
+match = { type = "task" }
+required = ["status"]
+values = { priority = ["low", "normal", "high"], kind = ["action", "research", "decision"] }
+```
+
+These settings change nothing for Quick Tasks or the plugin, but a Bubble Vault older than 2.26 refuses a profile that has them: update the plugin and `bvault` on every device first.
+
 `folders.templates` names a templates folder that every rule leaves alone. `[layers]` with `raw = "raw"` and `wiki = "wiki"` turns on a raw and a wiki layer per topic: each source sits in its own raw package `<topic>/raw/<slug>/<slug>.md`, and wiki notes link to that package note. Both are off by default. `bvault task stage <file> --project <topic>` puts a file in a new raw package (without a raw layer: a dated event package `<topic>/<YYYYMMDD>-<slug>/` with the file as its first bubble) whose folder note is a task with the next id from `tasks.id_pattern` (default `{code}-T{nn}`, with `{code}` from the topic note's `tasks.code_field`, default `code`, e.g. `HOUSE-T08`) and the file's origin in `source`. A file in the vault is moved, a file from outside is copied: a text file as is, any other file (a PDF, an image) checked by size and SHA-256 before and after. The id and `source` stay when the package moves; `bvault resolve <id>` finds it again. `bvault raw adopt <file> --into <topic>` (needs a raw layer) takes in a source the same way, with an id from `layers.raw_id_pattern` (default `{code}-R{nn}`) and an `adopted` date instead of a task; with `layers.adopt_bubble = true` the topic note gets a bubble `Adopted [[package]]` with the original path or URI as its source. The original stays byte for byte the same. A mail export (an `.eml` file with a `Message-ID`) becomes a mail package: the original, its attachments and a manifest (`[mail] manifest`, default `manifest.toml`) with the message id, the date with its offset, the subject and each file's size and SHA-256; adopting the same mail again changes nothing, and `bvault check` validates the manifests (rule `mail-manifest`).
 
 The `[!info|project-meta]` bar of a project shows the fields of `templates.project_meta` with labels in the profile's language (with `locale = "nl"`: `client` → **Klant**, `project-code` → **Projectcode**, `owner` → **Eigenaar**, `end` → **Einde**; other fields get their name as label). `[templates.project_meta_labels]` sets your own label per field, and `[templates.project_meta_values]` a shown value per frontmatter value, for example `active = "actief"` (this applies to every field of the bar; each field needs its own label); the frontmatter stays the source and Fix renders the bar with these labels and values.

@@ -5,6 +5,7 @@
 use std::fs;
 
 use bubble_vault_core::Change;
+use bubble_vault_core::activity::Speaker;
 use bubble_vault_core::date::{Date, DateTime};
 use bubble_vault_core::move_note::{
     MoveError, OwnerAction, OwnerMove, plan_folder_move, plan_move, plan_owner_move_links,
@@ -74,10 +75,25 @@ fn edit(
     Ok(())
 }
 
+/// Hand a task action to the plugin. It writes as the profile's author, so
+/// another `--author` is refused instead of lost.
+fn handoff_task(flags: &Flags, action: &str, params: &[(&str, &str)]) -> Result<(), String> {
+    if let Some(author) = flags.get("author") {
+        let (_, profile, _) = load(flags)?;
+        if Speaker::of(&profile, author) != Speaker::Human {
+            return Err(format!(
+                "--author {author} needs --note <path>: without it the plugin writes the bubble as {}",
+                profile.author
+            ));
+        }
+    }
+    handoff(flags, action, params)
+}
+
 pub(crate) fn status(flags: &Flags, state: &str) -> Result<(), String> {
     let reason = flags.get("reason").unwrap_or("");
     let Some(rel) = flags.get("note") else {
-        return handoff(
+        return handoff_task(
             flags,
             "task.status",
             &[("state", state), ("reason", reason)],
@@ -152,7 +168,7 @@ pub(crate) fn date(flags: &Flags, which: &str) -> Result<(), String> {
         let value = if which == "today" { "" } else { text.as_str() };
         let clear = if flags.has("clear") { "1" } else { "" };
         let reason = flags.get("reason").unwrap_or("");
-        return handoff(
+        return handoff_task(
             flags,
             &action,
             &[("date", value), ("clear", clear), ("reason", reason)],
@@ -182,7 +198,7 @@ pub(crate) fn date(flags: &Flags, which: &str) -> Result<(), String> {
 pub(crate) fn wait(flags: &Flags) -> Result<(), String> {
     let reason = flags.get("reason").unwrap_or("");
     let Some(rel) = flags.get("note") else {
-        return handoff(flags, "task.wait", &[("reason", reason)]);
+        return handoff_task(flags, "task.wait", &[("reason", reason)]);
     };
     let (_, profile, _) = load(flags)?;
     let at = at(flags, &profile)?;
@@ -200,7 +216,7 @@ pub(crate) fn wait(flags: &Flags) -> Result<(), String> {
 /// `task from-note --note <path> --lines <a-b>` (one-based, inclusive).
 pub(crate) fn from_note(flags: &Flags) -> Result<(), String> {
     let Some(rel) = flags.get("note") else {
-        return handoff(flags, "task.from-selection", &[]);
+        return handoff_task(flags, "task.from-selection", &[]);
     };
     let lines = flags.required("lines")?;
     let parse = |n: &str| {

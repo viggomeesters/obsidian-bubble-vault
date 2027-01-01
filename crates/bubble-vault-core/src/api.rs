@@ -171,6 +171,7 @@ pub fn plan_event(
         frontmatter: &lines,
         fallback_slug: Some("event"),
         slug: e.name,
+        heading: None,
         no_bubble: bubble.is_none(),
     };
     let change = capture::plan_with(profile, &capture, parent, e.source, &extra, taken)

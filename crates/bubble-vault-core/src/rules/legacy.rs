@@ -43,7 +43,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
                 && super::layers::package_of(profile, path).is_none()
             {
                 // Another note in an event package: only the migration traces.
-                clean_package_note(text)
+                clean_package_note(profile, text)
             } else {
                 None
             };
@@ -94,7 +94,7 @@ pub(crate) fn clean(
 ) -> Option<(String, Vec<&'static str>)> {
     let title = title(text);
     let mut parts = Vec::new();
-    let (mut note, migration_keys) = legacy_migration::clean_keys(text, Some(exists));
+    let (mut note, migration_keys) = legacy_migration::clean_keys(profile, text, Some(exists));
     if migration_keys {
         parts.push("migration keys");
     }
@@ -147,9 +147,9 @@ pub(crate) fn clean(
 /// migration keys, comments and previous-version links go. Its
 /// `source_path` stays (such notes often keep a source from an outside
 /// archive), and the rest of `clean` is about the event note itself.
-fn clean_package_note(text: &str) -> Option<(String, Vec<&'static str>)> {
+fn clean_package_note(profile: &Profile, text: &str) -> Option<(String, Vec<&'static str>)> {
     let mut parts = Vec::new();
-    let (note, keys) = legacy_migration::clean_keys(text, None);
+    let (note, keys) = legacy_migration::clean_keys(profile, text, None);
     if keys {
         parts.push("migration keys");
     }

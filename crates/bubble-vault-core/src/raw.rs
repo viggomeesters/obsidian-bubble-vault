@@ -28,7 +28,7 @@ pub struct IdPattern {
 
 /// Characters an id (and a project code) may hold besides letters and
 /// digits, so it is safe in frontmatter, file names and links.
-fn id_char(c: char) -> bool {
+pub(crate) fn id_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '-' | '_' | '.')
 }
 
@@ -386,7 +386,10 @@ pub fn plan(
         let note = format!("---\n{}\n---\n\n# {title}\n", fields.join("\n"));
         let bubble = Bubble {
             at: request.at,
-            speaker: Speaker::Human,
+            speaker: match request.purpose {
+                Purpose::Task => Speaker::of(profile, request.author),
+                Purpose::Adopt => Speaker::Human,
+            },
             author: request.author,
             source: request.source,
             text: &link,

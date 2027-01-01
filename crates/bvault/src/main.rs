@@ -21,6 +21,7 @@ mod bookmark;
 mod changed;
 mod checker;
 mod clock;
+mod create;
 mod expect;
 mod find;
 mod identity;
@@ -66,8 +67,10 @@ USAGE:
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--json]
   bvault capture bookmark <url> --vault <dir> [--title <title>] [--into <folder>] [--anywhere]
                 [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run] [--json]
+  bvault task create --vault <dir> --author <name> [--allow-similar] [--dry-run] [--json]
+                [--at <YYYY-MM-DDTHH:MM>]   (the task on stdin; --help shows an example)
   bvault task status <state> --vault <dir> [--note <path>] [--reason <text>]
-                [--at <YYYY-MM-DDTHH:MM>] [--dry-run]
+                [--at <YYYY-MM-DDTHH:MM>] [--author <name>] [--dry-run]
   bvault task plan|deadline --vault <dir> [--note <path>] (--date <YYYY-MM-DD|today|tomorrow|+N|next-workday|next-monday|weekend|next-week|wait> | --clear) [--today <YYYY-MM-DD>] [--reason <text>] [--at <time>] [--author <name>] [--dry-run]
   bvault task wait --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--reason <text>] [--at <time>] [--author <name>] [--dry-run]
   bvault task today --vault <dir> [--note <path>] [--today <YYYY-MM-DD>] [--reason <text>] [--at <time>] [--author <name>] [--dry-run]
@@ -115,7 +118,8 @@ slug, title, frontmatter name, aliases or route_keywords; case and accents
 do not matter); with none or several it stays in the inbox with
 suggested_owner and route_reason. Full-text ranking only suggests.
 --placed-by <name> writes placed_by and route_reason and an Activity
-bubble that says where and why. --json adds owner, routed, reason,
+bubble that says where and why; on capture task that name is also the
+writer of the text, unless --author says who wrote it. --json adds owner, routed, reason,
 matches and suggested; without --json the reason goes to stderr.
 capture bookmark keeps an http(s) URL as a note with `url` in its
 frontmatter (user info dropped), in the inbox or --into; without --title it
@@ -199,6 +203,16 @@ Into the inbox it uses [mail] inbox_code as {code}. The same
 mail with the same bytes again changes nothing; the same Message-ID with
 other bytes is refused. --plain adopts an .eml as a plain file.
 resolve prints the note with that id.
+task create makes one complete task from `field: value` lines on stdin, with
+the next id, the required fields and the allowed values of the profile
+([tasks.create] and [schema]). It first compares the task with every task outside
+ignored folders, closed ones included, and writes nothing (exit 1) when one is
+probably the same, unless --allow-similar is given. All problems with the
+input are listed at once. `bvault task create --help` shows every field.
+--author <name> on capture task, task create and the other task commands says
+who writes: the profile's author is a person (human bubble), any other name
+an agent (assistant bubble). It needs --note: the plugin writes as the
+profile's author.
 task list prints the task notes (type: task) and, for each open one, its
 bucket: overdue (deadline before today), today (plan date or deadline today
 or earlier), scheduled (a later date) or unplanned (no date). Tasks in a
@@ -240,7 +254,8 @@ the findings the write set would add; apply writes it as one transaction
 write-check, apply, version, profile check, event path, bubble, capture,
 task (with --note), task list, inbox list, task stage, raw adopt, move, package, assign, wiki new, resolve, prompt, find
 and adopt apply|recover (adopt plan always prints JSON).
-Exit codes: 0 done and clean, 1 findings (check, write-check, apply),
+Exit codes: 0 done and clean, 1 findings (check, write-check, apply)
+or a similar task (task create),
 2 error (bad arguments, profile, or a read or write that failed),
 3 changed_since_read (--expect-sha256).
 Use --text=<value> for text that starts with --.";
@@ -276,6 +291,16 @@ fn run(args: &[String]) -> Result<Exit, String> {
         .take_while(|a| !a.starts_with("--"))
         .map(String::as_str)
         .collect();
+    if args.iter().any(|a| a == "--help") {
+        println!(
+            "{}",
+            match words.as_slice() {
+                ["task", "create"] => create::HELP,
+                _ => USAGE,
+            }
+        );
+        return Ok(Exit::Clean);
+    }
     let flags = Flags::parse(&args[words.len()..])?;
     if flags.has("expect-sha256") {
         let supported = match words.as_slice() {
@@ -318,6 +343,7 @@ fn run(args: &[String]) -> Result<Exit, String> {
         ["adopt", "plan"] => return adopt::plan_cmd(&flags),
         ["adopt", "apply", file] => return adopt::apply_cmd(&flags, file),
         ["adopt", "recover"] => return adopt::recover_cmd(&flags),
+        ["task", "create"] => return create::create(&flags),
         ["task", "stage", file] => {
             return raw::package(&flags, file, bubble_vault_core::raw::Purpose::Task);
         }
@@ -434,7 +460,8 @@ fn run(args: &[String]) -> Result<Exit, String> {
 pub(crate) struct Flags(Vec<(String, Option<String>)>);
 
 impl Flags {
-    const SWITCHES: [&'static str; 12] = [
+    const SWITCHES: [&'static str; 13] = [
+        "allow-similar",
         "allow-findings",
         "anywhere",
         "new",
@@ -503,6 +530,14 @@ impl Flags {
 
     pub(crate) fn has(&self, name: &str) -> bool {
         self.0.iter().any(|(n, _)| n == name)
+    }
+
+    /// The first flag that is not in `known`.
+    pub(crate) fn unknown(&self, known: &[&str]) -> Option<&str> {
+        self.0
+            .iter()
+            .map(|(n, _)| n.as_str())
+            .find(|n| !known.contains(n))
     }
 
     pub(crate) fn required(&self, name: &str) -> Result<&str, String> {
@@ -608,11 +643,16 @@ fn capture(flags: &Flags, kind: Kind) -> Result<(), String> {
         identity::print_existing(flags, &path, id);
         return Ok(());
     }
+    // Who places a task wrote it too, unless --author names the writer.
+    let placed_by = flags
+        .get("placed-by")
+        .map(str::trim)
+        .filter(|name| kind == Kind::Task && !name.is_empty());
     let request = Capture {
         kind,
         text: &text,
         at,
-        author: flags.get("author").unwrap_or(&profile.author),
+        author: flags.get("author").or(placed_by).unwrap_or(&profile.author),
         base: root.to_str(),
         title: None,
         owner: None,

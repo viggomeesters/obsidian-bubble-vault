@@ -295,7 +295,7 @@ fn convert_log(
 ) -> Result<String, TaskError> {
     let bubble = Bubble {
         at,
-        speaker: Speaker::Human,
+        speaker: Speaker::of(profile, author),
         author,
         source: CONVERT_SOURCE,
         text,
@@ -318,7 +318,7 @@ fn log(
     }
     let bubble = Bubble {
         at,
-        speaker: Speaker::Human,
+        speaker: Speaker::of(profile, author),
         author,
         source: STATUS_SOURCE,
         text: &text,
@@ -881,6 +881,11 @@ pub fn bucket(plan: Option<Date>, deadline: Option<Date>, today: Date) -> Bucket
     }
 }
 
+/// True when `state` (a state id) is marked `closed` in the profile.
+pub(crate) fn is_closed(profile: &Profile, state: Option<&str>) -> bool {
+    state.is_some_and(|id| profile.tasks.states.iter().any(|s| s.id == id && s.closed))
+}
+
 /// One task note in `bvault task list`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
@@ -913,10 +918,7 @@ pub fn list<'a>(
         .filter(|(path, text)| is_task(text) && !hidden_note(profile, path, text))
         .filter_map(|(path, text)| {
             let i = info(profile, text);
-            let closed = i
-                .state
-                .as_deref()
-                .is_some_and(|id| profile.tasks.states.iter().any(|s| s.id == id && s.closed));
+            let closed = is_closed(profile, i.state.as_deref());
             if closed && !all {
                 return None;
             }
@@ -946,16 +948,15 @@ pub fn list<'a>(
     out
 }
 
-/// True when task lists leave the task at `path` out: it sits in a hidden,
-/// ignored or templates folder (`folders.templates`, and always
-/// `<folders.system>/templates`) or under `tasks.hide_paths`, or a frontmatter
-/// value matches `tasks.hide_fields`. `values(key)` gives the key's values
-/// (one for a plain value, the items of a list); `None` when it is missing.
-pub fn hidden(profile: &Profile, path: &str, values: impl Fn(&str) -> Option<Vec<String>>) -> bool {
-    let under = |folder: &str| {
-        let folder = folder.trim_matches('/');
-        !folder.is_empty() && (path == folder || path.starts_with(&format!("{folder}/")))
-    };
+/// True when `path` is `folder` or lies under it.
+fn under(path: &str, folder: &str) -> bool {
+    let folder = folder.trim_matches('/');
+    !folder.is_empty() && (path == folder || path.starts_with(&format!("{folder}/")))
+}
+
+/// True when the note at `path` never counts as a task: it sits in a
+/// hidden, ignored or templates folder.
+pub(crate) fn left_out(profile: &Profile, path: &str) -> bool {
     // A template is not a task. Without `folders.templates` the templates
     // folder in the system folder counts (`system/templates` by default);
     // unlike `folders.templates`, the rules still check it.
@@ -963,11 +964,18 @@ pub fn hidden(profile: &Profile, path: &str, values: impl Fn(&str) -> Option<Vec
         "" => String::new(),
         system => format!("{system}/templates"),
     };
-    if crate::rules::is_skipped(path, &profile.folders.ignore)
-        || under(&profile.folders.templates)
-        || under(&system_templates)
-        || profile.tasks.hide_paths.iter().any(|f| under(f))
-    {
+    crate::rules::is_skipped(path, &profile.folders.ignore)
+        || under(path, &profile.folders.templates)
+        || under(path, &system_templates)
+}
+
+/// True when task lists leave the task at `path` out: it sits in a hidden,
+/// ignored or templates folder (`folders.templates`, and always
+/// `<folders.system>/templates`) or under `tasks.hide_paths`, or a frontmatter
+/// value matches `tasks.hide_fields`. `values(key)` gives the key's values
+/// (one for a plain value, the items of a list); `None` when it is missing.
+pub fn hidden(profile: &Profile, path: &str, values: impl Fn(&str) -> Option<Vec<String>>) -> bool {
+    if left_out(profile, path) || profile.tasks.hide_paths.iter().any(|f| under(path, f)) {
         return true;
     }
     profile.tasks.hide_fields.iter().any(|rule| {

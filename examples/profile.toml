@@ -48,6 +48,14 @@ code_field = "code"               # key of the project note that holds {code}
 hide_paths = []                   # folders whose tasks the task lists and the cockpit leave out
 hide_fields = []                  # frontmatter values that hide a task: "key" or "key=value"
 
+[tasks.create]                    # bvault task create; allowed values go in [schema]
+id_pattern = ""                   # id of a new task, e.g. "T-{n}"; empty: no id
+required = []                     # fields besides the title, e.g. ["kind", "done_when", "request|source"]
+kind_field = "kind"               # frontmatter key for the kind of task
+priority_field = "priority"       # frontmatter key for the priority
+assignee_field = "assignee"       # frontmatter key for who does it
+assignee_values = {}              # assignee -> frontmatter value, e.g. { claude = "ai" }; empty: as given
+
 [capture]                         # Quick Note, Quick Task and Quick Bookmark
 task_state = "todo"               # state id a new Quick Task starts in
 note_source = "Quick Note"        # source label on the first bubble

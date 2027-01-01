@@ -156,7 +156,7 @@ pub fn check(profile: &Profile, snapshot: &Snapshot) -> Vec<Finding> {
 
 /// A default as YAML: a plain word as is, anything else quoted, so a
 /// value such as `true`, `12` or `a: b` stays the text it says.
-fn scalar_text(value: &str) -> String {
+pub(crate) fn scalar_text(value: &str) -> String {
     let word = value.chars().next().is_some_and(|c| c.is_alphabetic())
         && value
             .chars()
