@@ -60,7 +60,7 @@ The input is `field: value` lines, a blank line and an optional description in M
 - **Who said what:** `request` holds the user's literal words and is written in the name of the profile's `author`. Everything else is in the name of `--author`, which is required.
 - **Required fields, ids and keys** come from `[tasks.create]` in the profile and allowed values from `[schema]`; see [profile.md](profile.md). Without them only a title is needed and the task gets no id.
 - **All problems at once:** missing fields, wrong values, an unknown dossier or dependency are listed together (exit 2) and nothing is written.
-- **Similar tasks first:** the title is compared with every task in the vault, closed and cancelled ones included, and the `search` words with the open ones. When a task is probably the same, nothing is written (exit 1): update that task, or repeat with `--allow-similar`. Related tasks are only shown.
+- **Similar tasks first:** the title is compared with every task outside ignored folders, closed and cancelled ones included, and the `search` words with the open ones. When a task is probably the same, nothing is written (exit 1): update that task, or repeat with `--allow-similar`. Related tasks are only shown.
 
 It prints the path, the similar tasks (or that there are none) and a small table with the number, title, priority, date and "done when"; `--json` gives the same as data. `--dry-run` does everything except writing. Creates on one machine wait for each other, so each gets its own number; two machines that sync the vault can still pick the same one.
 

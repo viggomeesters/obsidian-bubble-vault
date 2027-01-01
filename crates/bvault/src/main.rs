@@ -205,8 +205,8 @@ other bytes is refused. --plain adopts an .eml as a plain file.
 resolve prints the note with that id.
 task create makes one complete task from `field: value` lines on stdin, with
 the next id, the required fields and the allowed values of the profile
-([tasks.create] and [schema]). It first compares the task with every task in
-the vault, closed ones included, and writes nothing (exit 1) when one is
+([tasks.create] and [schema]). It first compares the task with every task outside
+ignored folders, closed ones included, and writes nothing (exit 1) when one is
 probably the same, unless --allow-similar is given. All problems with the
 input are listed at once. `bvault task create --help` shows every field.
 --author <name> on capture task, task create and the other task commands says

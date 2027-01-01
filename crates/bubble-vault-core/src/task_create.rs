@@ -10,7 +10,7 @@ use crate::capture::{self, Capture, Extra, Kind};
 use crate::date::{Date, DateTime};
 use crate::find::{is_common, words};
 use crate::frontmatter;
-use crate::links::link_to;
+use crate::links::{Fences, link_to};
 use crate::profile::{Locale, Profile};
 use crate::raw::{self, IdPattern};
 use crate::route::owner_folders;
@@ -244,19 +244,19 @@ const FILLER: [&str; 17] = [
 fn title_words(title: &str) -> BTreeSet<String> {
     words(title)
         .into_iter()
-        .filter(|w| w.chars().count() >= 3 && !is_common(w) && !FILLER.contains(&w.as_str()))
+        .filter(|w| {
+            w.chars().any(|c| c.is_ascii_digit())
+                || (w.chars().count() >= 3 && !is_common(w) && !FILLER.contains(&w.as_str()))
+        })
         .collect()
 }
 
-/// True when `term` is in `text` (both folded to words joined by spaces):
-/// anywhere, so `bike` finds `bikes`, but a term under four letters only as
-/// a whole word.
+/// True when a word in `text` starts with `term` (both folded to words
+/// joined by spaces), so `bike` finds `bikes`; a term under four letters
+/// has to be the whole word.
 fn holds(text: &str, term: &str) -> bool {
-    if term.chars().count() >= 4 {
-        text.contains(term)
-    } else {
-        format!(" {text} ").contains(&format!(" {term} "))
-    }
+    let end = if term.chars().count() >= 4 { "" } else { " " };
+    format!(" {text} ").contains(&format!(" {term}{end}"))
 }
 
 /// The task notes that count: every one the rules read, closed ones
@@ -321,6 +321,7 @@ pub fn similar(
             .sum()
     };
     let new = title_words(title);
+    let same = title.trim().to_lowercase();
     let terms: Vec<String> = terms
         .iter()
         .map(|t| words(t).join(" "))
@@ -329,7 +330,9 @@ pub fn similar(
     let mut out = Similar::default();
     for (path, text, title, own) in &all {
         let shared = new.intersection(own).count();
-        let score = if shared >= 2 || (shared == 1 && new == *own) {
+        let score = if title.to_lowercase() == same {
+            1.0
+        } else if shared >= 2 || (shared == 1 && new == *own) {
             weight(&mut new.intersection(own))
                 / weight(&mut new.iter())
                     .min(weight(&mut own.iter()))
@@ -343,9 +346,18 @@ pub fn similar(
             let text = words(text).join(" ");
             terms.iter().any(|t| holds(&text, t))
         };
+        // Inside a word (`bike` in `motorbike`) is a hint, no more.
+        let inside = |text: &str| {
+            let text = words(text).join(" ");
+            terms
+                .iter()
+                .any(|t| t.chars().count() >= 4 && text.contains(t.as_str()))
+        };
         let list = if score >= DUPLICATE || (!closed && found(title)) {
             &mut out.duplicates
-        } else if score >= RELATED || (!closed && !terms.is_empty() && found(text)) {
+        } else if score >= RELATED
+            || (!closed && !terms.is_empty() && (found(text) || inside(text)))
+        {
             &mut out.related
         } else {
             continue;
@@ -465,6 +477,24 @@ pub fn plan(
     if has("deadline_reason") && !has("deadline") {
         errors.push("deadline reason is given without a deadline".into());
     }
+    for (field, value) in &input.0 {
+        if value
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t')
+        {
+            errors.push(format!("{} holds a control character", shown(field)));
+        }
+        let mut fences = Fences::default();
+        for line in value.lines() {
+            fences.is_code(line);
+        }
+        if fences.is_open() {
+            errors.push(format!(
+                "{} has a code block that is not closed",
+                shown(field)
+            ));
+        }
+    }
     let mut date = |field: &str| -> Option<Date> {
         let text = input.get(field)?;
         let date = match Shift::parse(text) {
@@ -510,7 +540,13 @@ pub fn plan(
         .collect();
 
     let mut depends = Vec::new();
-    let own = tasks(profile, request.notes);
+    // An archived task in an ignored folder is still a task to refer to.
+    let own: Vec<(&str, &str)> = request
+        .notes
+        .iter()
+        .map(|(p, t)| (p.as_str(), t.as_str()))
+        .filter(|(_, t)| task::is_task(t))
+        .collect();
     for id in input
         .get("depends_on")
         .unwrap_or("")
@@ -601,24 +637,20 @@ pub fn plan(
             return Err(errors);
         }
     };
-    errors.extend(schema_errors(
-        profile,
-        &path,
-        &content,
-        request.today,
-        |f| {
-            // A field reported as missing above is not reported again.
-            [
-                (&create.kind_field, "kind"),
-                (&create.priority_field, "priority"),
-                (&create.assignee_field, "assignee"),
-                (&profile.tasks.plan_field, "plan"),
-                (&profile.tasks.deadline_field, "deadline"),
-            ]
-            .iter()
-            .any(|(key, name)| *key == f && create.required.iter().any(|r| r == name) && !has(name))
-        },
-    ));
+    let (filled, schema) = apply_schema(profile, &path, content, request.today, |f| {
+        // A field reported as missing above is not reported again.
+        [
+            (&create.kind_field, "kind"),
+            (&create.priority_field, "priority"),
+            (&create.assignee_field, "assignee"),
+            (&profile.tasks.plan_field, "plan"),
+            (&profile.tasks.deadline_field, "deadline"),
+        ]
+        .iter()
+        .any(|(key, name)| *key == f && create.required.iter().any(|r| r == name) && !has(name))
+    });
+    content = filled;
+    errors.extend(schema);
 
     if owner.is_some() {
         let package = path.rsplit_once('/').map_or("", |(d, _)| d);
@@ -652,6 +684,7 @@ pub fn plan(
         };
         match add_bubble(profile, &content, &bubble) {
             Ok(next) => content = next,
+            Err(e) if errors.contains(&e.to_string()) => {}
             Err(e) => errors.push(e.to_string()),
         }
     }
@@ -689,17 +722,27 @@ fn find_owner(
     let name = given
         .trim_start_matches("[[")
         .trim_end_matches("]]")
+        // A link's label or heading.
+        .split(['|', '#'])
+        .next()
+        .unwrap_or("")
+        .trim()
         .trim_start_matches("./")
         .trim_matches('/');
     let name = match name.strip_suffix(".md") {
         Some(note) => note.rsplit_once('/').map_or(note, |(folder, _)| folder),
         None => name,
     };
-    if name == "inbox" || name == profile.folders.inbox.trim_matches('/') {
+    if name.eq_ignore_ascii_case("inbox") || name == profile.folders.inbox.trim_matches('/') {
         return Ok(None);
     }
     let last = |f: &str| f.rsplit('/').next().unwrap_or(f).to_string();
     let owners = owner_folders(profile, request.entries);
+    // `dossiers/bikes/bikes` is how a link names the wiki note.
+    let name = match name.rsplit_once('/') {
+        Some((folder, note)) if last(folder) == note && !owners.iter().any(|f| f == name) => folder,
+        _ => name,
+    };
     let slug = slugify(name).unwrap_or_default();
     let found: Vec<&String> = owners
         .iter()
@@ -768,18 +811,19 @@ fn next_id(
         .map_err(|e| e.to_string())
 }
 
-/// What `[schema]` in the profile says about the new note's frontmatter.
-/// `reported` names the fields that were already reported as missing.
-fn schema_errors(
+/// The new note with the defaults `[schema]` in the profile gives, and what
+/// the schema still says about its frontmatter. `reported` names the fields
+/// that were already reported as missing.
+fn apply_schema(
     profile: &Profile,
     path: &str,
-    content: &str,
+    content: String,
     today: Date,
-    reported: impl Fn(&str) -> bool,
-) -> Vec<String> {
+    reported: impl Fn(&str) -> bool + Copy,
+) -> (String, Vec<String>) {
     let snapshot = Snapshot {
         entries: Vec::new(),
-        notes: BTreeMap::from([(path.to_string(), content.to_string())]),
+        notes: BTreeMap::from([(path.to_string(), content.clone())]),
         today,
         time: None,
         base: None,
@@ -787,7 +831,18 @@ fn schema_errors(
         bases: Default::default(),
         peers: Default::default(),
     };
-    schema::check(profile, &snapshot)
+    let found = schema::check(profile, &snapshot);
+    // A fix fills in one missing field; the next one starts from there.
+    let filled = found
+        .iter()
+        .find_map(|f| match f.fix.as_ref()?.changes.first()? {
+            Change::Replace { after, .. } if *after != content => Some(after.clone()),
+            _ => None,
+        });
+    if let Some(after) = filled {
+        return apply_schema(profile, path, after, today, reported);
+    }
+    let errors = found
         .into_iter()
         .map(|f| f.message)
         .filter(|m| {
@@ -795,7 +850,8 @@ fn schema_errors(
                 .and_then(|rest| rest.split_once('`'))
                 .is_none_or(|(field, _)| !reported(field))
         })
-        .collect()
+        .collect();
+    (content, errors)
 }
 
 /// The words of a description in the profile's language.
@@ -1009,7 +1065,7 @@ values = { priority = ["low", "normal", "high"], sort = ["action", "decision"] }
         let errors = run(
             &profile(),
             &vault(),
-            "dossier: nowhere\nkind: chore\npriority: urgent\nplan: someday\ndeadline: 2030-02-30\ndepends on: T-9, T-8\ncolour: red\n",
+            "dossier: nowhere\nsource: a\u{1b}b\nkind: chore\npriority: urgent\nplan: someday\ndeadline: 2030-02-30\ndepends on: T-9, T-8\ncolour: red\n\n```sh\nls\n",
         )
         .unwrap_err();
         let all = errors.join("\n");
@@ -1018,7 +1074,8 @@ values = { priority = ["low", "normal", "high"], sort = ["action", "decision"] }
             "title is missing",
             "assignee is missing",
             "done when is missing",
-            "request or source is missing",
+            "source holds a control character",
+            "description has a code block that is not closed",
             "plan \"someday\" is not a date",
             "deadline \"2030-02-30\" is not a date",
             "deadline reason is missing",
@@ -1046,6 +1103,13 @@ values = { priority = ["low", "normal", "high"], sort = ["action", "decision"] }
         .unwrap();
         let errors = run(&p, &vault(), "title: X").unwrap_err();
         assert!(errors[0].starts_with("Missing `area`"), "{errors:?}");
+        // The schema's own defaults are filled in.
+        let p = Profile::from_toml(
+            "[[schema.rules]]\nmatch = { type = \"task\" }\nrequired = [\"area\", \"scope\"]\ndefaults = { area = \"home\", scope = \"all\" }\n",
+        )
+        .unwrap();
+        let made = run(&p, &vault(), "title: X").unwrap();
+        assert!(content(&made).contains("\narea: home\nscope: all\n"));
     }
 
     #[test]
@@ -1095,6 +1159,7 @@ values = { priority = ["low", "normal", "high"], sort = ["action", "decision"] }
             "dossiers/bikes/",
             "[[bikes]]",
             "dossiers/bikes/bikes.md",
+            "[[dossiers/bikes/bikes|My bikes]]",
         ] {
             let text = FULL.replace("dossier: bikes", &format!("dossier: {given}"));
             let made = run(&p, &vault(), &text).unwrap();
@@ -1113,7 +1178,7 @@ values = { priority = ["low", "normal", "high"], sort = ["action", "decision"] }
     fn depends_on_links_to_the_task() {
         let mut notes = vault();
         notes.push(note(
-            "inbox/20291201-glue/20291201-glue.md",
+            "archive/20291201-glue/20291201-glue.md",
             "---\ntype: task\nid: T-3\n---\n# Glue\n",
         ));
         let text = FULL.replace(
@@ -1209,6 +1274,13 @@ values = { priority = ["low", "normal", "high"], sort = ["action", "decision"] }
         assert_eq!(paths(&found.duplicates)[0], "inbox/a.md");
         assert!(!paths(&found.duplicates).contains(&"system/templates/f.md"));
         assert_eq!(paths(&found.related), ["inbox/b.md"]);
+        // Inside a word it is only a hint.
+        let found = similar(&p, &notes, "Something else", &["cycles".into()]);
+        assert!(found.duplicates.is_empty(), "{found:?}");
+        assert_eq!(paths(&found.related), ["inbox/a.md"]);
+        // A title without a word that counts can still be the same.
+        let short = [open("inbox/a.md", "Go to AI", "")];
+        assert_eq!(similar(&p, &short, "go to ai", &[]).duplicates.len(), 1);
         // A short term only matches a whole word.
         let found = similar(&p, &notes, "Something else", &["ain".into(), "".into()]);
         assert_eq!(found, Similar::default());

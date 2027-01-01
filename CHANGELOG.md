@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- `bvault task create` makes a complete task in one command from a compact text on stdin: title, dossier, kind, priority, assignee, plan date, deadline with its reason, dependencies, "done when", the user's literal words and a free description. It gives the next id, lists every problem with the input at once, and first compares the task with every task in the vault, closed ones included; with a probable duplicate it writes nothing until `--allow-similar` is given. The new profile block `[tasks.create]` sets the id pattern, the required fields and the frontmatter keys; an older Bubble Vault refuses a profile with that block, so update every device first (#405).
+- `bvault task create` makes a complete task in one command from a compact text on stdin: title, dossier, kind, priority, assignee, plan date, deadline with its reason, dependencies, "done when", the user's literal words and a free description. It gives the next id, lists every problem with the input at once, and first compares the task with every task outside ignored folders, closed ones included; with a probable duplicate it writes nothing until `--allow-similar` is given. The new profile block `[tasks.create]` sets the id pattern, the required fields and the frontmatter keys; an older Bubble Vault refuses a profile with that block, so update every device first (#405).
 - `--help` works after every `bvault` command (#405).
 
 ### Changed
