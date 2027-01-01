@@ -11,6 +11,16 @@ pub enum Speaker {
 }
 
 impl Speaker {
+    /// Who writes as `author`: the profile's author is a person, any other
+    /// name (`--author <agent>`) is an agent.
+    pub fn of(profile: &Profile, author: &str) -> Self {
+        if author.trim().to_lowercase() == profile.author.trim().to_lowercase() {
+            Self::Human
+        } else {
+            Self::Assistant
+        }
+    }
+
     fn as_str(self) -> &'static str {
         match self {
             Self::Human => "human",

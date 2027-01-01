@@ -28,6 +28,44 @@ The plugin keeps an action log in `.bubble-vault/log.jsonl`: one JSON line per a
 
 Both write atomically and never outside the vault, also not through a symbolic link. `bubble` also refuses when the note changed while it was planning. Add `--dry-run` to print the result instead. Without `--at` they read the local clock on macOS and Linux; on Windows, pass `--at` for now.
 
+## A complete task in one command
+
+`bvault task create` is for agents and scripts: it takes a whole task on stdin, gives it the next id, looks for tasks that are much alike and writes the note in one step. `capture task` stays the quick way to drop a thought in the inbox.
+
+```bash
+bvault task create --vault ~/Notes --author Claude <<'TASK'
+title: Have the cargo bike serviced before the holiday
+dossier: bikes
+kind: action
+priority: normal
+assignee: Alex
+search: bike repair, brakes
+request: the brakes squeal again,
+  can you put that on the list?
+plan: 2030-01-07
+deadline: 2030-02-01
+deadline reason: the holiday starts on 2 February
+depends on: T-12
+done when: the brakes are quiet and the invoice is in the dossier
+
+**Why:** the shop needs two weeks in spring.
+
+- [ ] make an appointment
+- [ ] take the bike there
+TASK
+```
+
+The input is `field: value` lines, a blank line and an optional description in Markdown. An indented line goes on with the field above it; `request` and `done when` keep their line breaks. `source` takes a link or description of where the task comes from. `dossier` is a folder name, a path or `inbox`; dates also take `today`, `+N` and the other words of `task plan`. The Dutch field names (`titel`, `soort`, `prioriteit`, `uitvoerder`, `zoek`, `vraag`, `bron`, `klaar als`, `plandatum`, `uiterlijk`, `deadline reden`, `hangt af van`) work too. `bvault task create --help` lists them all.
+
+- **Who said what:** `request` holds the user's literal words and is written in the name of the profile's `author`. Everything else is in the name of `--author`, which is required.
+- **Required fields, ids and keys** come from `[tasks.create]` in the profile and allowed values from `[schema]`; see [profile.md](profile.md). Without them only a title is needed and the task gets no id.
+- **All problems at once:** missing fields, wrong values, an unknown dossier or dependency are listed together (exit 2) and nothing is written.
+- **Similar tasks first:** the title is compared with every task in the vault, closed and cancelled ones included, and the `search` words with the open ones. When a task is probably the same, nothing is written (exit 1): update that task, or repeat with `--allow-similar`. Related tasks are only shown.
+
+It prints the path, the similar tasks (or that there are none) and a small table with the number, title, priority, date and "done when"; `--json` gives the same as data. `--dry-run` does everything except writing. Creates on one machine wait for each other, so each gets its own number; two machines that sync the vault can still pick the same one.
+
+`--author <name>` on this and the other task commands (with `--note`) says who writes: the profile's `author` is a person, any other name an agent, and the bubble shows it. `capture task --placed-by <agent>` writes the text in the agent's name as well; add `--author <you>` when the text is literally yours.
+
 ## Launchers and the open note
 
 Launchers reach the open note through the CLI, which opens the link in the background:

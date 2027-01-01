@@ -33,11 +33,26 @@ const CONTRIBUTION: &str = "### Bijdrage";
 /// Drop the dead migration keys. `exists` says whether a vault path exists;
 /// `None` leaves `source_path` alone (in a note that keeps a source, the path
 /// often names an outside archive).
-pub(super) fn clean_keys(note: &str, exists: Option<&dyn Fn(&str) -> bool>) -> (String, bool) {
+///
+/// A key the profile names as a field of its tasks (`tasks.create`) is alive
+/// in a task.
+pub(super) fn clean_keys(
+    profile: &Profile,
+    note: &str,
+    exists: Option<&dyn Fn(&str) -> bool>,
+) -> (String, bool) {
+    let create = &profile.tasks.create;
+    let fields = [
+        &create.kind_field,
+        &create.priority_field,
+        &create.assignee_field,
+    ];
+    let task = crate::task::is_task(note);
     let mut note = note.to_string();
     let mut changed = false;
     for key in DEAD_KEYS {
-        if frontmatter::has(&note, key)
+        if !(task && fields.iter().any(|f| *f == key))
+            && frontmatter::has(&note, key)
             && let Ok(next) = frontmatter::set(&note, key, None)
         {
             note = next;
@@ -584,10 +599,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_task_keeps_a_key_the_profile_uses() {
+        let mut p = Profile::default();
+        p.tasks.create.assignee_field = "uitvoerder".into();
+        let task = "---\ntype: task\nuitvoerder: ai\n---\n# X\n";
+        assert!(!clean_keys(&p, task, None).1);
+        assert!(clean_keys(&Profile::default(), task, None).1);
+        let (note, changed) = clean_keys(&p, &task.replace("task", "note"), None);
+        assert!(changed && !note.contains("uitvoerder"), "{note}");
+    }
+
+    #[test]
     fn dead_keys_go_and_archive_provenance_stays() {
         let none = |_: &str| false;
         let note = "---\ntype: task\nrequest_sha256: ab\nuitvoerder: ai\nsource_path: 15-projects/x/x.md\nsource_observed_sha256: cd\nsource_note: '[[x]]'\nhistory:\n  native-change:a:\n    summary: hi\n    kind: update\nlegacy_source_anchors:\n- Broncontext\nsource: \"vault-process\"\n---\n# X\n";
-        let (after, changed) = clean_keys(note, Some(&none));
+        let (after, changed) = clean_keys(&Profile::default(), note, Some(&none));
         assert!(changed);
         assert_eq!(
             after,
@@ -601,7 +627,11 @@ mod tests {
             "---\nsource_path: /Users/me/x.md\n---\n",
             "---\nsource_path: C:\\x.md\n---\n",
         ] {
-            let (after, changed) = clean_keys(note, Some(&|p: &str| p == "dossiers/x/x.md"));
+            let (after, changed) = clean_keys(
+                &Profile::default(),
+                note,
+                Some(&|p: &str| p == "dossiers/x/x.md"),
+            );
             assert!(!changed, "{note}");
             assert_eq!(after, note);
         }

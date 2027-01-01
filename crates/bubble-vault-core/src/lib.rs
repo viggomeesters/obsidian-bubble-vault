@@ -32,6 +32,7 @@ pub mod rules;
 pub mod settings;
 pub mod slug;
 pub mod task;
+pub mod task_create;
 pub mod template;
 pub mod to_bubbles;
 pub mod uri;

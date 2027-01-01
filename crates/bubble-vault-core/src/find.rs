@@ -260,7 +260,7 @@ fn clip(line: &str) -> String {
 
 /// Lower-case words without accents; anything that is not a letter or a
 /// digit separates words.
-fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word = String::new();
     for c in text.chars().flat_map(char::to_lowercase) {
@@ -358,6 +358,11 @@ fn secret(words: &[String]) -> Option<String> {
         }
     }
     None
+}
+
+/// True for a common word of either language: titles mix them.
+pub(crate) fn is_common(word: &str) -> bool {
+    is_stopword(Locale::En, word) || is_stopword(Locale::Nl, word)
 }
 
 fn is_stopword(locale: Locale, word: &str) -> bool {
