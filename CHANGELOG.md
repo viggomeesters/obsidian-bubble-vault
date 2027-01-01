@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [2.26.0] - 2027-01-01
+
 ### Added
 
 - `bvault task create` makes a complete task in one command from a compact text on stdin: title, dossier, kind, priority, assignee, plan date, deadline with its reason, dependencies, "done when", the user's literal words and a free description. It gives the next id, lists every problem with the input at once, and first compares the task with every task outside ignored folders, closed ones included; with a probable duplicate it writes nothing until `--allow-similar` is given. The new profile block `[tasks.create]` sets the id pattern, the required fields and the frontmatter keys; an older Bubble Vault refuses a profile with that block, so update every device first (#405).
@@ -518,7 +520,8 @@ Breaking for scripts that call `bvault`: exit codes (2 for an error, 1 for findi
 
 - Command, sidebar and modal names use sentence case ("Add bubble", "Note to bubbles", "Quick note", "Quick task").
 
-[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.25.1...HEAD
+[Unreleased]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.26.0...HEAD
+[2.26.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.25.1...2.26.0
 [2.25.1]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.25.0...2.25.1
 [2.25.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.24.0...2.25.0
 [2.24.0]: https://github.com/viggomeesters/obsidian-bubble-vault/compare/2.23.0...2.24.0
